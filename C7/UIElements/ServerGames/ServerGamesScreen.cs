@@ -764,10 +764,16 @@ public partial class ServerGamesScreen : Control {
 		foreach ((TreeItem item, OpenLobby lobby) in lobbyRows) {
 			double left = LobbySecondsLeft(lobby);
 			item.SetText(5, GameServerProtocol.Countdown(left));
-			item.SetCustomColor(5, left <= 60 ? Warning : Ink);
+			// Otherwise the row's own color, which is light when it's chosen.
+			if (left <= 60 && !item.IsSelected(0)) {
+				item.SetCustomColor(5, Warning);
+			} else {
+				item.ClearCustomColor(5);
+			}
 			runOut |= left <= 0;
 		}
-		if (runOut && !busy) {
+		// At most once a second, if the server is slow to answer or away.
+		if (runOut && !busy && sinceAutoRefresh >= 1) {
 			sinceAutoRefresh = AutoRefreshSeconds;
 		}
 	}
@@ -792,7 +798,13 @@ public partial class ServerGamesScreen : Control {
 		}
 	}
 
+	private bool refreshingOpen;
+
 	private async void RefreshOpen() {
+		if (refreshingOpen) {
+			return;
+		}
+		refreshingOpen = true;
 		try {
 			OpenGameList open = await client.OpenListAsync(closing.Token);
 			if (closing.IsCancellationRequested) {
@@ -806,6 +818,8 @@ public partial class ServerGamesScreen : Control {
 		} catch (GameServerException e) {
 			Failed(e);
 		} catch (OperationCanceledException) {
+		} finally {
+			refreshingOpen = false;
 		}
 	}
 

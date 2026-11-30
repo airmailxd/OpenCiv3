@@ -76,6 +76,7 @@ public partial class MultiplayerSetupScreen {
 			lobbyProblem = e.Message;
 		}
 		gameType.Select(Array.FindIndex(GameTypes, t => t.type == MultiplayerGameType.Lan));
+		gameType.SetItemText(gameType.Selected, "Server Game");
 		gameType.Disabled = true;
 		gameType.TooltipText = "A server game: each player plays on their own computer, through the game server.";
 		// The name is the game's title on the server.
@@ -228,7 +229,8 @@ public partial class MultiplayerSetupScreen {
 			return;
 		}
 		DevLaunch();
-		if (!lobbyStarting && left <= 0) {
+		// Not while Launch asks the server, which says if it's too late.
+		if (!launching && !lobbyStarting && left <= 0) {
 			LobbyClosed(null);
 			return;
 		}
@@ -388,6 +390,11 @@ public partial class MultiplayerSetupScreen {
 			return;
 		}
 		if (!IsInstanceValid(this) || !IsInsideTree() || lobbyDone || !Hosting) {
+			return;
+		}
+		// Someone may have left or joined, or a slot changed, meanwhile.
+		if (Host.Seats.Count != plan.guestSeats || !Host.AllSeatsTaken || !Host.Seats.Select(s => s.takenBy).SequenceEqual(names)) {
+			ServerLaunchFailed(new InvalidOperationException("the players or slots changed. Check them, then launch again."));
 			return;
 		}
 		lobbyStarting = true;

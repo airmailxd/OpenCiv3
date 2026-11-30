@@ -66,7 +66,6 @@ public partial class LanLobby {
 				client.ClaimSeat(open.playerID);
 			}
 		}
-		DevChoose(client, lobby);
 		return false;
 	}
 
@@ -85,6 +84,7 @@ public partial class LanLobby {
 		bool starting = lobby?.creatingGame == true || lobby?.details?.closesPaused == true;
 		double? left = client.LobbyClosesIn;
 		serverCountdown?.Show(left, starting);
+		DevChoose(client, lobby);
 		if (!client.IsConnected) {
 			ServerLobbyEnded(null);
 		} else if (left <= 0 && !starting) {
@@ -131,11 +131,13 @@ public partial class LanLobby {
 		GetTree().ChangeSceneToFile("res://UIElements/MainMenu/main_menu.tscn");
 	}
 
-	// LobbyDev's guest: chooses its civilization, then a picture.
+	// LobbyDev's guest: chooses its civilization, once the lobby's screen
+	// shows (a player couldn't before), then a picture.
 	private bool devChose;
+	private bool devSeen;
 
 	private void DevChoose(LanClient client, LobbyInfo lobby) {
-		if (!LobbyDev.IsGuest || lobby == null || client.YourSeats.Count == 0) {
+		if (!LobbyDev.IsGuest || devSeen || lobby == null || client.YourSeats.Count == 0 || !setupRoot.IsVisibleInTree()) {
 			return;
 		}
 		SeatInfo mine = lobby.seats.FirstOrDefault(s => s.playerID == client.YourSeats[0]);
@@ -144,6 +146,7 @@ public partial class LanLobby {
 			LobbyDev.Note($"took a slot; choosing {LobbyDev.Civ}");
 			client.ChooseCivilization(LobbyDev.Civ);
 		} else if (mine?.civilization != null) {
+			devSeen = true;
 			LobbyDev.Note($"in the lobby as {mine.civilization}; {GameServerProtocol.Countdown(client.LobbyClosesIn ?? 0)} left");
 			LobbyDev.Shot("lobby-guest", 1.5);
 		}

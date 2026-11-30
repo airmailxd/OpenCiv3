@@ -514,7 +514,10 @@ public partial class LanLobby : Control {
 				: "This game needs a password. Ask the host for it.";
 			return;
 		}
-		passwordPrompt.Visible = false;
+		// Not there in a server game's lobby, whose password the server asks.
+		if (passwordPrompt != null) {
+			passwordPrompt.Visible = false;
+		}
 
 		if (client.StartingGame != null) {
 			// The host started the game; it's ours from here.
@@ -555,7 +558,8 @@ public partial class LanLobby : Control {
 	// The name for the player in another seat we take: the one typed in,
 	// numbered if one of our seats already has it.
 	private string NameForAnotherSeat(LobbyInfo lobby, IReadOnlyList<ID> mine) {
-		string name = string.IsNullOrWhiteSpace(nameEdit.Text) ? LanSession.PlayerName : nameEdit.Text.Trim();
+		string name = serverLobby != null ? serverLobby.username
+			: string.IsNullOrWhiteSpace(nameEdit.Text) ? LanSession.PlayerName : nameEdit.Text.Trim();
 		HashSet<string> used = lobby.seats.Where(s => mine.Contains(s.playerID)).Select(s => s.takenBy).ToHashSet();
 		if (!used.Contains(name)) {
 			return name;
