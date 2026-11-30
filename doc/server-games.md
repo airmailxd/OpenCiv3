@@ -17,11 +17,50 @@ and relay games (Host Online) stay as they are.
 - When it's their turn a player can **Play**: connect and take their turn.
 - When it isn't, they can **View**: connect and look at their cities, units,
   production and advisors, but not act.
-- **Open Games** lists the server games with seats still free. A player picks
-  one, gives its password if it has one, and claims a civilization; that
-  seat is theirs from then on.
-- A game starts once every seat is claimed. It waits for each player as long
+- **New Server Game** opens a **lobby**, where the players gather live and
+  choose their civilizations before the game starts (see "Lobbies" below).
+- **Open Games** lists the lobbies open, and the server games with seats
+  still free. A player picks a lobby, gives its password if it has one, and
+  joins it; or picks a game, and claims a civilization in it, a seat that's
+  theirs from then on.
+- A game starts once every seat is claimed: at once, for a game started
+  from its lobby. It waits for each player as long
   as it takes: there's no turn timer and no notification in this version.
+
+## Lobbies
+
+New Server Game opens the Multiplayer Setup screen as the game's lobby,
+live, as a LAN game's is: the host sets the game up, players join it, take
+the Open slots, and choose their civilizations (and teams), with the
+lobby's chat, until the host launches.
+
+- **Joining.** The lobby is listed under Open Games, above the games, with
+  its host, the players in it of its seats (the host among them), and the
+  time left. Join Lobby (with the password, if the host set one) asks the
+  game server, which records the account as one of the lobby's and says
+  where it is; the game then joins it through the relay, as a LAN guest
+  joins a game hosted online, under the account's name, and takes the
+  first Open slot. Each player has one slot.
+- **The countdown.** The server closes a lobby 15 minutes after it opened
+  unless its game has started. The host and every guest see "Lobby closes
+  in 14:59" on the screen's top border, counting down; the last minute is
+  red. Everyone is sent seconds left, never a time of day, so no one's
+  clock matters: the server tells the host, every few seconds, and the
+  host tells its guests in the lobby's state.
+- **Closing.** At 0:00 the server closes the lobby: it's gone from Open
+  Games, and joining, changing or starting it is refused. The host and the
+  guests go back to the main menu, told that the lobby closed because the
+  game didn't start within 15 minutes. If the host leaves, or the lobby
+  closes otherwise, the guests go back to the main menu too, told why.
+- **Launch**, once every Open slot is taken (or closed), tells the server
+  the game is starting, which stops the clock, so a world slow to make
+  isn't cut off. The host's game makes the world with the civilizations
+  the players chose and puts it on the server with each seat given to the
+  account that chose it; the server takes only accounts that joined the
+  lobby through it. The game is then full and begins, and the host and the
+  guests all go into it, each with their own session, as Play does, with
+  no trip through the menus. If making the world fails, the players can
+  choose again, and the clock goes on.
 
 ## Turns: together or in turn
 
@@ -76,9 +115,20 @@ builds with this one's engine. What's here is the game's side:
   with each request; the server requires the version its own engine has and
   refuses an older game, so the two are released together.
 - **The client**: `C7Engine/Network/GameServerClient.cs`, for signing up and
-  logging in, My Games, Open Games, uploading a game, claiming a seat, and
-  joining a game (`JoinGameAsync`), which connects through the relay with a
-  token for the player's own seat.
+  logging in, My Games, Open Games, lobbies (opening, updating, joining,
+  starting and closing one, and uploading its game), uploading a game,
+  claiming a seat, and joining a game (`JoinGameAsync`), which connects
+  through the relay with a token for the player's own seat.
+- **Lobbies**: the host's lobby is a `LanHost` made with
+  `GuestsChooseCivilizations`, listening only on the loopback and hosted
+  online through the relay the server names (`LanHost.HostOnline`). Its
+  clock (`LanHost.SetLobbyClock`, `LobbyClosesIn`) goes to the guests in
+  `LobbyDetails.closesIn` and `closesPaused`, from which each counts down
+  (`LanClient.LobbyClosesIn`); the game it became, in
+  `LobbyDetails.serverGameId` (`LanHost.ServerGameId`). LanProtocol
+  version 22. The screens: `MultiplayerSetupScreen.ServerGame.cs` (the
+  host), `LanLobby.ServerLobby.cs` (a guest), `LobbyCountdown.cs` (the
+  countdown), and Open Games in `ServerGamesScreen.cs`.
 - **The server's host**: the server plays each game with this engine, as a
   dedicated `LanHost` (`LanHost.Dedicated`): one with no player of its own,
   that lets in only the seats' tokens. It refuses a player's commands when
@@ -90,7 +140,7 @@ builds with this one's engine. What's here is the game's side:
   simultaneous once they all are (`LanHost.MoveAtOnceOnceEveryoneIsHere`).
 - **The screens**: `C7/UIElements/ServerGames/` (Server Games on the main
   menu: log in, My Games, Open Games, and joining a game) and
-  `MultiplayerSetupScreen.ServerGame.cs` (setting up a new server game).
+  `MultiplayerSetupScreen.ServerGame.cs` (a new server game's lobby).
 - **Saving**: the server saves a server game as it's played, so in one the
   game's Save Game says so rather than saving what the player's machine has,
   which is only what their civilization can see.
