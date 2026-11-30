@@ -108,6 +108,14 @@
      "priority": "P2",
      "note": "Germany's unique unit"
     },
+    "Hussar": {
+     "from": "PRTO_Ancient_Cavalry",
+     "key": "PRTO_QC_Hussar",
+     "art": "Hussar",
+     "status": "done",
+     "priority": "P2",
+     "note": "Austria's unique unit; drawn as Ancient Cavalry in the BIQ"
+    },
     "Ama": {
      "from": "PRTO_Curragh",
      "key": "PRTO_QC_Ama",

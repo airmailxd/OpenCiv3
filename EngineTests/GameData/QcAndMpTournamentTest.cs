@@ -12,7 +12,7 @@ using Xunit.Abstractions;
 
 namespace EngineTests.GameData;
 
-// QC (the League's QC_1.74.biq) and MP Tournament (MPTournament.biq), see
+// QC (the League's QC_1.95H1n2.biq) and MP Tournament (MPTournament.biq), see
 // GameSetup.BundledRules.cs: their rules honoured in play, not only
 // imported, and the AI playing them to their last turn.
 public class QcAndMpTournamentTest {
@@ -228,10 +228,10 @@ public class QcAndMpTournamentTest {
 	// QC's hidden advances (of no era): Satellites, which the BIQ gives
 	// only the Spectators, who don't play (they aren't among its playable
 	// civilizations, so not among the rules'), and which alone allows
-	// ICBMs, SETI and the thrusters, so no one has them; and two that civs
-	// start with, "(Unused)" (an offshore platform for England, Korea and
-	// Portugal) and "Seafaring Civ (Not Dutch)". They can't be researched,
-	// traded, stolen or learned from huts or the Great Library.
+	// ICBMs, SETI and the thrusters, so no one has them; and two left over
+	// from earlier versions, "(Unused)" and "Seafaring Civ (Not Dutch)",
+	// which since 1.95 no civ starts with and nothing needs. They can't be
+	// researched, traded, stolen or learned from huts or the Great Library.
 	[Fact]
 	public void QcsHiddenAdvancesAreOnlyGiven() {
 		C7GameData.GameData gameData = NewGame(GameScenario.Qc);
