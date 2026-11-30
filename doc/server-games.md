@@ -31,7 +31,7 @@ and relay games (Host Online) stay as they are.
 
 New Server Game opens the Multiplayer Setup screen as the game's lobby,
 live, as a LAN game's is: the host sets the game up, players join it, take
-the Open slots, and choose their civilizations (and teams), with the
+the Open slots, and choose their civilizations, with the
 lobby's chat, until the host launches.
 
 - **Joining.** The lobby is listed under Open Games, above the games, with
