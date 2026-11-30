@@ -124,6 +124,21 @@ public partial class MainMenu : Node {
 			ServerGames.OpenOnMenu = false;
 			CallDeferred(nameof(OpenServerGames));
 		}
+		// Why the player is back, as when a server game's lobby closed.
+		if (ServerGames.MenuNotice is string notice) {
+			ServerGames.MenuNotice = null;
+			CallDeferred(nameof(ShowMenuNotice), notice);
+		}
+	}
+
+	private void ShowMenuNotice(string notice) {
+		AcceptDialog dialog = new() { Title = "Lobby Closed", DialogText = notice, Exclusive = true };
+		dialog.Confirmed += dialog.QueueFree;
+		dialog.Canceled += dialog.QueueFree;
+		AddChild(dialog);
+		dialog.PopupCentered();
+		LobbyDev.Note($"back at the main menu: {notice}");
+		LobbyDev.Shot($"menu-{LobbyDev.Role}", 1.5, quit: true);
 	}
 
 	public void GoToWorldSetup() {

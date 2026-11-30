@@ -15,6 +15,10 @@ public static class ServerGames {
 	// back from setting up a server game, whether it was made or not.
 	public static bool OpenOnMenu;
 
+	// Something to tell the player when the main menu next shows, as why a
+	// server game's lobby they were in closed; null for nothing.
+	public static string MenuNotice;
+
 	// The client for the game server chosen in the settings, with the session
 	// last logged in with there, if any. Throws a GameServerException if no
 	// server is chosen or its address isn't one.
@@ -45,7 +49,7 @@ public static class ServerGames {
 	// joining again (see doc/server-games.md).
 	public static void Join(GameSummary game) {
 		if (Engine.GetMainLoop() is SceneTree tree) {
-			ServerGameJoining.Begin(tree, game);
+			ServerGameJoining.Begin(tree, game.Id, game.Title, play: YourTurn(game));
 		}
 	}
 }

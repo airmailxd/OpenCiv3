@@ -75,7 +75,11 @@ public partial class LanLobby : Control {
 		status.AddThemeFontSizeOverride("font_size", 16);
 
 		BuildSetupScreen();
-		if (joining) {
+		if (TakeServerLobby()) {
+			// A server game's lobby, joined from Open Games.
+			BuildBrowserFrame();
+			JoinServerLobby();
+		} else if (joining) {
 			BuildBrowserFrame();
 			BuildJoinScreen();
 			ShowSetup(false);
@@ -154,6 +158,7 @@ public partial class LanLobby : Control {
 	}
 
 	private void BackToMenu() {
+		serverLobbyDone = true;
 		connecting?.Cancel();
 		LanSession.End();
 		LanSession.HostNextGame = false;
@@ -446,20 +451,26 @@ public partial class LanLobby : Control {
 	// our seats in it back. Connecting happens in the background, since a
 	// host that doesn't answer can take a while to give up on.
 	private async void Connect(LanEndpoint endpoint, bool watch, string reconnectToken = null) {
-		LanSession.PlayerName = nameEdit.Text;
+		if (nameEdit != null) {
+			LanSession.PlayerName = nameEdit.Text;
+		}
+		string playerName = serverLobby?.username ?? LanSession.PlayerName;
 		connecting?.Cancel();
 		CancellationTokenSource cancel = new();
 		connecting = cancel;
 		status.Text = $"Connecting to {endpoint.Description}...";
 		LanClient client;
 		try {
-			client = await LanClient.ConnectAsync(endpoint, LanSession.PlayerName, reconnectToken, cancel: cancel.Token);
+			client = await LanClient.ConnectAsync(endpoint, playerName, reconnectToken, cancel: cancel.Token);
 		} catch (OperationCanceledException) when (cancel.IsCancellationRequested) {
 			return;
 		} catch (Exception e) {
 			if (connecting == cancel && IsInstanceValid(status)) {
 				connecting = null;
 				status.Text = $"Could not connect to {endpoint.Description}: {e.Message}";
+				if (serverLobby != null) {
+					ServerLobbyEnded($"Couldn't join the lobby: {e.Message}");
+				}
 			}
 			return;
 		}
@@ -483,6 +494,12 @@ public partial class LanLobby : Control {
 
 	private void ShowJoinedSeats() {
 		LanClient client = LanSession.Client;
+		if (client == null) {
+			return;
+		}
+		if (serverLobby != null && ShowServerLobby(client)) {
+			return;
+		}
 		if (client.RejectedReason != null) {
 			passwordPrompt.Visible = false;
 			ShowGameList(true);
@@ -554,6 +571,10 @@ public partial class LanLobby : Control {
 		LanSession.Host?.Poll();
 
 		LanClient client = LanSession.Client;
+		if (serverLobby != null) {
+			PollServerLobby(client);
+			return;
+		}
 		if (client != null) {
 			client.Poll();
 			if (!client.IsConnected && client.StartingGame == null && client.RejectedReason == null) {
