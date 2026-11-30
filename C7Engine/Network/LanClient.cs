@@ -100,6 +100,20 @@ public class LanClient : IDisposable {
 	public LobbyInfo Lobby { get; private set; }
 	public string RejectedReason { get; private set; }
 
+	// In a server game's lobby, the seconds before the game server closes
+	// it: what the host last said, counted down since it arrived (and not
+	// while its clock is stopped); null in other lobbies.
+	public double? LobbyClosesIn {
+		get {
+			if (Lobby?.details?.closesIn is not double seconds) {
+				return null;
+			}
+			double left = Lobby.details.closesPaused ? seconds : seconds - sinceLobby.Elapsed.TotalSeconds;
+			return Math.Max(0, left);
+		}
+	}
+	private readonly System.Diagnostics.Stopwatch sinceLobby = new();
+
 	// The host asks for the game's password, which the player hasn't given
 	// or got wrong: answer with SendPassword. Null otherwise.
 	public PasswordChallengeInfo PasswordRequest { get; private set; }
@@ -564,6 +578,7 @@ public class LanClient : IDisposable {
 				PasswordRequest = null;
 				SpectatorViewInfo viewBefore = SpectatorView;
 				Lobby = WithSafeArt(NetSerialization.DeserializeRequired<LobbyInfo>(frame.payload));
+				sinceLobby.Restart();
 				// The host made us a spectator, as when it took away the
 				// seats we had.
 				if (Lobby.yourSpectatorView != null) {
