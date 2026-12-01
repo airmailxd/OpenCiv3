@@ -5267,6 +5267,15 @@ treaties.
 ^The Hittites were famed for their chariots and were early workers of iron. Their empire collapsed around 1200 BC,
 and they were largely forgotten until archaeologists rediscovered them in the twentieth century.
 
+#RACE_AUSTRIA
+^The [Austrians] are $LINK<Scientific and Industrious=GCON_Strengths>. They begin with
+$LINK<Bronze Working=TECH_Bronze_Working> and $LINK<Masonry=TECH_Masonry>, and build the
+$LINK<Hussar=PRTO_QC_Hussar> instead of the $LINK<Knight=PRTO_Knight>.
+
+#DESC_RACE_AUSTRIA
+^The Habsburgs ruled Austria from 1282 until 1918. Charles V inherited it in 1519 along with Spain and the Low
+Countries, and gave the Austrian lands to his brother Ferdinand.
+
 #RACE_DUTCH
 ^The [Dutch] are $LINK<Agricultural and Seafaring=GCON_Strengths>. They begin with $LINK<Pottery=TECH_Pottery> and
 $LINK<Alphabet=TECH_Alphabet>, and build the $LINK<Swiss Mercenary=PRTO_Swiss_Mercenary> instead of the
@@ -5729,6 +5738,15 @@ $LINK<Horses=GOOD_Horses> and $LINK<Iron=GOOD_Iron>.
 ^The Teutonic Order, founded at Acre around 1190, became an order of German knights that conquered and ruled
 Prussia and much of the Baltic coast.
 
+#PRTO_QC_Hussar
+^The [Hussar] is Austria's $LINK<Knight=PRTO_Knight> (attack 3, defense 3, moves 3). Its first victory can start a
+$LINK<Golden Age=GCON_Golden_Age>. Needs $LINK<Horses=GOOD_Horses> and $LINK<Iron=GOOD_Iron>, and upgrades to
+$LINK<Cavalry=PRTO_Cavalry>.
+
+#DESC_PRTO_QC_Hussar
+^Hussars were light cavalry from Hungary. The Habsburg armies raised regular regiments of them in the late
+seventeenth century, and much of Europe copied their dress.
+
 #PRTO_QC_Ama
 ^The [Ama] is a scouting boat (moves 4, defense 1) that cannot attack and has two fewer hit points than usual. It
 is safe along the coast but sinks in the ocean. Comes with $LINK<Polytheism=TECH_Polytheism> and upgrades to the
@@ -5743,7 +5761,7 @@ for centuries.
 take aboard. Its hit can destroy units on land and at sea. Needs the strategic $LINK<Game=GOOD_QC_Game_Strategic>.
 
 #PRTO_QC_Coal_Transport
-^The [Coal Transport] (defense 2, moves 7) carries six units. Needs $LINK<Coal=GOOD_Coal>.
+^The [Coal Transport] (defense 2, moves 6) carries six units. Needs $LINK<Coal=GOOD_Coal>.
 
 #PRTO_QC_Basilica_Cannon
 ^No civilization can build the [Basilica Cannon]. It cannot move, and its bombardment (9, range 3) can destroy
@@ -5754,10 +5772,9 @@ units on land and at sea.
 Constantinople in 1453.
 
 #PRTO_QC_English_Longbow
-^No civilization can train the [English Longbow] in QC. It is a $LINK<Longbowman=PRTO_Longbowman> (attack 4,
-defense 1) that may attack more than once a turn, exerts a $LINK<zone of control=GCON_ZOC>, can build
-$LINK<fortresses=GCON_Fortresses> and $LINK<barricades=GCON_Barricades>, and can start a
-$LINK<Golden Age=GCON_Golden_Age>.
+^The [English Longbow] is England's $LINK<Longbowman=PRTO_Longbowman> (attack 5, defense 1). It may attack more
+than once a turn, exerts a $LINK<zone of control=GCON_ZOC>, can build $LINK<fortresses=GCON_Fortresses> and
+$LINK<barricades=GCON_Barricades>, and can start a $LINK<Golden Age=GCON_Golden_Age>.
 
 #DESC_PRTO_QC_English_Longbow
 ^English and Welsh longbowmen won the battles of Crecy in 1346 and Agincourt in 1415 against far larger French

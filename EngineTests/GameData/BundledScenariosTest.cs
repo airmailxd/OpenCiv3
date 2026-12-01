@@ -106,6 +106,34 @@ public class BundledScenariosTest {
 		Assert.Equal(["4 Player", "5 Player", "6 Player", "7 Player", "8 Player"], save.WorldSizes.Select(w => w.name));
 	}
 
+	// QC 1.95's: Austria and its Hussar (drawn as itself in standalone
+	// mode), England's Longbow, and the Ironclad slower and tougher.
+	[Fact]
+	public void QcHasItsCivilizationsAndUnits() {
+		SaveGame save = Rules(GameScenario.Qc);
+		List<string> civs = save.Civilizations.Select(c => c.name).ToList();
+		Assert.Superset(new HashSet<string> { "Greece", "Persia", "England", "Carthage", "Austria" }, civs.ToHashSet());
+		Assert.DoesNotContain("Russia", civs);
+		Assert.DoesNotContain("Ottomans", civs);
+		SaveUnitPrototype Unit(string name) => save.UnitPrototypes.Single(u => u.name == name);
+		Assert.Equal((3, 3, 3), (Unit("Hussar").attack, Unit("Hussar").defense, Unit("Hussar").movement));
+		Assert.Equal(["Austria"], Unit("Hussar").producibleBy);
+		Assert.Equal("Hussar", Unit("Hussar").art.mainArt.defaultName);
+		Assert.Equal(["England"], Unit("English Longbow").producibleBy);
+		Assert.Equal((5, 6, 3), (Unit("Ironclad").attack, Unit("Ironclad").defense, Unit("Ironclad").movement));
+	}
+
+	// A game begun under an earlier version of QC is still a QC game, so
+	// it's listed and rated as one.
+	[Fact]
+	public void AGameOfAnEarlierQcIsQc() {
+		SaveGame save = Rules(GameScenario.Qc);
+		Assert.Equal("QC_1.95H1n2", save.ScenarioName);
+		save.ScenarioName = "QC_1.74";
+		Assert.Same(GameSetup.QcRules, GameSetup.BundledRulesOf(save));
+		Assert.Equal("QC", LanGameList.GameTypeOf(save));
+	}
+
 	// A QC game's citizens eat 4 food each; MP Tournament's 2.
 	[Fact]
 	public void QcCitizensEatFour() {
@@ -240,12 +268,12 @@ public class BundledScenariosTest {
 
 	// Only the civilizations the BIQ lets play (its GAME section's list) are
 	// in the rules, so no player or random AI can have another: MP
-	// Tournament's 13 of Civ3's 31, QC's 16 (not its Spectators), Modern's
+	// Tournament's 13 of Civ3's 31, QC's 19 (not its Spectators), Modern's
 	// 17 (not its Spectators, Rome or Vietnam) and Future's 21; and no unit
 	// is producible by any other.
 	[Theory]
 	[InlineData(GameScenario.MpTournament, 13)]
-	[InlineData(GameScenario.Qc, 16)]
+	[InlineData(GameScenario.Qc, 19)]
 	[InlineData(GameScenario.Modern, 17)]
 	[InlineData(GameScenario.Future, 21)]
 	public void OnlyThePlayableCivilizationsAreThere(GameScenario scenario, int civs) {
@@ -331,7 +359,7 @@ public class BundledScenariosTest {
 	[Theory]
 	[InlineData(GameScenario.None, 24, 3, 1)]
 	[InlineData(GameScenario.MpTournament, 16, 2, 1)]
-	[InlineData(GameScenario.Qc, 42, 3, 0)]
+	[InlineData(GameScenario.Qc, 44, 3, 0)]
 	[InlineData(GameScenario.Modern, 37, 2, 1)]
 	[InlineData(GameScenario.Future, 29, 3, 1)]
 	[InlineData(GameScenario.Mdj, 22, 2, 1)]

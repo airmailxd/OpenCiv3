@@ -52,7 +52,7 @@ from an install's `Conquests/Scenarios`, so give it a folder laid out like one: 
 ## The League's ladder mods
 `dotnet run -- --mpt <BIQ> [Civ3 install path] [ruleset.json path]`, and likewise `--qc`, `--modern` and `--future`, write the
 Civ Players League's ladder mods (see `C7Engine/GameSetup.BundledRules.cs`) from the BIQ given, wherever it is, into
-`C7/Lua/mptournament`, `qc`, `modern` and `future`: `MPTournament.biq`, `QC_1.74.biq`, `Modern_2.4.biq` and
+`C7/Lua/mptournament`, `qc`, `modern` and `future`: `MPTournament.biq`, `QC_1.95H1n2.biq`, `Modern_2.4.biq` and
 `newfuture3.3.biq`, as `GameSetup.ImportBundledBiq` imports them. The Civ3 install gives `conquests.biq` for what a BIQ leaves
 out. Besides the sections from the BIQ they take its civilizations, world sizes, time options (its turn limit; the last era padded
 to 10000 turns as in Civ3's ruleset) and victory conditions, and their rules carry the start the BIQ's first LEAD gives every civ

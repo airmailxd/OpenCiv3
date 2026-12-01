@@ -22,7 +22,7 @@ namespace C7Engine;
 // MPTournament.biq's): accelerated production, no scientific leaders or
 // culture flips, domination and elimination victories, and a 90-turn limit.
 //
-// QC: QC_1.74.biq, the League's quick game, after the stock Quick Civ: food,
+// QC: QC_1.95H1n2.biq, the League's quick game, after the stock Quick Civ: food,
 // costs, culture and worker jobs scaled as there (citizens eat 4, units and
 // buildings cost half, Settlers take 3 citizens), a shorter tech tree, its
 // own units, world sizes by player count, and a 64-turn limit.
@@ -40,7 +40,12 @@ public partial class GameSetup {
 	// folder under C7/Lua they are bundled in, the scenario name the rules
 	// are known by (saved with the game), and the League's ladder settings
 	// for a new game.
-	public sealed record BundledRules(GameScenario Scenario, string BiqName, string RulesetDir, string ScenarioName, LadderSettings Ladder);
+	public sealed record BundledRules(GameScenario Scenario, string BiqName, string RulesetDir, string ScenarioName, LadderSettings Ladder) {
+		// The names its earlier versions' rules were saved with. A game
+		// keeps the rules it began with, and is still of this type (so
+		// rated with it).
+		public string[] FormerScenarioNames { get; init; } = [];
+	}
 
 	// The League's settings for a ladder game of a mod ("Settings for ladder
 	// mods"): the world's age, landform (null for any) and ocean, and the
@@ -52,8 +57,10 @@ public partial class GameSetup {
 
 	public static readonly BundledRules MpTournamentRules = new(GameScenario.MpTournament, "MPTournament.biq", "mptournament", "MPTournament",
 		new(WorldCharacteristics.Age.Billion_5, WorldCharacteristics.Landform.Pangaea, WorldCharacteristics.OceanCoverage.Percent_60, 0));
-	public static readonly BundledRules QcRules = new(GameScenario.Qc, "QC_1.74.biq", "qc", "QC_1.74",
-		new(WorldCharacteristics.Age.Billion_5, WorldCharacteristics.Landform.Pangaea, WorldCharacteristics.OceanCoverage.Percent_60, 2));
+	public static readonly BundledRules QcRules = new(GameScenario.Qc, "QC_1.95H1n2.biq", "qc", "QC_1.95H1n2",
+		new(WorldCharacteristics.Age.Billion_5, WorldCharacteristics.Landform.Pangaea, WorldCharacteristics.OceanCoverage.Percent_60, 2)) {
+		FormerScenarioNames = ["QC_1.74"],
+	};
 	public static readonly BundledRules ModernRules = new(GameScenario.Modern, "Modern_2.4.biq", "modern", "Modern_2.4",
 		new(WorldCharacteristics.Age.Billion_5, null, WorldCharacteristics.OceanCoverage.Percent_70, 2));
 	public static readonly BundledRules FutureRules = new(GameScenario.Future, "newfuture3.3.biq", "future", "newfuture3.3",
@@ -68,9 +75,9 @@ public partial class GameSetup {
 	}
 
 	// The bundled rules a game is played under, by the scenario name saved
-	// with it, or null.
+	// with it (now, or by an earlier version), or null.
 	public static BundledRules BundledRulesOf(SaveGame save) {
-		return AllBundledRules.FirstOrDefault(r => r.ScenarioName == save?.ScenarioName);
+		return AllBundledRules.FirstOrDefault(r => r.ScenarioName == save?.ScenarioName || r.FormerScenarioNames.Contains(save?.ScenarioName));
 	}
 
 	// The folder of the rules the game type is played under, as
