@@ -214,7 +214,11 @@ public class OnlineGameTests : IClassFixture<SaveGameFixture>, IDisposable {
 
 		// The host drops: it claims its code again, and both are back.
 		relay.DropHost(code);
-		PumpUntil(host, both, () => ann.Reconnecting && bob.Reconnecting);
+		// The relay drops them one after the other, and each comes back on
+		// its own, so the first may be back before the other has gone: each
+		// is seen to go, but not necessarily both at once.
+		bool annDropped = false, bobDropped = false;
+		PumpUntil(host, both, () => (annDropped |= ann.Reconnecting) & (bobDropped |= bob.Reconnecting));
 		PumpUntil(host, both, () => !ann.Reconnecting && !bob.Reconnecting && host.AllSeatsTaken);
 		Assert.Equal(code, host.Online.Code);
 		Assert.Equal(RelayHostLink.LinkState.Online, host.Online.State);

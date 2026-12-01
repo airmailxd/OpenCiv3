@@ -533,6 +533,9 @@ public class EternalWarScenarioTest {
 	public async Task TheMarketComesBetweenTurnsInTheTurnLoop() {
 		(_, C7GameData.GameData gameData) = NewGame(17);
 		EngineStorage.InitializeGameDataForTests(gameData);
+		// Messages an earlier test left would be taken for this game's.
+		EngineStorage.messagesToUI.Clear();
+		EngineStorage.pendingMessages.Clear();
 		new MsgSetAnimationsEnabled(false).send();
 		EngineStorage.ProcessNextMessageToEngine();
 		Player human = gameData.players.First(p => p.isHuman);

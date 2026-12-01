@@ -57,8 +57,14 @@ public partial class GameChatBox : VBoxContainer {
 		logPanel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
 		logPanel.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
 			BgColor = LogBackground,
-			ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4,
-			CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3,
+			ContentMarginLeft = 8,
+			ContentMarginRight = 8,
+			ContentMarginTop = 4,
+			ContentMarginBottom = 4,
+			CornerRadiusTopLeft = 3,
+			CornerRadiusTopRight = 3,
+			CornerRadiusBottomLeft = 3,
+			CornerRadiusBottomRight = 3,
 		});
 		AddChild(logPanel);
 		lines = new RichTextLabel {
