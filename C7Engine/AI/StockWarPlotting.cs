@@ -224,8 +224,12 @@ namespace C7Engine.AI {
 		public const int PeaceCooldownTurns = 8;
 
 		// Whether ai and target made peace too recently for ai to plot a new
-		// war on target (see Excluded).
+		// war on target (see Excluded), or target paid it tribute too
+		// recently (see TributeDemands.PaidForPeace).
 		public static bool InPeaceCooldown(GameData gameData, Player ai, Player target) {
+			if (TributeDemands.PaidForPeace(gameData, ai, target)) {
+				return true;
+			}
 			return TryGetRelationship(ai, target, out PlayerRelationship r) && r.peaceSignedTurn >= 0
 				&& gameData.turn - r.peaceSignedTurn < PeaceCooldownTurns;
 		}

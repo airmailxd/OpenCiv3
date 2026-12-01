@@ -65,6 +65,19 @@ namespace C7Engine.AI {
 		public const int TURNS_AFTER_CONTACT_BEFORE_DEMANDS = 10;
 		public const int MIN_GOLD_DEMANDED = 20;
 
+		// HEURISTIC (playtest, 2026-12-01: AIs went to war on players who had
+		// paid them): the turns for which an AI paid tribute doesn't choose
+		// war on the payer, as long as it remembers the tribute. It still
+		// keeps its pacts with others.
+		public const int PEACE_TURNS_PAID_FOR = Attitudes.TributeMemoryTurns;
+
+		// Whether the tribute the payer paid the AI still keeps the AI from
+		// choosing war on them.
+		public static bool PaidForPeace(GameData gameData, Player ai, Player payer) {
+			return PlayerRelationship.TryGetRelationship(ai, payer, out PlayerRelationship view)
+				&& gameData.turn < view.tributePeaceUntilTurn;
+		}
+
 		// Playing by email, the computer players make their demands of a human
 		// at the start of the human's turn, onlyWith them (see
 		// PlayByEmail.HearFromAIs).
@@ -221,6 +234,7 @@ namespace C7Engine.AI {
 			if (pay && us.ExecuteDeal(gameData, them, tribute, new TradeOffer(), tribute: true)) {
 				log.Information("{Them} paid {Us} tribute", them, us);
 				ourView.lastTributePaidTurn = gameData.turn;
+				ourView.tributePeaceUntilTurn = gameData.turn + PEACE_TURNS_PAID_FOR;
 				return;
 			}
 			// Things may have changed since the demand (pacts signed, a war

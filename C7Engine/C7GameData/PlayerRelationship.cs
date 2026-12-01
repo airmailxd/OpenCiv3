@@ -85,6 +85,11 @@ public class PlayerRelationship {
 	// captured, or -1 and 0 if never.
 	public int lastTributePaidTurn = -1;
 	public int tributeBluffsCalled = 0;
+
+	// The turn until which the tribute p2 paid keeps p1 from choosing war on
+	// p2 (see TributeDemands.PaidForPeace), or -1 for none. A war between
+	// them, whoever starts it, ends it.
+	public int tributePeaceUntilTurn = -1;
 	public int workersCaptured = 0;
 
 	// The last turn p1 and p2 traded techs or maps, or -1 if never (the
@@ -263,6 +268,10 @@ public class PlayerRelationship {
 		}
 		var defenderRelationshipToAggressor = defender.playerRelationships[aggressor.id];
 		var aggressorRelationshipToDefender = aggressor.playerRelationships[defender.id];
+		// Tribute paid before the war buys nothing after it.
+		defenderRelationshipToAggressor.tributePeaceUntilTurn = -1;
+		aggressorRelationshipToDefender.tributePeaceUntilTurn = -1;
+
 		// increment the times the aggressor has declared war on the defender
 		defenderRelationshipToAggressor.warDeclarationCount++;
 

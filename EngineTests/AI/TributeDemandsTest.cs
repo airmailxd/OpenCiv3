@@ -301,6 +301,51 @@ public class TributeDemandsTest : MapBase, IDisposable {
 		Assert.Equal(-1, Attitudes.Points(gameData, us, them));
 	}
 
+	// Playtest, 2026-12-01: AIs went to war on civs that had paid them.
+	[Fact]
+	public async Task AnAiThatWasPaidDoesntChooseWarForAWhile() {
+		AddWarriors(us, 4);
+		them.gold = 100;
+		Assert.True(WarCampaign.CanDeclareWarOn(us, them));
+
+		await Demand(new TradeOffer() { gold = 50 },
+			new MsgRespondToTributeDemand(true), new MsgDiplomacyCompleted());
+
+		Assert.False(WarCampaign.CanDeclareWarOn(us, them));
+		Assert.True(StockWarPlotting.Excluded(gameData, us, them));
+		Assert.True(KingsAndNomadsAI.InTruce(gameData, us, them));
+		// It was the AI that was paid, not the payer.
+		Assert.False(TributeDemands.PaidForPeace(gameData, them, us));
+
+		gameData.turn += TributeDemands.PEACE_TURNS_PAID_FOR - 1;
+		Assert.False(WarCampaign.CanDeclareWarOn(us, them));
+		gameData.turn += 1;
+		Assert.True(WarCampaign.CanDeclareWarOn(us, them));
+	}
+
+	// Paying and then attacking doesn't keep the AI from fighting again.
+	[Fact]
+	public async Task AWarEndsThePeaceThatWasPaidFor() {
+		AddWarriors(us, 4);
+		them.gold = 100;
+		await Demand(new TradeOffer() { gold = 50 },
+			new MsgRespondToTributeDemand(true), new MsgDiplomacyCompleted());
+		Assert.True(TributeDemands.PaidForPeace(gameData, us, them));
+
+		DeclareWar(them, us, false, gameData.turn, gameData.turn);
+
+		Assert.False(TributeDemands.PaidForPeace(gameData, us, them));
+	}
+
+	[Fact]
+	public async Task RefusingPaysForNoPeace() {
+		AddWarriors(us, 4);
+		them.gold = 100;
+		await Demand(new TradeOffer() { gold = 50 },
+			new MsgRespondToTributeDemand(false), new MsgDiplomacyCompleted());
+		Assert.False(TributeDemands.PaidForPeace(gameData, us, them));
+	}
+
 	private void PlayOn(string difficulty) {
 		foreach (string name in new[] { "Chieftain", "Warlord", "Regent", "Monarch" }) {
 			gameData.difficulties.Add(new Difficulty() { Name = name });

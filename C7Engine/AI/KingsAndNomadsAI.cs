@@ -639,6 +639,9 @@ namespace C7Engine.AI {
 		// cities won back a civ on Pangaea, against 1.4 with none and 0.7
 		// with a truce of 10).
 		internal static bool InTruce(GameData gameData, Player player, Player rival) {
+			if (TributeDemands.PaidForPeace(gameData, player, rival)) {
+				return true;
+			}
 			return player.playerRelationships.TryGetValue(rival.id, out PlayerRelationship r)
 				&& r.multiTurnDeals.Any(d => d != null && d.dealSubType == DealSubType.Peace && d.turnStartDeal > 0
 					&& gameData.turn - d.turnStartDeal < TruceTurns);
