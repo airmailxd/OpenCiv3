@@ -294,7 +294,7 @@ public class StatisticsTest : IClassFixture<SaveGameFixture> {
 	public void OnlyTheEnginesOwnMessagesAreNotActions() {
 		HashSet<Type> notActions = [typeof(MsgShutdownEngine), typeof(MsgEndTurn), typeof(MsgSetAnimationsEnabled), typeof(MsgToggleAnimationsEnabled),
 			typeof(MsgDiplomacyCompleted), typeof(MsgSelectUnit), typeof(MsgAskWhatToResearch), typeof(MsgPickDefaultResearch),
-			typeof(MsgStandIn)];
+			typeof(MsgStandIn), typeof(MsgAskDealReaction)];
 		List<Type> messages = typeof(MessageToEngine).Assembly.GetTypes()
 			.Where(t => t.IsSubclassOf(typeof(MessageToEngine)) && !t.IsAbstract && !t.IsSubclassOf(typeof(DebugMessage))).ToList();
 		Assert.True(messages.Count > 40);

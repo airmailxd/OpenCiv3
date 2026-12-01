@@ -69,6 +69,14 @@ public class PlayRecorderTest : IClassFixture<SaveGameFixture> {
 		return Convert.ToHexString(SHA256.HashData(SaveGame.FromGameData(gameData).ToCompactJSON()))[..16];
 	}
 
+	// A LAN guest's deal screen asks how the AI takes each change to the
+	// deal, which isn't a move; proposing the deal is.
+	[Fact]
+	public void AskingHowAnAiTakesADealIsntRecorded() {
+		Assert.True(PlayRecorder.Skipped(new MsgAskDealReaction(null, new TradeOffer(), new TradeOffer(), 1)));
+		Assert.False(PlayRecorder.Skipped(new MsgProposeDeal(null, new TradeOffer(), new TradeOffer())));
+	}
+
 	[Fact]
 	public async Task RecordingLeavesTheGameUnchanged() {
 		using TempDirectory dir = new("play-log");

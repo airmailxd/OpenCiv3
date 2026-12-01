@@ -253,9 +253,10 @@ namespace C7Engine.PlayLog {
 			});
 		}
 
-		// Messages that only say what the UI shows.
+		// Messages that only say what the UI shows, or ask for it.
 		// A password isn't a move, and mustn't be written down.
-		private static bool Skipped(MessageToEngine msg) => msg is MsgSelectUnit or MsgAskWhatToResearch or MsgSetPassword;
+		internal static bool Skipped(MessageToEngine msg) =>
+			msg is MsgSelectUnit or MsgAskWhatToResearch or MsgAskDealReaction or MsgSetPassword;
 
 		private static ShadowAdvanced.State ShadowState(Player player) {
 			if (!shadowStates.TryGetValue(player.id, out ShadowAdvanced.State state)) {
