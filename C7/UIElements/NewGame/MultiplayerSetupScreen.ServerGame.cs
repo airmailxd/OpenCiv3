@@ -145,6 +145,14 @@ public partial class MultiplayerSetupScreen {
 		return null;
 	}
 
+	// A lobby is for two players or more, so it starts with an Open slot,
+	// whatever the slots were last time.
+	private void KeepAnOpenSlot() {
+		if (slots.Count > 0 && !slots.Any(s => s.kind == SlotKind.Open)) {
+			slots[0] = slots[0] with { kind = SlotKind.Open };
+		}
+	}
+
 	// Opens the lobby on the game server, then hosts it through the relay
 	// the server says.
 	private async void OpenServerLobby() {
@@ -155,12 +163,6 @@ public partial class MultiplayerSetupScreen {
 			return;
 		}
 		string title = GameServerProtocol.TidyTitle(gameNameEdit.Text) ?? MultiplayerSlots.DefaultGameName(HostName);
-		// LobbyDev's host has one Open slot.
-		if (LobbyDev.IsHost && rows.Count > 0 && !slots.Take(rows.Count).Any(s => s.kind == SlotKind.Open)) {
-			slots[0] = slots[0] with { kind = SlotKind.Open };
-			rows[0].kind.Select((int)SlotKind.Open);
-			ShowSlots();
-		}
 		LobbyState lobby;
 		try {
 			lobby = await lobbyServer.OpenLobbyAsync(title, null, LobbySeats());

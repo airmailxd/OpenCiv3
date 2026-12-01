@@ -101,7 +101,7 @@ public partial class MultiplayerSetupScreen {
 		if (serverGame) {
 			Host.AllowSpectators = false;
 			settingsList.AddChild(MakeServerLobbySection());
-			OpenServerLobby();
+			KeepAnOpenSlot();
 		} else {
 			joiningSection = new HostJoiningSection();
 			joiningSection.Build(this);
@@ -113,6 +113,10 @@ public partial class MultiplayerSetupScreen {
 		sentSummary = null;
 		SendSummary();
 		MakeSlotRows();
+		// Once the host has its seats, which the server is told.
+		if (serverGame) {
+			OpenServerLobby();
+		}
 	}
 
 	private void StopHosting() {

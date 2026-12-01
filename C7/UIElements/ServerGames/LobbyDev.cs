@@ -8,7 +8,7 @@ using Serilog;
 // A developer option for trying a server game's lobby end to end with two
 // games on one machine, each started by --server=<url> --server-games with
 // its own session (see ServerHandoff), after "--":
-//   --lobby-dev=host       opens New Server Game at once, with one Open slot;
+//   --lobby-dev=host       opens New Server Game at once;
 //                          with --lobby-dev-launch, launches once every
 //                          Open slot is taken and its player has chosen
 //   --lobby-dev=guest      joins the first lobby listed under Open Games,
