@@ -23,6 +23,16 @@
    }
   },
   "qc": {
+   "civs": {
+    "Austria": {
+     "from": "RACE_AUSTRIA",
+     "key": "RACE_AUSTRIA",
+     "art": "AUSTRIA",
+     "status": "done",
+     "priority": "P2",
+     "note": "no stock civilization; drawn by civs.py as theirs are"
+    }
+   },
    "techs": {
     "Amphibious Assault": {
      "from": "TECH_Ironclads",

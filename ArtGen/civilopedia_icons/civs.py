@@ -536,5 +536,17 @@ def _():
     return _mask(im)
 
 
+@symbol('RACE_AUSTRIA')
+def _():
+    # QC's Austria: the band of its arms, under a crown
+    im, d = _c()
+    d.rectangle((0, 122, N, 162), fill=255)
+    d.rectangle((78, 92, 162, 106), fill=255)
+    poly(d, [(80, 88), (68, 52), (98, 72), (120, 42), (142, 72), (172, 52), (160, 88)])
+    for x, y in ((68, 50), (120, 40), (172, 50)):
+        d.ellipse((x - 7, y - 7, x + 7, y + 7), fill=255)
+    return _mask(im)
+
+
 # MDJ's clans (registers their symbols).
 import civs_mdj  # noqa: E402,F401

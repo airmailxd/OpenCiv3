@@ -2406,6 +2406,9 @@ Art/Civilopedia/Icons/Races/DATE_small.png
 #ICON_RACE_TOKUGAWA
 Art/Civilopedia/Icons/Races/TOKUGAWA_large.png
 Art/Civilopedia/Icons/Races/TOKUGAWA_small.png
+#ICON_RACE_AUSTRIA
+Art/Civilopedia/Icons/Races/AUSTRIA_large.png
+Art/Civilopedia/Icons/Races/AUSTRIA_small.png
 #ICON_RACE_MODERN_European_Union
 Art/Civilopedia/Icons/Races/GERMANS_large.png
 Art/Civilopedia/Icons/Races/GERMANS_small.png
