@@ -71,6 +71,13 @@ public partial class ServerGamesScreen : Control {
 	private Button claimButton;
 	private List<OpenGame> openGames = [];
 	private readonly Dictionary<TreeItem, OpenGame> openRows = new();
+	// The lobbies open (see doc/server-games.md), listed above the games,
+	// each with its time left counted down from when the server said it.
+	private List<OpenLobby> openLobbies = [];
+	private readonly Dictionary<TreeItem, OpenLobby> lobbyRows = new();
+	private readonly System.Diagnostics.Stopwatch sinceOpenList = new();
+	private double sinceCountdown;
+	private double sinceAutoRefresh;
 	// The seats listed, and the game they're of: the list is made again only
 	// for another game, or the same game as the server last told it.
 	private List<SeatSummary> seatsShown = [];
@@ -86,11 +93,12 @@ public partial class ServerGamesScreen : Control {
 	];
 
 	private static readonly (string title, int width)[] OpenColumns = [
-		("Lock", 48),
-		("Game", 200),
-		("Host", 120),
-		("Turn", 56),
-		("Free Seats", 90),
+		("Lock", 44),
+		("Game", 170),
+		("Host", 104),
+		("Turn", 62),
+		("Players", 84),
+		("Closes In", 76),
 	];
 
 	public override void _Ready() {
@@ -165,6 +173,41 @@ public partial class ServerGamesScreen : Control {
 		}
 		ShowGames();
 		RefreshAll();
+		// The developer option for trying lobbies (see LobbyDev).
+		if (LobbyDev.TakeStart()) {
+			if (LobbyDev.IsHost) {
+				CallDeferred(nameof(NewServerGame));
+			} else if (LobbyDev.IsGuest) {
+				tabs.CurrentTab = 1;
+				devJoining = true;
+			}
+		}
+	}
+
+	private bool devJoining;
+
+	// LobbyDev's guest: joins the first lobby with room, once it's listed.
+	private void DevJoin() {
+		if (!devJoining) {
+			return;
+		}
+		foreach ((TreeItem item, OpenLobby lobby) in lobbyRows) {
+			if (lobby.Players >= lobby.Seats) {
+				continue;
+			}
+			devJoining = false;
+			item.Select(0);
+			openTable.ScrollToItem(item);
+			LobbyDev.Note($"Open Games lists lobby {lobby.Id} ({lobby.Title}), {lobby.Players} of {lobby.Seats}, "
+				+ $"{GameServerProtocol.Countdown(LobbySecondsLeft(lobby))} left");
+			LobbyDev.Shot("open-games", 1.5);
+			GetTree().CreateTimer(3).Timeout += () => {
+				if (IsInstanceValid(this) && !busy) {
+					JoinLobby(lobby);
+				}
+			};
+			return;
+		}
 	}
 
 	// ---- Logging in ----
@@ -486,11 +529,13 @@ public partial class ServerGamesScreen : Control {
 				return;
 			}
 			ShowMyGames(mine);
-			List<OpenGame> open = await client.OpenGamesAsync(closing.Token);
+			OpenGameList open = await client.OpenListAsync(closing.Token);
 			if (closing.IsCancellationRequested) {
 				return;
 			}
-			openGames = open;
+			openGames = open.Games;
+			openLobbies = open.Lobbies;
+			sinceOpenList.Restart();
 			ShowOpenGames();
 			int yours = mine.YourTurn?.Count ?? 0;
 			ShowStatus(message ?? (yours == 0 ? "It isn't your turn in any of your games."
@@ -662,13 +707,32 @@ public partial class ServerGamesScreen : Control {
 	}
 
 	private void ShowOpenGames() {
-		string selected = SelectedOpenGame()?.Id;
+		string selected = SelectedOpenGame()?.Id ?? SelectedLobby()?.Id;
 		openTable.Clear();
 		openRows.Clear();
+		lobbyRows.Clear();
 		TreeItem root = openTable.CreateItem();
-		if (openGames.Count == 0) {
-			AddNote(openTable, root, "No games have seats free right now.", 1);
+		if (openGames.Count == 0 && openLobbies.Count == 0) {
+			AddNote(openTable, root, "No lobbies are open and no games have seats free right now.", 1);
 		}
+		foreach (OpenLobby lobby in openLobbies) {
+			TreeItem item = openTable.CreateItem(root);
+			item.SetText(0, lobby.HasPassword ? "yes" : "");
+			item.SetTooltipText(0, lobby.HasPassword ? "Joining this lobby needs its password, which the host gives out." : "");
+			item.SetText(1, lobby.Title);
+			item.SetTooltipText(1, $"{lobby.Title}: a lobby, where the players choose their civilizations before the game starts.");
+			item.SetText(2, lobby.Host ?? "");
+			item.SetText(3, "Lobby");
+			item.SetTooltipText(3, "The game hasn't started: join the lobby to take a slot and choose your civilization.");
+			item.SetText(4, $"{lobby.Players} of {lobby.Seats}");
+			item.SetTooltipText(4, $"{lobby.Players} of the game's {lobby.Seats} players are in the lobby.");
+			item.SetTooltipText(5, "The lobby closes then unless the game has started.");
+			lobbyRows[item] = lobby;
+			if (lobby.Id == selected) {
+				item.Select(0);
+			}
+		}
+		ShowLobbyCountdowns();
 		foreach (OpenGame game in openGames) {
 			TreeItem item = openTable.CreateItem(root);
 			item.SetText(0, game.HasPassword ? "yes" : "");
@@ -678,13 +742,85 @@ public partial class ServerGamesScreen : Control {
 			item.SetText(2, game.Host ?? "");
 			item.SetText(3, game.Turn.ToString());
 			int free = game.Seats?.Count(s => s.Username == null) ?? 0;
-			item.SetText(4, $"{free} of {game.Seats?.Count ?? 0}");
+			item.SetText(4, $"{free} of {game.Seats?.Count ?? 0} free");
 			openRows[item] = game;
 			if (game.Id == selected) {
 				item.Select(0);
 			}
 		}
 		ShowSelectedOpenGame();
+	}
+
+	private OpenLobby SelectedLobby() {
+		return openTable.GetSelected() is TreeItem item && lobbyRows.TryGetValue(item, out OpenLobby lobby) ? lobby : null;
+	}
+
+	private double LobbySecondsLeft(OpenLobby lobby) => lobby.SecondsLeft - sinceOpenList.Elapsed.TotalSeconds;
+
+	// Each lobby's time left, as it counts down; one that has run out is
+	// dropped at the next refresh, which comes then.
+	private void ShowLobbyCountdowns() {
+		bool runOut = false;
+		foreach ((TreeItem item, OpenLobby lobby) in lobbyRows) {
+			double left = LobbySecondsLeft(lobby);
+			item.SetText(5, GameServerProtocol.Countdown(left));
+			// Otherwise the row's own color, which is light when it's chosen.
+			if (left <= 60 && !item.IsSelected(0)) {
+				item.SetCustomColor(5, Warning);
+			} else {
+				item.ClearCustomColor(5);
+			}
+			runOut |= left <= 0;
+		}
+		// At most once a second, if the server is slow to answer or away.
+		if (runOut && !busy && sinceAutoRefresh >= 1) {
+			sinceAutoRefresh = AutoRefreshSeconds;
+		}
+	}
+
+	private const double AutoRefreshSeconds = 10;
+
+	// While Open Games shows, the lobbies count down, and the list is asked
+	// for again now and then, for lobbies newly opened.
+	public override void _Process(double delta) {
+		if (tabs == null || !gamesPage.Visible || tabs.CurrentTab != 1 || client?.Session == null) {
+			return;
+		}
+		sinceCountdown += delta;
+		if (sinceCountdown >= 0.25) {
+			sinceCountdown = 0;
+			ShowLobbyCountdowns();
+		}
+		sinceAutoRefresh += delta;
+		if (sinceAutoRefresh >= (devJoining ? 2 : AutoRefreshSeconds) && !busy) {
+			sinceAutoRefresh = 0;
+			RefreshOpen();
+		}
+	}
+
+	private bool refreshingOpen;
+
+	private async void RefreshOpen() {
+		if (refreshingOpen) {
+			return;
+		}
+		refreshingOpen = true;
+		try {
+			OpenGameList open = await client.OpenListAsync(closing.Token);
+			if (closing.IsCancellationRequested) {
+				return;
+			}
+			openGames = open.Games;
+			openLobbies = open.Lobbies;
+			sinceOpenList.Restart();
+			ShowOpenGames();
+			DevJoin();
+		} catch (GameServerException e) {
+			Failed(e);
+		} catch (OperationCanceledException) {
+		} finally {
+			refreshingOpen = false;
+		}
 	}
 
 	private OpenGame SelectedOpenGame() {
@@ -698,6 +834,15 @@ public partial class ServerGamesScreen : Control {
 
 	// The selected game's seats, the free ones to choose from.
 	private void ShowSelectedOpenGame() {
+		if (SelectedLobby() is OpenLobby lobby) {
+			ShowSelectedLobby(lobby);
+			return;
+		}
+		if (shownLobby != null) {
+			shownLobby = null;
+			seatsListed = false;
+			claimButton.Text = "Claim Seat";
+		}
 		OpenGame game = SelectedOpenGame();
 		string seatChosen = SelectedSeat()?.PlayerId;
 		if (!seatsListed || !ReferenceEquals(game, seatsGame)) {
@@ -733,7 +878,74 @@ public partial class ServerGamesScreen : Control {
 			: "Claim the seat: it's yours from then on.";
 	}
 
+	// A lobby chosen: what it is, and Join Lobby.
+	private OpenLobby shownLobby;
+
+	private void ShowSelectedLobby(OpenLobby lobby) {
+		if (!ReferenceEquals(lobby, shownLobby)) {
+			shownLobby = lobby;
+			seatsListed = false;
+			seatsShown = [];
+			seatList.Clear();
+			seatList.AddItem($"A lobby, hosted by {lobby.Host}.", selectable: false);
+			seatList.AddItem($"{lobby.Players} of {lobby.Seats} players are in it.", selectable: false);
+			seatList.AddItem("Join it to take a slot and choose your", selectable: false);
+			seatList.AddItem("civilization before the game starts.", selectable: false);
+		}
+		bool needsPassword = lobby.HasPassword;
+		if (openPasswordRow.Visible != needsPassword) {
+			openPasswordRow.Visible = needsPassword;
+			openPasswordEdit.Text = "";
+		}
+		claimButton.Text = "Join Lobby";
+		bool full = lobby.Players >= lobby.Seats;
+		claimButton.Disabled = busy || full || LobbySecondsLeft(lobby) <= 0;
+		claimButton.TooltipText = full ? "The lobby is full." : "Join the lobby, to take a slot and choose your civilization.";
+	}
+
+	// Joins the lobby chosen: the server says where the host hosts it, and
+	// the lobby screen joins it there.
+	private async void JoinLobby(OpenLobby lobby) {
+		string password = lobby.HasPassword ? openPasswordEdit.Text : null;
+		if (lobby.HasPassword && password == "") {
+			ShowStatus("Type the lobby's password first: the host gives it out.", true);
+			openPasswordEdit.GrabFocus();
+			return;
+		}
+		busy = true;
+		claimButton.Disabled = true;
+		ShowStatus($"Joining the lobby of \"{lobby.Title}\"...");
+		try {
+			LobbyJoin join = await client.JoinLobbyAsync(lobby.Id, password, closing.Token);
+			if (closing.IsCancellationRequested) {
+				return;
+			}
+			log.Information("Joining lobby {Id} ({Title}) through {Relay}", join.LobbyId, join.Title, join.RelayUrl);
+			LanLobby.PendingServerLobby = new LanLobby.ServerLobbyJoin(join, client.Session.Username);
+			LanLobby.joining = true;
+			closing.Cancel();
+			GetTree().ChangeSceneToFile(LanSession.LobbyScene);
+		} catch (GameServerException e) {
+			Failed(e);
+			if (e.Status is System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.NotFound) {
+				RefreshOpen();
+			}
+		} catch (OperationCanceledException) {
+		} finally {
+			busy = false;
+			if (IsInstanceValid(claimButton) && !closing.IsCancellationRequested) {
+				ShowSelectedOpenGame();
+			}
+		}
+	}
+
 	private async void Claim() {
+		if (SelectedLobby() is OpenLobby lobby) {
+			if (!busy && client?.Session != null) {
+				JoinLobby(lobby);
+			}
+			return;
+		}
 		OpenGame game = SelectedOpenGame();
 		SeatSummary seat = SelectedSeat();
 		if (busy || game == null || seat == null || client?.Session == null) {

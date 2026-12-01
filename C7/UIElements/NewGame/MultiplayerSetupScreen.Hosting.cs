@@ -57,6 +57,12 @@ public partial class MultiplayerSetupScreen {
 			return;
 		}
 		Host.Poll();
+		if (serverGame) {
+			PollServerLobby(delta);
+			if (!Hosting) {
+				return;
+			}
+		}
 		sinceSummary += delta;
 		if (sinceSummary >= 0.5) {
 			sinceSummary = 0;
@@ -76,7 +82,12 @@ public partial class MultiplayerSetupScreen {
 
 	private void StartHosting() {
 		try {
-			LanSession.BeginHosting(new LanHost(HostName, null, 0, save.Civilizations));
+			// A server game's lobby takes its guests through the relay
+			// alone, so it listens only on this machine (see
+			// MultiplayerSetupScreen.ServerGame).
+			LanSession.BeginHosting(serverGame
+				? new LanHost(HostName, null, 0, save.Civilizations, port: 0, answerDiscovery: false, listenOn: System.Net.IPAddress.Loopback)
+				: new LanHost(HostName, null, 0, save.Civilizations));
 		} catch (Exception e) when (e is SocketException or ArgumentException or InvalidOperationException) {
 			log.Error(e, "Could not host the game");
 			AddMessage($"Could not host the game: {e.Message}", ProblemColor);
@@ -87,9 +98,15 @@ public partial class MultiplayerSetupScreen {
 		slotSeats = slots.Select(_ => (ID)null).ToList();
 		lobbyEvents.Reset();
 
-		joiningSection = new HostJoiningSection();
-		joiningSection.Build(this);
-		settingsList.AddChild(joiningSection);
+		if (serverGame) {
+			Host.AllowSpectators = false;
+			settingsList.AddChild(MakeServerLobbySection());
+			OpenServerLobby();
+		} else {
+			joiningSection = new HostJoiningSection();
+			joiningSection.Build(this);
+			settingsList.AddChild(joiningSection);
+		}
 		hostStatus.Visible = true;
 		removeButton.Visible = true;
 		banButton.Visible = true;
@@ -229,10 +246,15 @@ public partial class MultiplayerSetupScreen {
 			return;
 		}
 		int open = Host.Seats.Count(s => s.takenBy == null);
+		if (serverGame && ServerLobbyStatus() is string lobbyStatus) {
+			hostStatus.Text = lobbyStatus;
+			return;
+		}
 		hostStatus.Text = creatingGame ? "Creating the world..."
 			: gameCreated && !Host.AllSeatsTakenOrHeld ? "Waiting for a player to take the slot left open, to start the game."
 			: Host.Seats.Count == 0 ? "Set a slot to Open for each player who will join."
-			: open > 0 ? $"Waiting for {open} more {(open == 1 ? "player" : "players")} to join. Players choose \"Join LAN Game\" and take an Open slot."
+			: open > 0 ? $"Waiting for {open} more {(open == 1 ? "player" : "players")} to join. Players choose "
+				+ (serverGame ? "the lobby under Open Games on the game server." : "\"Join LAN Game\" and take an Open slot.")
 			: "Everyone is here. Launch starts the game.";
 	}
 
@@ -295,6 +317,10 @@ public partial class MultiplayerSetupScreen {
 	// Creates the world with the civilizations the players chose, then
 	// starts the game; or, once created, starts it when everyone is back.
 	private void LaunchHosted(GameSetup setup, MultiplayerPlan plan) {
+		if (serverGame) {
+			LaunchServerLobby(setup, plan);
+			return;
+		}
 		if (gameCreated) {
 			StartHostedGame();
 			return;

@@ -124,11 +124,13 @@ public partial class MultiplayerSetupScreen : Control {
 
 	private bool launching;
 
-	// A server game's seats are set up here as hotseat players are, each
-	// Open slot another human's (see MultiplayerSetupScreen.ServerGame).
-	private MultiplayerGameType GameType => serverGame ? MultiplayerGameType.Hotseat
+	// A server game is set up in a lobby hosted as a LAN game is, each Open
+	// slot another human's, who joins it from Open Games (see
+	// MultiplayerSetupScreen.ServerGame).
+	private MultiplayerGameType GameType => serverGame ? MultiplayerGameType.Lan
 		: GameTypes[gameType.Selected].type ?? MultiplayerGameType.Lan;
-	private string HostName => LanSession.PlayerName;
+	// In a server game, the account's name, which the server knows them by.
+	private string HostName => serverGame && ServerLobbyUsername is string account ? account : LanSession.PlayerName;
 
 	public override void _Ready() {
 		serverGame = ServerGame;
@@ -609,7 +611,7 @@ public partial class MultiplayerSetupScreen : Control {
 			}
 			kind.SetItemText(0, open && hotseat ? NewGameChoices.HotseatName(slot.name, playerNumber) : "Open");
 			kind.TooltipText = serverGame
-				? "Open: another human player's seat, which they claim from Open Games on the game server. Closed: no civilization. Computer: a civilization the computer plays."
+				? "Open: another human player's seat, which they take by joining this lobby from Open Games on the game server. Closed: no civilization. Computer: a civilization the computer plays."
 				: byEmail
 				? "Open: another player, who plays their turns from the saves emailed to them. Closed: no civilization. Computer: a civilization the computer plays."
 				: hotseat
@@ -896,8 +898,8 @@ public partial class MultiplayerSetupScreen : Control {
 		// the game server, which times its turns (see LanHost.Dedicated)
 		// and decides for itself whether they're simultaneous.
 		turnTimer.Disabled = hotseat && !serverGame;
-		simultaneousMoves.Disabled = hotseat;
-		simultaneousMoves.Modulate = new Color(1, 1, 1, hotseat ? 0.5f : 1);
+		simultaneousMoves.Disabled = hotseat || serverGame;
+		simultaneousMoves.Modulate = new Color(1, 1, 1, hotseat || serverGame ? 0.5f : 1);
 		gameNameEdit.Editable = !hotseat || serverGame;
 		string networkOnly = hotseat && !serverGame ? " Only in a networked game." : "";
 		turnTimer.TooltipText = TurnTimerHelp + networkOnly;
@@ -935,7 +937,7 @@ public partial class MultiplayerSetupScreen : Control {
 			AddMessage(plan.problem, ProblemColor);
 			return;
 		}
-		if (serverGame && plan.hotseatPlayers.Count == 0) {
+		if (serverGame && plan.guestSeats == 0) {
 			AddMessage("A server game needs another human player: set a slot to Open for each.", ProblemColor);
 			return;
 		}
@@ -1000,33 +1002,14 @@ public partial class MultiplayerSetupScreen : Control {
 		if (MultiplayerSlots.SeatsSetUpHere(type)) {
 			LanSession.HostNextGame = false;
 			AddMessage("Creating the world...");
-			// A server game keeps its turn timer in its save, which the game
-			// server hosts it by (see LanHost.Dedicated).
-			int? serverTimerSeconds = serverGame && TurnTimeLimit is TimeSpan chosenLimit ? (int)chosenLimit.TotalSeconds : null;
-			bool serverTimerScaled = serverGame && TurnTimerScaled;
 			// World generation can take a while, so not on the UI thread.
 			Task.Run(() => {
 				try {
 					setup.Populate(save);
 					// Each plays on their own computer (see PlayByEmail).
 					save.PlayByEmail = type == MultiplayerGameType.PlayByEmail;
-					save.TurnTimerSeconds = serverTimerSeconds;
-					save.ScaledTurnTimer = serverTimerScaled;
 				} catch (Exception e) {
 					Callable.From(() => LaunchFailed(e)).CallDeferred();
-					return;
-				}
-				if (serverGame) {
-					// Put on the server rather than played here.
-					SaveGame created = save;
-					byte[] bytes;
-					try {
-						bytes = created.ToCompactJSON();
-					} catch (Exception e) {
-						Callable.From(() => LaunchFailed(e)).CallDeferred();
-						return;
-					}
-					Callable.From(() => ServerGameCreated(created, bytes)).CallDeferred();
 					return;
 				}
 				Callable.From(StartGame).CallDeferred();
@@ -1127,6 +1110,7 @@ public partial class MultiplayerSetupScreen : Control {
 	}
 
 	private void BackToMenu() {
+		CloseServerLobby();
 		StopHosting();
 		LanSession.HostNextGame = false;
 		LanSession.PendingGame = null;

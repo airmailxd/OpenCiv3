@@ -66,7 +66,63 @@ public sealed class GameServerClient : IMessagesApi {
 	}
 
 	public async Task<List<OpenGame>> OpenGamesAsync(CancellationToken cancel = default) {
-		return (await Send<OpenGameList>(HttpMethod.Get, GameServerProtocol.OpenGamesPath, null, cancel)).Games ?? [];
+		return (await OpenListAsync(cancel).ConfigureAwait(false)).Games;
+	}
+
+	// Open Games: the games with seats free, and the lobbies open.
+	public async Task<OpenGameList> OpenListAsync(CancellationToken cancel = default) {
+		OpenGameList list = await Send<OpenGameList>(HttpMethod.Get, GameServerProtocol.OpenGamesPath, null, cancel).ConfigureAwait(false);
+		return new OpenGameList(list?.Games ?? [], list?.Lobbies ?? []);
+	}
+
+	// ---- Lobbies (see GameServerProtocol.LobbiesPath) ----
+
+	public Task<LobbyState> OpenLobbyAsync(string title, string password, int seats, CancellationToken cancel = default) {
+		return Send<LobbyState>(HttpMethod.Post, GameServerProtocol.LobbiesPath, JsonContent(new NewLobby(title, password, seats)), cancel);
+	}
+
+	public Task<LobbyState> UpdateLobbyAsync(string lobbyId, LobbyUpdate update, CancellationToken cancel = default) {
+		return Send<LobbyState>(HttpMethod.Put, GameServerProtocol.LobbyPath(lobbyId), JsonContent(update), cancel);
+	}
+
+	public Task<LobbyState> LobbyAsync(string lobbyId, CancellationToken cancel = default) {
+		return Send<LobbyState>(HttpMethod.Get, GameServerProtocol.LobbyPath(lobbyId), null, cancel);
+	}
+
+	public Task CloseLobbyAsync(string lobbyId, CancellationToken cancel = default) {
+		return Send<JsonElement>(HttpMethod.Delete, GameServerProtocol.LobbyPath(lobbyId), null, cancel);
+	}
+
+	public Task<LobbyJoin> JoinLobbyAsync(string lobbyId, string password, CancellationToken cancel = default) {
+		return Send<LobbyJoin>(HttpMethod.Post, GameServerProtocol.LobbyJoinPath(lobbyId), JsonContent(new JoinLobby(password)), cancel);
+	}
+
+	// The host is making the world: the lobby's clock stops (see
+	// GameServerProtocol.LobbiesPath).
+	public Task<LobbyState> StartLobbyAsync(string lobbyId, CancellationToken cancel = default) {
+		return Send<LobbyState>(HttpMethod.Post, GameServerProtocol.LobbyStartPath(lobbyId), null, cancel);
+	}
+
+	// Making the world failed: the lobby's clock goes on.
+	public Task<LobbyState> ResumeLobbyAsync(string lobbyId, CancellationToken cancel = default) {
+		return Send<LobbyState>(HttpMethod.Delete, GameServerProtocol.LobbyStartPath(lobbyId), null, cancel);
+	}
+
+	// Puts the game set up in the lobby on the server, each human player's
+	// seat given to the account named for it (the host's or a member's), so
+	// it begins at once.
+	public Task<GameSummary> CreateLobbyGameAsync(string lobbyId, string title, string hostPlayerId,
+		IReadOnlyDictionary<string, string> seatAccounts, byte[] save, CancellationToken cancel = default) {
+		MultipartFormDataContent form = new() {
+			{ new StringContent(title ?? ""), GameServerProtocol.TitleField },
+			{ new StringContent(hostPlayerId ?? ""), GameServerProtocol.HostPlayerField },
+			{ new StringContent(lobbyId ?? ""), GameServerProtocol.LobbyField },
+			{ new StringContent(JsonSerializer.Serialize(seatAccounts, GameServerProtocol.Json)), GameServerProtocol.SeatAccountsField },
+		};
+		ByteArrayContent file = new(save);
+		file.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+		form.Add(file, GameServerProtocol.SaveField, "game.json");
+		return Send<GameSummary>(HttpMethod.Post, GameServerProtocol.GamesPath, form, cancel);
 	}
 
 	// Puts the game on the server, with the host playing hostPlayerId and the

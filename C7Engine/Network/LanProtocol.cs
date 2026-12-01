@@ -67,7 +67,7 @@ public enum FrameKind : byte {
 
 public static class LanProtocol {
 	// Bump when the frames or the messages in them change incompatibly.
-	public const int Version = 21;
+	public const int Version = 22;
 
 	public const int DefaultPort = 47_777;
 	public const int DiscoveryPort = 47_778;
@@ -301,8 +301,15 @@ public record LobbyInfo(string hostName, List<SeatInfo> seats, List<ID> yourSeat
 // scaledTurnTimer is the rules' scaled timer's formula, such as "16 s + 2 s
 // per city + 1 s per unit", when turns are timed by it (see
 // ScaledTurnTimer), and turnSeconds is then null; null otherwise.
+//
+// A server game's lobby (see doc/server-games.md) also has: closesIn, the
+// seconds before the game server closes the lobby, as the host last knew
+// them when it sent this, for each guest to count down from; closesPaused,
+// whether the clock has stopped as the game starts; and serverGameId, the
+// game once the host has put it on the server, for everyone to join it.
 public record LobbyDetails(string gameName, double? turnSeconds, bool hasPassword, int turn,
-	List<LobbySetting> settings = null, List<LobbyRule> rules = null, string scaledTurnTimer = null);
+	List<LobbySetting> settings = null, List<LobbyRule> rules = null, string scaledTurnTimer = null,
+	double? closesIn = null, bool closesPaused = false, string serverGameId = null);
 
 // A setting, such as "World Size:" and "Standard".
 public record LobbySetting(string label, string value);

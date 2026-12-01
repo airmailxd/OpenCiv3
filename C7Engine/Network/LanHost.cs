@@ -469,8 +469,47 @@ public class LanHost : IDisposable {
 		int turn = Started && EngineStorage.gameData != null ? EngineStorage.gameData.turn : lobbyTurn;
 		string name = string.IsNullOrWhiteSpace(PublicName) ? DefaultPublicName : PublicName.Trim();
 		return new LobbyDetails(name, ScaledTurnTimer ? null : TurnTimeLimit?.TotalSeconds, HasPassword, turn, lobbySettings, lobbyRules,
-			ScaledTurnTimerText());
+			ScaledTurnTimerText(), LobbyClosesIn, lobbyClosesPaused, serverGameId);
 	}
+
+	// A server game's lobby (see doc/server-games.md): the seconds before
+	// the game server closes it, counted down from what the server last
+	// said, or null for a lobby the server doesn't close; and whether its
+	// clock has stopped, as when the game is starting.
+	public double? LobbyClosesIn {
+		get {
+			if (lobbyClosesAt is not double seconds) {
+				return null;
+			}
+			double left = lobbyClosesPaused ? seconds : seconds - lobbyClock.Elapsed.TotalSeconds;
+			return Math.Max(0, Math.Round(left, 1));
+		}
+	}
+	private double? lobbyClosesAt;
+	private bool lobbyClosesPaused;
+	private readonly Stopwatch lobbyClock = new();
+
+	// Sets the lobby's clock as the game server says, and tells the guests,
+	// each of whom counts down from it.
+	public void SetLobbyClock(double? secondsLeft, bool paused = false) {
+		lobbyClosesAt = secondsLeft is double seconds ? Math.Max(0, seconds) : null;
+		lobbyClosesPaused = paused;
+		lobbyClock.Restart();
+		BroadcastLobby();
+	}
+
+	// The server game made from this lobby, once it's on the game server,
+	// for the guests to join it there.
+	public string ServerGameId {
+		get => serverGameId;
+		set {
+			if (serverGameId != value) {
+				serverGameId = value;
+				BroadcastLobby();
+			}
+		}
+	}
+	private string serverGameId;
 
 	// Whether the humans play their turns at the same time rather than one
 	// after another, which the game takes on when it starts.
@@ -818,14 +857,18 @@ public class LanHost : IDisposable {
 	// With teams, players choose among teamCount teams, starting on the ones
 	// given: the host's, and each guest seat's in turn (see
 	// GameSetup.Teams.cs).
+	//
+	// listenOn is the address to take guests on from the network: any, by
+	// default; the loopback for a host whose guests all come through the
+	// relay, as a server game's lobby's do.
 	public LanHost(string hostName, string hostCivilization, int guestSeats, IEnumerable<Civilization> playable,
 		int port = LanProtocol.DefaultPort, bool answerDiscovery = true, int teamCount = 0, int hostTeam = 0,
-		IReadOnlyList<int> guestTeams = null)
+		IReadOnlyList<int> guestTeams = null, IPAddress listenOn = null)
 		: this(hostName, GameSetup.HumanPlayerIDs(guestSeats + 1)[0], hostCivilization,
 			GameSetup.HumanPlayerIDs(guestSeats + 1).Skip(1)
 				.Select((id, i) => new Seat { info = new SeatInfo(id, null, null, false, null, team: GuestTeam(i, teamCount, guestTeams)) })
 				.ToList(),
-			playable.Where(c => !c.isBarbarian).ToList(), port, answerDiscovery, 0) {
+			playable.Where(c => !c.isBarbarian).ToList(), port, answerDiscovery, 0, listenOn) {
 		this.teamCount = Math.Max(0, teamCount);
 		this.hostTeam = this.teamCount > 0 ? Math.Clamp(hostTeam, 1, this.teamCount) : 0;
 	}
