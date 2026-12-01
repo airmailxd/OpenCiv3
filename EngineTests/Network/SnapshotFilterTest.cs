@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using C7Engine;
+using C7Engine.AI;
 using C7Engine.Network;
 using C7GameData;
 using C7GameData.Save;
@@ -548,5 +549,35 @@ public class SnapshotFilterTest : IClassFixture<SaveGameFixture>, IDisposable {
 		LanResumeInfo old = NetSerialization.DeserializeData<LanResumeInfo>(
 			System.Text.Encoding.UTF8.GetBytes("{\"hostName\":\"Host\",\"port\":0,\"simultaneousTurns\":false,\"seats\":[]}"));
 		Assert.True(old.hideUnseen);
+	}
+
+	// Playtest, 2026-12-01: a guest's deal screen said the AI would take a
+	// deal it then refused. The guest isn't sent what civs its player hasn't
+	// met know, which the AI's price depends on, so it can't work out the
+	// AI's answer, and asks the host (MsgAskDealReaction).
+	[Fact]
+	public async Task AGuestCantTellWhatAnAiWouldTake() {
+		C7GameData.GameData gameData = await CreateGameWithCities(SaveGameFixture.TwoHumanSave());
+		Player guest = Humans(gameData)[1];
+		Player[] others = gameData.players.Where(p => !p.isHuman && !p.IsIndependent && !p.defeated).ToArray();
+		Player ai = others[0];
+		// Not one a civ starts with, which the guest's game gives it anyway.
+		Tech tech = gameData.techs.First(t => t.Prerequisites.Count > 0 && !guest.knownTechs.Contains(t.id)
+			&& !gameData.civilizations.Any(c => c.startingTechs.Contains(t.id)));
+		foreach (Player p in gameData.players.Where(p => p != guest && !p.IsIndependent)) {
+			p.knownTechs.Add(tech.id);
+		}
+		guest.EnsureRelationshipExists(ai);
+		ai.EnsureRelationshipExists(guest);
+		Assert.Contains(gameData.players, p => p != ai && p != guest && !p.IsIndependent && !guest.playerRelationships.ContainsKey(p.id));
+
+		TradeOffer offer = new() { techs = { tech } };
+		int full = TradeGuards.MonopolyPremium(gameData, ai, offer);
+		C7GameData.GameData seen = FilteredFor(gameData, guest).ToGameData(fixture.behaviors);
+		TradeOffer sameOffer = new() { techs = { seen.techs.Find(t => t.id == tech.id) } };
+		int guessed = TradeGuards.MonopolyPremium(seen, seen.GetPlayer(ai.id), sameOffer);
+
+		Assert.Equal(0, full);
+		Assert.True(guessed > 0, $"the guest's game has {guessed}, the host's {full}");
 	}
 }

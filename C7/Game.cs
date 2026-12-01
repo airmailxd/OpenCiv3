@@ -202,12 +202,10 @@ public partial class Game : Node {
 	private bool lanResyncPending = false;
 
 	// With simultaneous turns: the round we began playing the player at the
-	// screen, and this machine's players who have ended their turn this
-	// round, which the host's game may not show yet.
+	// screen. And this machine's players who have ended their turn.
 	private bool lanGameStarted = false;
 	private int simultaneousPlayingRound = -1;
-	private int simultaneousRound = -1;
-	private readonly HashSet<ID> simultaneousTurnsEnded = new();
+	private readonly LocalTurnEnds turnEnds = new();
 
 	private MapView mapView;
 
@@ -777,6 +775,7 @@ public partial class Game : Node {
 			// The host is hosting our game again, from where it last saved
 			// it, and shows it to us once it starts.
 			lanResyncPending = true;
+			turnEnds.Forget();
 			ShowLanBanner("Waiting for the host to resume the game...");
 			return false;
 		}
@@ -843,15 +842,26 @@ public partial class Game : Node {
 			return;
 		}
 		GameData gameData = EngineStorage.gameData;
+		if (!SimultaneousLanTurns && LanSession.TurnClock?.activePlayerID is ID movingID) {
+			// The host told us whose turn it is before showing us the game.
+			EngineStorage.activePlayerID = movingID;
+		}
+		// An end of a turn lost with the connection is sent again, rather
+		// than leaving its player to end the turn twice, or everyone waiting.
+		List<MsgEndTurn> lost = turnEnds.Lost(gameData, LanSession.IsLocalPlayer);
+		foreach (MsgEndTurn end in lost) {
+			log.Information("Sending {Player}'s end of turn {Turn} again", end.playerID, end.turn);
+			end.send();
+		}
 		if (SimultaneousLanTurns) {
 			// Begin again with whichever of ours is still to move.
 			simultaneousPlayingRound = -1;
 			ContinueSimultaneousTurns();
 			return;
 		}
-		// The host told us whose turn it is before showing us the game.
-		if (LanSession.TurnClock?.activePlayerID is ID activeID) {
-			EngineStorage.activePlayerID = activeID;
+		if (lost.Count > 0) {
+			// Not ours to move: whoever is next, we hear when they start.
+			return;
 		}
 		Player active = gameData.GetPlayer(EngineStorage.activePlayerID);
 		if (active != null && active.isHuman && !active.hasPlayedThisTurn) {
@@ -1249,18 +1259,9 @@ public partial class Game : Node {
 	// This machine's players yet to finish this round, in turn order.
 	private List<Player> LocalPlayersToMove() {
 		GameData gameData = EngineStorage.gameData;
-		NoteSimultaneousRound(gameData);
 		return TurnHandling.PlayersToMove(gameData)
-			.Where(p => LanSession.IsLocalPlayer(p) && !simultaneousTurnsEnded.Contains(p.id))
+			.Where(p => LanSession.IsLocalPlayer(p) && !turnEnds.HasEnded(gameData.turn, p.id))
 			.ToList();
-	}
-
-	// Forgets whose turns ended once a new round has begun.
-	private void NoteSimultaneousRound(GameData gameData) {
-		if (gameData.turn != simultaneousRound) {
-			simultaneousRound = gameData.turn;
-			simultaneousTurnsEnded.Clear();
-		}
 	}
 
 	// With simultaneous turns, everyone plays at once, but a machine's own
@@ -1587,6 +1588,14 @@ public partial class Game : Node {
 			return;
 		}
 
+		// So does the question whether to have a revolution, which can only
+		// begin on the player's own turn.
+		if (msg is MsgGovernmentDiscovered && controller != null && (CurrentState != GameState.PlayerTurn || hotseatHandoff != null)
+			&& !LanSession.IsSpectator && !WatchingAiGame) {
+			HoldMessage(controller.id, msg);
+			return;
+		}
+
 		ShowEngineMessage(msg);
 	}
 
@@ -1769,6 +1778,9 @@ public partial class Game : Node {
 					popupOverlay.ShowPopup(pop, PopupOverlay.PopupCategory.Advisor);
 					break;
 				}
+			case MsgGovernmentDiscovered mGD:
+				ShowGovernmentDiscovered(mGD);
+				break;
 			case MsgShowScienceAdvisor mSSA:
 				EmitSignal(SignalName.ShowSpecificAdvisor, C7Action.ShowScienceAdvisor);
 				break;
@@ -2007,9 +2019,14 @@ public partial class Game : Node {
 					diplomacy.OnPeaceTerms(mPT.recipient.id, mPT.opponent.id, mPT.humanGives, mPT.humanWants);
 				}
 				break;
+			case MsgDealReaction mDRe:
+				if (diplomacy.Visible) {
+					diplomacy.OnDealReaction(mDRe);
+				}
+				break;
 			case MsgDealResult mDR:
 				if (diplomacy.Visible) {
-					diplomacy.OnDealResult(mDR.opponent.id, mDR.accepted);
+					diplomacy.OnDealResult(mDR);
 				} else if (mDR.opponent.isHuman) {
 					string answer = mDR.accepted ? "accepted" : "refused";
 					popupOverlay.ShowPopup(
@@ -2642,6 +2659,24 @@ public partial class Game : Node {
 		}
 	}
 
+	// Asks whether to have a revolution, now that the government's advance is
+	// known. Things may have changed since, if the question was held.
+	private void ShowGovernmentDiscovered(MsgGovernmentDiscovered msg) {
+		GameData gameData = EngineStorage.gameData;
+		Player player = gameData?.GetPlayer((msg.recipient ?? controller)?.id);
+		if (player == null || player.government.transitionType
+				|| !player.GetAvailableGovernments(gameData).Any(g => g.name == msg.government && g != player.government)) {
+			return;
+		}
+		popupOverlay.ShowPopup(
+			new ConfirmationPopup(
+				$"We can now change our government to {msg.government}.\nYou say you want a revolution?",
+				"Yes, you know it's gonna be alright.",
+				"No. You can count me out.",
+				() => { new StartGovernmentTransitionMsg().send(); }),
+			PopupOverlay.PopupCategory.Advisor);
+	}
+
 	private int governmentPromptTurn = -1;
 
 	// If the player can now pick a new government, forces them to do so. On a
@@ -2813,11 +2848,12 @@ public partial class Game : Node {
 		}
 		EmitSignal(SignalName.PlayerTurnEnd);
 
+		if (LanSession.IsActive && controller != null) {
+			turnEnds.Note(EngineStorage.gameData.turn, controller.id);
+		}
 		// With simultaneous turns, the next of our players can go on while
 		// others are still moving.
 		if (SimultaneousLanTurns && controller != null) {
-			NoteSimultaneousRound(EngineStorage.gameData);
-			simultaneousTurnsEnded.Add(controller.id);
 			ContinueSimultaneousTurns();
 		}
 	}

@@ -151,4 +151,42 @@ public class CounterOfferAITest : IDisposable {
 		// Nothing for something can never be enough.
 		Assert.Equal(DealReaction.TotalReject, CounterOfferAI.Reaction(gameData, ai, human, new TradeOffer(), Alphabet()));
 	}
+
+	private T Answer<T>(MessageToEngine msg) where T : MessageToUI {
+		EngineStorage.pendingMessages.Clear();
+		EngineStorage.messagesToUI.Clear();
+		EngineStorage.activePlayerID = human.id;
+		msg.playerID = human.id;
+		msg.send();
+		EngineStorage.ProcessNextMessageToEngine();
+		T answer = null;
+		while (EngineStorage.TryDequeueNextMessageToUI(out MessageToUI sent)) {
+			answer ??= sent as T;
+		}
+		Assert.NotNull(answer);
+		return answer;
+	}
+
+	// What the engine says of a deal when asked is what it then does with
+	// it, and asking changes nothing.
+	[Fact]
+	public void TheEnginesAnswerIsWhatTheAIDoes() {
+		human.gold = 10000;
+		int least = LeastGoldForAlphabet();
+		foreach (int gold in new[] { least - 1, least }) {
+			TradeOffer gives = new() { gold = gold };
+			MsgDealReaction asked = Answer<MsgDealReaction>(new MsgAskDealReaction(ai, gives, Alphabet(), question: 7));
+			Assert.Equal(7, asked.question);
+			Assert.Same(human, asked.recipient);
+			Assert.Equal(10000, human.gold);
+			Assert.DoesNotContain(alphabet.id, human.knownTechs);
+
+			MsgDealResult result = Answer<MsgDealResult>(new MsgProposeDeal(ai, gives, Alphabet()));
+			Assert.Equal(asked.reaction == DealReaction.Accept, result.accepted);
+			Assert.Equal(gold == least, result.accepted);
+			// Turned down, the AI says how far off the deal was.
+			Assert.Equal(result.accepted ? null : asked.reaction, result.reaction);
+			Assert.False(result.winning);
+		}
+	}
 }

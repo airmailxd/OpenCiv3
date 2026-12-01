@@ -1466,7 +1466,13 @@ namespace C7Engine {
 
 			bool accepted = opponent.WouldAcceptDealFrom(gD, proposer, senderGives, senderWants)
 				&& opponent.ExecuteDeal(gD, proposer, senderGives, senderWants);
-			new MsgDealResult(proposer, opponent, accepted).send();
+			MsgDealResult result = new(proposer, opponent, accepted);
+			if (!accepted) {
+				result.reaction = CounterOfferAI.Reaction(gD, opponent, proposer, senderGives, senderWants);
+				result.winning = (senderGives.partOfPeaceTreaty || senderWants.partOfPeaceTreaty)
+					&& PeaceAI.PeaceOutlook(gD, opponent, proposer) >= PeaceAI.WarOutlook.Winning;
+			}
+			result.send();
 		}
 
 		internal Player Proposer => Sender;
@@ -1593,6 +1599,43 @@ namespace C7Engine {
 				? CounterOfferAI.Exchange(gD, opponent, Sender, humanGives, humanWants)
 				: CounterOfferAI.Counter(gD, opponent, Sender, humanGives, humanWants);
 			new MsgPeaceTerms(Sender, opponent, terms?.humanGives, terms?.humanWants).send();
+		}
+	}
+
+	// A human asks how an AI would answer the deal on the table, without
+	// proposing it. The engine answers with MsgDealReaction. A LAN guest has
+	// to ask: it isn't sent all of the game the AI weighs (see
+	// Network.SnapshotFilter), so it can't work out the answer itself.
+	public class MsgAskDealReaction : MessageToEngine {
+		public Player opponent;
+		public TradeOffer humanGives;
+		public TradeOffer humanWants;
+
+		// Tells the answers to several questions apart.
+		public int question;
+
+		// Not a game action (see IsGameAction).
+		public override bool IsGameAction => false;
+
+		public MsgAskDealReaction(Player opponent, TradeOffer humanGives, TradeOffer humanWants, int question) {
+			this.opponent = opponent;
+			this.humanGives = humanGives;
+			this.humanWants = humanWants;
+			this.question = question;
+		}
+
+		// Asked about an offer an AI makes during its turn, too.
+		protected override bool IsDiplomacyAnswer() {
+			return opponent != null && opponent.id == EngineStorage.diplomacyAIPlayerID;
+		}
+
+		protected override void ProcessAllowed() {
+			if (opponent == null || opponent == Sender || opponent.isHuman || opponent.IsIndependent
+				|| humanGives == null || humanWants == null) {
+				return;
+			}
+			new MsgDealReaction(Sender, opponent, question,
+				CounterOfferAI.Reaction(EngineStorage.gameData, opponent, Sender, humanGives, humanWants)).send();
 		}
 	}
 

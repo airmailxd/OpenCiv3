@@ -104,8 +104,12 @@ public partial class Diplomacy : CenterContainer {
 		this.Show();
 	}
 
-	public void OnDealResult(ID opponent, bool accepted) {
-		dealScreen?.OnDealResult(opponent, accepted);
+	public void OnDealResult(MsgDealResult result) {
+		dealScreen?.OnDealResult(result);
+	}
+
+	public void OnDealReaction(MsgDealReaction answer) {
+		dealScreen?.OnDealReaction(answer);
 	}
 
 	// An AI's answer to our asking what it wants for peace, or for a

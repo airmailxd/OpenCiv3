@@ -462,6 +462,16 @@ namespace C7Engine {
 		}
 	}
 
+	// A human player has learned the advance a government needs, and may have
+	// a revolution to change to it: the UI asks whether to start one.
+	public class MsgGovernmentDiscovered : MessageToUI {
+		public string government;
+		public MsgGovernmentDiscovered(Player recipient, string government) {
+			this.recipient = recipient;
+			this.government = government;
+		}
+	}
+
 	// Tells a human player that a city has finished building something, and
 	// what it builds next. The items are named, as they are in
 	// MsgChooseProduction.
@@ -651,10 +661,30 @@ namespace C7Engine {
 		}
 	}
 
+	// How an AI would answer the deal on the table: the engine's answer to
+	// MsgAskDealReaction, whose question number it repeats.
+	public class MsgDealReaction : MessageToUI {
+		public Player opponent;
+		public int question;
+		public AI.DealReaction reaction;
+
+		public MsgDealReaction(Player recipient, Player opponent, int question, AI.DealReaction reaction) {
+			this.recipient = recipient;
+			this.opponent = opponent;
+			this.question = question;
+			this.reaction = reaction;
+		}
+	}
+
 	// Tells the player who proposed a deal whether it was accepted.
 	public class MsgDealResult : MessageToUI {
 		public Player opponent;
 		public bool accepted;
+
+		// When an AI turned it down: how far the deal is from one it would
+		// take, and whether it turned down peace because it's winning.
+		public AI.DealReaction? reaction;
+		public bool winning;
 
 		public MsgDealResult(Player recipient, Player opponent, bool accepted) {
 			this.recipient = recipient;

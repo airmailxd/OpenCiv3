@@ -67,6 +67,11 @@ public partial class DealScreen : TextureRect {
 	// its view of the deal does.
 	private readonly int linePick = System.Random.Shared.Next(1000);
 
+	// Which state of the deal a LAN guest last asked the host about. Numbered
+	// on from a random start, so that an answer meant for an earlier deal
+	// screen isn't taken as one of ours.
+	private int question = System.Random.Shared.Next(1 << 30);
+
 	public DealScreen(ID humanPlayer, ID opponentPlayer, TradeOffer humanGives, TradeOffer humanWants, string greeting = null) {
 		this.humanPlayerId = humanPlayer;
 		this.opponentPlayerId = opponentPlayer;
@@ -522,30 +527,30 @@ public partial class DealScreen : TextureRect {
 	}
 
 	// The engine's answer to a deal we proposed.
-	public void OnDealResult(ID opponent, bool accepted) {
-		if (opponent != opponentPlayerId) {
+	public void OnDealResult(MsgDealResult result) {
+		if (result.opponent.id != opponentPlayerId) {
 			return;
 		}
-		if (accepted) {
+		// Any answer still to come was about the deal before this.
+		++question;
+		if (result.accepted) {
 			GetParent<Diplomacy>().ShowTalkScreenForPlayer(humanPlayerId, opponentPlayerId);
 		} else {
 			EngineStorage.ReadGameData((GameData gD) => {
 				Player opponentPlayer = gD.players.Find(x => x.id == opponentPlayerId);
 				if (opponentPlayer.isHuman) {
 					opponentResponse.Text = $"\"{opponentPlayer.civilization.leader} refused the offer.\"";
-				} else if ((humanOffer.partOfPeaceTreaty || opponentOffer.partOfPeaceTreaty)
-						&& C7Engine.AI.PeaceAI.PeaceOutlook(gD, opponentPlayer, gD.GetPlayer(humanPlayerId)) >= C7Engine.AI.PeaceAI.WarOutlook.Winning) {
+				} else if (result.winning) {
 					// Peace turned down by an AI that thinks it's winning,
 					// which wants more for it (see PeaceAI.WouldAcceptPeace).
 					// Civ3's words (diplomacy.txt, #AINOPEACETREATY).
 					opponentResponse.Text = $"\"Not likely! {opponentPlayer.civilization.name} is winning!\"";
 				} else {
 					// A computer player says no in Civ3's words, by how far
-					// the deal is from one it would take. If it now looks
-					// acceptable (things changed while it was considered),
-					// a plain no (#AINEUTRALREJECT).
-					C7Engine.AI.DealReaction reaction = C7Engine.AI.CounterOfferAI.Reaction(gD, opponentPlayer,
-						gD.GetPlayer(humanPlayerId), humanOffer, opponentOffer);
+					// the deal is from one it would take, as the engine
+					// says. A plain no (#AINEUTRALREJECT) if it doesn't, or
+					// the deal couldn't be carried out.
+					C7Engine.AI.DealReaction reaction = result.reaction ?? C7Engine.AI.DealReaction.NeutralReject;
 					if (reaction == C7Engine.AI.DealReaction.Accept) {
 						reaction = C7Engine.AI.DealReaction.NeutralReject;
 					}
@@ -553,6 +558,16 @@ public partial class DealScreen : TextureRect {
 				}
 			});
 		}
+	}
+
+	// The host's answer to how the AI takes the deal on the table.
+	public void OnDealReaction(MsgDealReaction answer) {
+		if (answer.opponent?.id != opponentPlayerId || answer.question != question) {
+			return;
+		}
+		EngineStorage.ReadGameData((GameData gD) => {
+			ShowReaction(gD, gD.GetPlayer(opponentPlayerId), answer.reaction);
+		});
 	}
 
 	private void ShowReaction(GameData gD, Player opponentPlayer, C7Engine.AI.DealReaction reaction) {
@@ -565,6 +580,8 @@ public partial class DealScreen : TextureRect {
 	// #AITOTALREJECT, as the foreign advisor's #DIPLOADVICETRADE_DEAL_*
 	// lines grade it), not what it is worth.
 	private void UpdateText() {
+		// Answers about the deal as it was are out of date.
+		++question;
 		EngineStorage.ReadGameData((GameData gD) => {
 			Player opponentPlayer = gD.players.Find(x => x.id == opponentPlayerId);
 			Player humanPlayer = gD.players.Find(x => x.id == humanPlayerId);
@@ -572,6 +589,13 @@ public partial class DealScreen : TextureRect {
 
 			if (opponentPlayer.isHuman || (humanOffer.IsEmpty() && opponentOffer.IsEmpty())) {
 				opponentResponse.Text = "\"Let's get down to business...\"";
+				return;
+			}
+			// A LAN guest hasn't all of the game the AI weighs: the host
+			// answers (OnDealReaction). Nothing is promised meanwhile.
+			if (LanSession.IsClient) {
+				opponentResponse.Text = "\"Let's get down to business...\"";
+				new MsgAskDealReaction(opponentPlayer, humanOffer, opponentOffer, question) { playerID = humanPlayerId }.send();
 				return;
 			}
 			ShowReaction(gD, opponentPlayer, C7Engine.AI.CounterOfferAI.Reaction(gD, opponentPlayer, humanPlayer, humanOffer, opponentOffer));

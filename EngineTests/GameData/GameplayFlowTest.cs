@@ -238,4 +238,57 @@ public class GameplayFlowTest : IClassFixture<SaveGameFixture>, System.IDisposab
 			EngineStorage.uiControllerID = original;
 		}
 	}
+
+	private (Government government, Tech tech) UndiscoveredGovernment(Player player) {
+		Government found = gameData.governments.First(g => !g.transitionType && g != player.government
+			&& g.prerequisiteTech != null && !player.knownTechs.Contains(g.prerequisiteTech));
+		return (found, gameData.techs.Find(t => t.id == found.prerequisiteTech));
+	}
+
+	// Playtest, 2026-12-01: nothing asked about changing government when its
+	// advance was learned.
+	[Fact]
+	public void AHumanIsAskedAboutAGovernmentWhoseAdvanceTheyLearn() {
+		gameData.turn = 10;
+		(Government government, Tech tech) = UndiscoveredGovernment(human);
+		DrainMessages();
+
+		human.AcquireTech(gameData, tech);
+
+		MsgGovernmentDiscovered msg = DrainMessages().OfType<MsgGovernmentDiscovered>().Single();
+		Assert.Same(human, msg.recipient);
+		Assert.Equal(government.name, msg.government);
+		Assert.Contains(government, human.GetAvailableGovernments(gameData));
+
+		// It reaches a LAN guest.
+		MsgGovernmentDiscovered sent = (MsgGovernmentDiscovered)C7Engine.Network.NetSerialization.DeserializeMessageToUI(
+			C7Engine.Network.NetSerialization.Serialize(msg));
+		Assert.Equal(government.name, sent.government);
+	}
+
+	// Nor an AI, nor a human in anarchy already, nor where only one
+	// government is allowed, nor for an advance without a government.
+	[Fact]
+	public void NobodyElseIsAskedAboutAGovernment() {
+		gameData.turn = 10;
+		ai.AcquireTech(gameData, UndiscoveredGovernment(ai).tech);
+
+		(_, Tech tech) = UndiscoveredGovernment(human);
+		Government before = human.government;
+		human.government = gameData.governments.First(g => g.transitionType);
+		human.AcquireTech(gameData, tech);
+		human.government = before;
+
+		human.AcquireTech(gameData, gameData.techs.First(t => !human.knownTechs.Contains(t.id)
+			&& gameData.governments.All(g => g.prerequisiteTech != t.id)));
+
+		string only = gameData.rules.OnlyGovernment;
+		gameData.rules.OnlyGovernment = before.name;
+		try {
+			human.AcquireTech(gameData, UndiscoveredGovernment(human).tech);
+		} finally {
+			gameData.rules.OnlyGovernment = only;
+		}
+		Assert.Empty(DrainMessages().OfType<MsgGovernmentDiscovered>());
+	}
 }

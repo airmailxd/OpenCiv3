@@ -144,7 +144,8 @@ public partial class LowerRightInfoBox : Civ3TextureRect {
 		pleaseWaitShown = false;
 		UpdateUnitGraphic(MapUnit.NONE);
 		HideUnitInfo();
-		suggestion.Text = "ENTER or SPACEBAR for next turn";
+		// In a network game Enter opens the chat line instead.
+		suggestion.Text = LanSession.IsActive ? "SPACEBAR for next turn" : "ENTER or SPACEBAR for next turn";
 		suggestion.Visible = true;
 
 		toggleEndTurnButton();

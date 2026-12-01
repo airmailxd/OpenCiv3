@@ -605,4 +605,72 @@ public class ReconnectTest : IClassFixture<SaveGameFixture>, IDisposable {
 		guest.SendCommand(new MsgEndTurn());
 		PumpUntil(resumed, guest, () => gameData.turn == 1);
 	}
+
+	// Playtest, 2026-12-01: a turn sometimes had to be ended twice. An end
+	// sent as the connection is lost never reaches the host, so it's sent
+	// again once the client is back.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AnEndOfTurnLostWithTheConnectionIsSentAgain(bool simultaneous) {
+		SaveGame save = SaveGameFixture.TwoHumanSave();
+		save.SimultaneousTurns = simultaneous;
+		using LanHost host = new("Host", save, port: 0, answerDiscovery: false);
+		using CuttableProxy proxy = new(host.Port);
+		ID seatID = host.Seats[0].playerID;
+		using LanClient guest = JoinAndStart(host, proxy.Port, [seatID]);
+		C7GameData.GameData gameData = await CreateGame(save, simultaneous);
+		host.StartGame();
+		PumpUntil(host, guest, () => guest.StartingGame != null);
+		Watch(guest);
+		guest.ReconnectAutomatically = true;
+		guest.FirstReconnectDelay = TimeSpan.FromMilliseconds(20);
+		guest.MaxReconnectDelay = TimeSpan.FromMilliseconds(100);
+		new MsgEndTurn().send();
+		PumpUntil(host, guest, () => TurnHandling.PlayersToMove(gameData).Select(p => p.id).SequenceEqual([seatID]));
+
+		// The player ends the turn just after the network goes down.
+		LocalTurnEnds ends = new();
+		proxy.Cut();
+		PumpUntil(host, guest, () => guest.Reconnecting);
+		guest.SendCommand(new MsgEndTurn { turn = gameData.turn });
+		ends.Note(gameData.turn, seatID);
+		int whole = guest.WholeSnapshotsReceived;
+		PumpUntil(host, guest, () => !guest.Reconnecting && host.AllSeatsTaken && guest.WholeSnapshotsReceived > whole);
+		PumpFor(host, guest, TimeSpan.FromMilliseconds(300));
+		// The host never had it.
+		Assert.Equal(0, gameData.turn);
+		Assert.Equal([seatID], TurnHandling.PlayersToMove(gameData).Select(p => p.id));
+
+		MsgEndTurn again = Assert.Single(ends.Lost(gameData, p => p.id == seatID));
+		Assert.Equal(0, again.turn);
+		Assert.Equal(seatID, again.playerID);
+		guest.SendCommand(again);
+		PumpUntil(host, guest, () => gameData.turn == 1);
+
+		// One the host had already ends nothing more, and there are none left
+		// to send.
+		guest.SendCommand(again);
+		PumpFor(host, guest, TimeSpan.FromMilliseconds(300));
+		Assert.Equal(1, gameData.turn);
+		Assert.Empty(ends.Lost(gameData, p => p.id == seatID));
+	}
+
+	// An end is remembered for its own turn, whichever way the turn is
+	// played, until a new one or until the host goes back to a save.
+	[Fact]
+	public void EndsAreRememberedForTheirTurn() {
+		ID ann = ID.FromString("player-1"), bob = ID.FromString("player-2");
+		LocalTurnEnds ends = new();
+		Assert.False(ends.HasEnded(3, ann));
+		ends.Note(3, ann);
+		Assert.True(ends.HasEnded(3, ID.FromString("player-1")));
+		Assert.False(ends.HasEnded(3, bob));
+		Assert.False(ends.HasEnded(4, ann));
+		ends.Note(4, bob);
+		Assert.True(ends.HasEnded(4, bob));
+		Assert.False(ends.HasEnded(4, ann));
+		ends.Forget();
+		Assert.False(ends.HasEnded(4, bob));
+	}
 }

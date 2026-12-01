@@ -2227,6 +2227,21 @@ namespace C7GameData {
 					GrantScientificEraTech(gameData);
 				}
 			}
+			AnnounceGovernments(gameData, tech);
+		}
+
+		// Asks a human who has learned the advance a government needs whether
+		// to have a revolution, unless one is under way. Not for what they
+		// start the game with.
+		private void AnnounceGovernments(GameData gameData, Tech tech) {
+			if (!isHuman || gameData.turn <= 0 || government == null || government.transitionType) {
+				return;
+			}
+			foreach (Government g in gameData.governments) {
+				if (!g.transitionType && g != government && g.prerequisiteTech == tech.id && gameData.rules?.AllowsGovernment(g) != false) {
+					new MsgGovernmentDiscovered(this, g.name).send();
+				}
+			}
 		}
 
 		// A scientific civ "receives a free Civilization Advance at the start
