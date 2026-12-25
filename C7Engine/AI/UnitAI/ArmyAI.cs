@@ -74,7 +74,7 @@ namespace C7Engine.AI.UnitAI {
 			if (!IsEnabled(player) || !leader.CanFormArmy()) {
 				return false;
 			}
-			if (!IsInAnyWar(player, EngineStorage.gameData.players) && !WarCampaign.HasCampaign(player)) {
+			if (!IsInAnyWar(player, EngineStorage.gameData.players) && !WarCampaign.HasCampaign(player) && !Civ3War.PlotsOnAnyone(player)) {
 				return false;
 			}
 			int best = 0;
@@ -354,7 +354,7 @@ namespace C7Engine.AI.UnitAI {
 			return count;
 		}
 
-		private static bool RecruitsOnTheWay(MapUnit army, Player player) {
+		internal static bool RecruitsOnTheWay(MapUnit army, Player player) {
 			return army.CanTakeMembersHere() && CountRecruitsOnTheWay(army, player) > 0;
 		}
 

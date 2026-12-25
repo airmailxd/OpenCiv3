@@ -60,6 +60,14 @@ namespace C7Engine.AI {
 
 			foreach (KeyValuePair<Player, List<MapUnit>> trespass in trespassers) {
 				Player them = trespass.Key;
+				// AIs put up with each other's units: in Civ3 only the talk
+				// screen with a human sends units home (the callers of
+				// Leader_bounce_trespassing_units, 0x571790, are 0x5125ec and
+				// 0x512947 there, and 0x4729ef for multiplayer). A stack
+				// gathering for war was sent home at every border.
+				if (!them.isHuman && (Civ3War.On(us) || Civ3War.On(them))) {
+					continue;
+				}
 				// Units with nowhere to go can't be told to leave, so they
 				// neither count against their civ nor give us a reason for war.
 				List<MapUnit> units = trespass.Value.FindAll(u => u.CanWithdraw());
@@ -245,7 +253,9 @@ namespace C7Engine.AI {
 				return null;
 			}
 
-			if (ai.CompareMilitaryStrengthTo(human) == Player.MilitaryStrength.StrongTo && PeaceAI.WouldWinWarWith(gameData, ai, human)) {
+			// One that plots war on them has its answer ready (0x512512).
+			if ((Civ3War.Plots(ai, human) && WarCampaign.CanDeclareWarOn(ai, human))
+					|| (ai.CompareMilitaryStrengthTo(human) == Player.MilitaryStrength.StrongTo && PeaceAI.WouldWinWarWith(gameData, ai, human))) {
 				log.Information("{Ai} refused to leave {Human}'s territory", ai, human);
 				// Having been warned, it goes to war openly, even though its
 				// units are inside the human's borders.

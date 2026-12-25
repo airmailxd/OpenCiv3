@@ -27,6 +27,8 @@ public sealed class SettlerDestinationBlockedTest : MapBase {
 	public SettlerDestinationBlockedTest() {
 		InitilizeStartTile(MakeDesertTile(), new TileLocation(50, 50));
 		start = startTile;
+		// No city can be founded where the settler starts.
+		start.overlayTerrainType.allowCities = false;
 
 		destination = MakeHillTile();
 		destination.XCoordinate = 52;
@@ -90,6 +92,7 @@ public sealed class SettlerDestinationBlockedTest : MapBase {
 	// reachable when the destination is excluded.
 	private Tile AddAlternativeCandidateWestOfStart() {
 		Tile midWest = MakePlainsTile();
+		midWest.overlayTerrainType.allowCities = false;
 		AddNeighborsAndUpdateMap(start, midWest, TileDirection.WEST);      // midWest = (48,50)
 		AddNeighborsAndUpdateMap(midWest, start, TileDirection.EAST);
 

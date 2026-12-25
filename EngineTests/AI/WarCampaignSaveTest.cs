@@ -36,6 +36,9 @@ public sealed class WarCampaignSaveTest : IClassFixture<SaveGameFixture>, IDispo
 		EngineStorage.animationsEnabled = false;
 		Player[] civs = gameData.players.Where(p => !p.isBarbarians && !p.isHuman).Take(2).ToArray();
 		us = civs[0];
+		// The war code that the Standard AI no longer uses in a full game (see
+		// Civ3War), but the Advanced AI and the short mods do.
+		AiExperiments.Enable(us, Civ3War.Off);
 		them = civs[1];
 		us.EnsureRelationshipExists(them);
 	}

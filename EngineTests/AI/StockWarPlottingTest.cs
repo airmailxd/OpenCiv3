@@ -37,6 +37,9 @@ public sealed class StockWarPlottingTest : IClassFixture<SaveGameFixture>, IDisp
 		Player[] civs = gameData.players.Where(p => !p.isBarbarians && !p.isHuman).Take(2).ToArray();
 		us = civs[0];
 		them = civs[1];
+		// The war code that the Standard AI no longer uses in a full game (see
+		// Civ3War), but the Advanced AI and the short mods do.
+		AiExperiments.Enable(us, Civ3War.Off);
 		us.EnsureRelationshipExists(them);
 	}
 
@@ -96,15 +99,24 @@ public sealed class StockWarPlottingTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	// "Other players with whom the AI has a mutual protection pact are
-	// excluded"; others at peace are left out unless "one in X" comes up.
+	// excluded"; those with a peace treaty are left out unless "one in X" comes
+	// up.
 	[Fact]
 	public void PactPartnersAreNeverTargetsAndOthersOnlyOnARoll() {
 		gameData.random = new LowRandom();
 		Assert.False(StockWarPlotting.Excluded(gameData, us, them));
+		// The peace of two civs that never fought is no treaty.
 		gameData.random = new HighRandom();
-		Assert.True(StockWarPlotting.Excluded(gameData, us, them));
+		Assert.False(StockWarPlotting.Excluded(gameData, us, them));
 
+		gameData.turn = 10;
+		DeclareWar(us, them, false, gameData.turn);
+		SignPeaceAfterWar(us, them, gameData);
+		gameData.turn += StockWarPlotting.PeaceCooldownTurns;
+		Assert.True(StockWarPlotting.Excluded(gameData, us, them));
 		gameData.random = new LowRandom();
+		Assert.False(StockWarPlotting.Excluded(gameData, us, them));
+
 		RegisterMultiTurnDeal(us, them, new MultiTurnDeal(DealType.DiplomaticAgreement, DealSubType.MutualProtectionPact,
 			DealDetails.Exchange, 0, null, 20, gameData.turn, null));
 		Assert.True(StockWarPlotting.Excluded(gameData, us, them));

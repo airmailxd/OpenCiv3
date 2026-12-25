@@ -40,7 +40,7 @@ namespace C7Engine.AI {
 		// Pillages with each of the player's units that should; returns how
 		// many times they pillaged.
 		public static async Task<int> PlayTurn(Player player, GameData gameData) {
-			if (player.isHuman || player.IsIndependent || !gameData.players.Any(p => p != player && IsPillageable(player, p))) {
+			if (player.isHuman || player.IsIndependent || Civ3War.On(player) || !gameData.players.Any(p => p != player && IsPillageable(player, p))) {
 				return 0;
 			}
 			if (AIFogOfWar.EnabledFor(player)) {

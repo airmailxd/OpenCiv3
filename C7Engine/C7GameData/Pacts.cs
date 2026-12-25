@@ -45,9 +45,10 @@ namespace C7GameData {
 	// and it needs "only one civ to know Nationalism" (cort,
 	// https://codehappy.net/apolyton/threads/33796-1.htm).
 	//
+	// So do a military alliance and a trade embargo need their tech on one
+	// side only (Civ3 FUN_0050b6f0 and FUN_0050b810 ask for either).
+	//
 	// UNVERIFIED (no Civ3 source found), each the simplest rule that fits:
-	// - For a military alliance or trade embargo both civs signing must
-	//   know the tech, not just the proposer.
 	// - A military alliance needs at least one of the two at war with the
 	//   enemy already. Civ3 offers one against any known civ, but the AI
 	//   answers "We don't think a deal can be worked out" unless war has
@@ -135,7 +136,7 @@ namespace C7GameData {
 		}
 
 		public static string ProblemSigningMilitaryAlliance(GameData gameData, Player a, Player b, Player enemy) {
-			string problem = ProblemAgreeing(gameData, a, b, Save.SaveTech.Flag.EnablesMilitaryAlliances) ?? ProblemWithThird(gameData, a, b, enemy);
+			string problem = ProblemAgreeing(gameData, a, b, Save.SaveTech.Flag.EnablesMilitaryAlliances, eitherKnows: true) ?? ProblemWithThird(gameData, a, b, enemy);
 			if (problem != null) {
 				return problem;
 			}
@@ -152,7 +153,7 @@ namespace C7GameData {
 		}
 
 		public static string ProblemSigningTradeEmbargo(GameData gameData, Player a, Player b, Player target) {
-			string problem = ProblemAgreeing(gameData, a, b, Save.SaveTech.Flag.EnablesTradeEmbargoes) ?? ProblemWithThird(gameData, a, b, target);
+			string problem = ProblemAgreeing(gameData, a, b, Save.SaveTech.Flag.EnablesTradeEmbargoes, eitherKnows: true) ?? ProblemWithThird(gameData, a, b, target);
 			if (problem != null) {
 				return problem;
 			}

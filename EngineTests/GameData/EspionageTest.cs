@@ -728,6 +728,8 @@ public class EspionageTest : IClassFixture<SaveGameFixture>, System.IDisposable 
 	public void AIStealsTechnologyThroughItsEmbassyAtPeace() {
 		SetUpEmbassy();
 		actor.isHuman = false;
+		// Civ3's AI spies only on humans.
+		target.isHuman = true;
 		actor.playerRelationships[target.id].espionageIncidents = 50;
 		Assert.Equal(AttitudeLevel.Furious, Attitudes.Level(gameData, actor, target));
 		Tech stealable = gameData.techs.First(t => t.Prerequisites.All(p => actor.knownTechs.Contains(p.id)) && !actor.knownTechs.Contains(t.id));

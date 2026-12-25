@@ -58,6 +58,10 @@ namespace C7Engine.AI {
 				if (other == player || !PlayerRelationship.TryGetRelationship(player, other, out PlayerRelationship pr)) {
 					continue;
 				}
+				if (Civ3Style.On(player)) {
+					PlayAsCiv3(gameData, player, other, pr);
+					continue;
+				}
 				if (!pr.hasEmbassy) {
 					TryMission(gameData, player, EspionageMission.EstablishEmbassy, other, null, GoldReserve);
 				} else if (!pr.hasSpy) {
@@ -67,7 +71,32 @@ namespace C7Engine.AI {
 			}
 		}
 
-		private static void ConsiderEspionage(GameData gameData, Player player, Player other, PlayerRelationship pr) {
+		// The Standard AI's espionage, by Civ3's own rules (Civ3
+		// FUN_00447290): an embassy with another AI as soon as it has over 16
+		// gold a city, but with a human only one turn in 64; and spies and
+		// missions only against humans. In Civ3 saves up to turn 230, AI civs
+		// have an embassy with 63% of the AI civs they have met.
+		private static void PlayAsCiv3(GameData gameData, Player player, Player other, PlayerRelationship pr) {
+			if (other.IsIndependent || other.defeated) {
+				return;
+			}
+			bool atWar = pr.AtWar();
+			if (!pr.hasEmbassy && !atWar && StockWarPlotting.HasGoldOver(player, StockWarPlotting.LowTreasuryPerCity)
+					&& (!other.isHuman || GameData.rng.Next(64) == 0)) {
+				TryMission(gameData, player, EspionageMission.EstablishEmbassy, other, null, 0);
+			}
+			if (!other.isHuman) {
+				return;
+			}
+			if (!pr.hasSpy && !pr.spyPlantFailed && StockWarPlotting.HasGoldOver(player, 32) && GameData.rng.Next(atWar ? 4 : 16) == 0) {
+				TryMission(gameData, player, EspionageMission.PlantSpy, other, null, 0);
+			}
+			if ((pr.hasSpy || (pr.hasEmbassy && !atWar)) && StockWarPlotting.HasGoldOver(player, 64)) {
+				ConsiderEspionage(gameData, player, other, pr, reserve: 0);
+			}
+		}
+
+		private static void ConsiderEspionage(GameData gameData, Player player, Player other, PlayerRelationship pr, int reserve = TheftReserve) {
 			if (other.IsIndependent || other.defeated || Attitudes.Level(gameData, player, other) is not AttitudeLevel attitude) {
 				return;
 			}
@@ -88,7 +117,7 @@ namespace C7Engine.AI {
 			}
 			// Espionage.Unavailable leaves out the missions that aren't
 			// allowed, including propaganda against an immune government.
-			TryMission(gameData, player, mission, other, city, TheftReserve);
+			TryMission(gameData, player, mission, other, city, reserve);
 		}
 
 		// HEURISTIC, as the decompile doesn't say: the known city with the

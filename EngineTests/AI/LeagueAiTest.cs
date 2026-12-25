@@ -307,17 +307,19 @@ public class LeagueAiTest {
 
 	// In a whole game, the AI goes to war by itself and takes a city (under
 	// MP Tournament's Elimination, a civ that loses one is out, its cities
-	// gone with it), within the mod's turn limit (90 turns for stock
-	// rules). Before OpportunityWar, in 8 of 9 such games nobody declared
+	// gone with it), within the mod's turn limit (150 turns for
+	// stock rules). Before OpportunityWar, in 8 of 9 such games nobody declared
 	// war at all.
 	[Theory]
 	[InlineData(GameScenario.Qc, 3)]
 	[InlineData(GameScenario.MpTournament, 4)]
 	[InlineData(GameScenario.Modern, 1)]
 	[InlineData(GameScenario.Future, 1)]
-	[InlineData(GameScenario.None, 5)]
-	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed) {
-		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed);
+	// Under stock rules the AI goes to war as Civ3's does (see Civ3War),
+	// which takes longer.
+	[InlineData(GameScenario.None, 4, 150)]
+	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed, int? turns = null) {
+		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns);
 		output.WriteLine(r.Summary());
 		output.WriteLine($"wars: {string.Join("; ", r.wars)}");
 		output.WriteLine($"captures: {string.Join("; ", r.captures)}");

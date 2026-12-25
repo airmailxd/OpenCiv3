@@ -61,6 +61,8 @@ namespace C7Engine {
 			// Ask for peace in wars that are going badly.
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			await PeaceAI.ProposePeace(player, gameData);
+			// The Standard AIs settle war and peace among themselves as Civ3's do.
+			Civ3Talks.PlayTurn(player, gameData);
 
 			// Roughly every 4 turns, see if there are trades to be made.
 			// (With the trade-gpt switch, at once on meeting someone or
@@ -85,6 +87,8 @@ namespace C7Engine {
 			await KingsAndNomadsAI.PlayTurn(player, gameData);
 			// On trial: march on enemy cities in force (see WarCampaign).
 			await WarCampaign.PlayTurn(player, gameData);
+			// The Standard AI plots war as Civ3 does instead (see Civ3War).
+			Civ3War.PlayTurn(player, gameData);
 			// Mobilize for a major war, and back to Normalcy when the wars
 			// are over (see Mobilization.PlayAi).
 			Mobilization.PlayAi(player, gameData);
@@ -278,7 +282,9 @@ namespace C7Engine {
 			// chance to configure themselves without wasting a turn.
 			// Finally reorder so that the workers are last, so in case a settler builds a new city,
 			// they move to terraform a tile instead of wasting a turn (especially in the very first round in a new game).
-			player.units = player.units.OrderBy(x => x.unitType.isSettler).ThenBy(x => x.unitType.isWorker).ToList();
+			bool civ3War = Civ3War.On(player);
+			player.units = player.units.OrderBy(x => x.unitType.isSettler).ThenBy(x => x.unitType.isWorker)
+				.ThenBy(x => civ3War ? Civ3War.Order(x) : 0).ToList();
 
 			// Any time we have an unescorted settler, wake up any other units
 			// on the same tile to force us to re-evaluate whether they should
@@ -426,7 +432,10 @@ namespace C7Engine {
 				// lean-garrison (Advanced only): so is a defender one too many
 				// for its city while another city is short (see LeanGarrison).
 				if (unit.isFortified) {
-					if (!IsStrandedOutsideHome(unit, player) && !LeanGarrison.ShouldLeave(unit, player)) {
+					// Civ3's units think again every turn, but for those
+					// holding a city that needs them (see Civ3WarAI).
+					bool thinks = Civ3War.Plays(unit) && !Civ3WarAI.StaysPut(unit, player);
+					if (!thinks && !IsStrandedOutsideHome(unit, player) && !LeanGarrison.ShouldLeave(unit, player)) {
 						continue;
 					}
 					unit.Wake();
@@ -1054,6 +1063,9 @@ namespace C7Engine {
 		}
 
 		public static UnitAI GetAIForUnit(MapUnit unit, Player player) {
+			if (Civ3War.Plays(unit)) {
+				return new Civ3WarAI(unit, player);
+			}
 			//figure out an AI behavior
 			if (unit.IsArmy() && ArmyAI.IsEnabled(player)) {
 				return new ArmyAI();
@@ -1583,15 +1595,17 @@ namespace C7Engine {
 					continue;
 				}
 
+				// Pacts among the Standard AIs are made elsewhere (see Civ3Talks).
+				bool pacts = !Civ3Talks.Between(us, them);
 				// At war, now and then, a military alliance against the enemy;
 				// otherwise a tech trade if there is one to make, otherwise a
 				// resource deal, otherwise a pact or embargo (see
 				// DealProposalAI).
-				(TradeOffer weGive, TradeOffer weWant)? deal = DealProposalAI.AllianceDeal(gD, us, them)
+				(TradeOffer weGive, TradeOffer weWant)? deal = (pacts ? DealProposalAI.AllianceDeal(gD, us, them) : null)
 					?? (TradeGpt.On(us, them) ? null : TechDeal(gD, us, them))
 					?? DealProposalAI.ResourceDeal(gD, us, them)
-					?? (TriesPacts(us) ? DealProposalAI.PactDeal(gD, us, them) : null)
-					?? DealProposalAI.EmbargoDeal(gD, us, them);
+					?? (pacts && TriesPacts(us) ? DealProposalAI.PactDeal(gD, us, them) : null)
+					?? (pacts ? DealProposalAI.EmbargoDeal(gD, us, them) : null);
 				if (deal is not (TradeOffer weGive, TradeOffer weWant)) {
 					continue;
 				}

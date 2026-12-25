@@ -24,6 +24,9 @@ public class ArmyAITest : IClassFixture<SaveGameFixture> {
 		Player[] civs = gameData.players.Where(p => !p.isBarbarians && !p.isHuman).Take(2).ToArray();
 		us = civs[0];
 		them = civs[1];
+		// The war code that the Standard AI no longer uses in a full game (see
+		// Civ3War), but the Advanced AI and the short mods do.
+		C7Engine.AI.AiExperiments.Enable(us, C7Engine.AI.Civ3War.Off);
 	}
 
 	private UnitPrototype Prototype(string name) {

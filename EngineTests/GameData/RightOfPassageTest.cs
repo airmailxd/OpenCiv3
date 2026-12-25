@@ -40,6 +40,8 @@ public class RightOfPassageTest : MapBase {
 		us = MakeCiv("player-1");
 		enemy = MakeCiv("player-2");
 		third = MakeCiv("player-3");
+		// AIs playing Civ3's way sign theirs elsewhere (see Civ3Talks).
+		C7Engine.AI.AiExperiments.Enable(us, C7Engine.AI.Civ3War.Off);
 		foreach (Player a in gameData.players) {
 			foreach (Player b in gameData.players) {
 				if (a != b) {

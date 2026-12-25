@@ -24,6 +24,9 @@ public class PillageAITest : MapBase, IDisposable {
 
 	public PillageAITest() {
 		EngineStorage.InitializeGameDataForTests(gameData);
+		// The war code that the Standard AI no longer uses in a full game (see
+		// Civ3War), but the Advanced AI and the short mods do.
+		AiExperiments.Enable(us, Civ3War.Off);
 		EngineStorage.aiFogOfWar = false;
 		gameData.players.Add(us);
 		gameData.players.Add(them);

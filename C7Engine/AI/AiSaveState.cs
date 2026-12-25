@@ -21,6 +21,7 @@ namespace C7Engine.AI {
 			SaveAiState state = new() {
 				warCampaign = WarCampaign.Save(player),
 				nextCampaignTurn = WarCampaign.CooldownUntil(player),
+				plotsWarOn = Civ3War.Save(player),
 				dealRequestTurns = ByIdString(DealProposalAI.RequestTurns(player)),
 				passageRequestTurns = ByIdString(RightOfPassageAI.RequestTurns(player)),
 				lastDisbandedTurn = ObsoleteUnits.LastDisbandedTurn(player),
@@ -29,7 +30,7 @@ namespace C7Engine.AI {
 				advancedPolicy = player.advancedPolicy,
 				gamePhase = player.gamePhase,
 			};
-			bool empty = state.warCampaign == null && state.nextCampaignTurn == null && state.dealRequestTurns == null
+			bool empty = state.warCampaign == null && state.nextCampaignTurn == null && state.plotsWarOn == null && state.dealRequestTurns == null
 				&& state.passageRequestTurns == null && state.lastDisbandedTurn == null && state.marketPricePerShield == null
 				&& state.strategicPlan == null && state.advancedPolicy == null && state.gamePhase == null;
 			return empty ? null : state;
@@ -39,6 +40,7 @@ namespace C7Engine.AI {
 		// (an older save) leaves the AI as a new game would.
 		public static void Restore(Player player, GameData gameData, SaveAiState state) {
 			WarCampaign.Restore(player, gameData, state?.warCampaign, state?.nextCampaignTurn);
+			Civ3War.Restore(player, gameData, state?.plotsWarOn);
 			DealProposalAI.RestoreRequestTurns(player, ById(state?.dealRequestTurns));
 			RightOfPassageAI.RestoreRequestTurns(player, ById(state?.passageRequestTurns));
 			ObsoleteUnits.RestoreLastDisbandedTurn(player, state?.lastDisbandedTurn);

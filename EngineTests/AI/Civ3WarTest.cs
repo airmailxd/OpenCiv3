@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using C7Engine;
+using C7Engine.AI;
+using C7Engine.AI.UnitAI;
+using C7GameData;
+using C7GameData.Save;
+using EngineTests.Utils;
+using Xunit;
+using static C7GameData.PlayerRelationship;
+
+namespace EngineTests.AI;
+
+// The Standard AI's wars and its dealings with other AIs, by Civ3's own
+// rules (see Civ3War, Civ3WarAI and Civ3Talks).
+public sealed class Civ3WarTest : IClassFixture<SaveGameFixture>, IDisposable {
+	private readonly C7GameData.GameData gameData;
+	private readonly Random originalRandom;
+	private readonly Player us;
+	private readonly Player them;
+	private readonly Player third;
+
+	private class LowRandom : Random {
+		protected override double Sample() => 0.0;
+	}
+
+	public Civ3WarTest(SaveGameFixture fixture) {
+		gameData = fixture.saveGame.ToGameData(fixture.behaviors);
+		EngineStorage.InitializeGameDataForTests(gameData);
+		EngineStorage.animationsEnabled = false;
+		originalRandom = gameData.random;
+		Player[] civs = gameData.players.Where(p => !p.isBarbarians && !p.isHuman).Take(3).ToArray();
+		(us, them, third) = (civs[0], civs[1], civs[2]);
+		foreach (Player a in civs) {
+			foreach (Player b in civs) {
+				if (a != b) {
+					a.EnsureRelationshipExists(b);
+				}
+			}
+		}
+	}
+
+	public void Dispose() {
+		gameData.random = originalRandom;
+		while (EngineStorage.TryDequeueNextMessageToUI(out _)) { }
+	}
+
+	private static bool IsFree(Tile t) {
+		return t != Tile.NONE && t.IsLand() && t.unitsOnTile.Count == 0 && !t.HasCity() && !t.hasBarbarianCamp && !t.IsImpassable();
+	}
+
+	private City BuildCity(Player owner, Tile near = null, int distance = 0) {
+		Tile tile = gameData.map.tiles.Where(t => IsFree(t) && t.IsAllowCities() && t.neighbors.Values.All(n => IsFree(n))
+				&& (near == null || (t.continent == near.continent && t.DistanceTo(near) >= distance)))
+			.OrderBy(t => near?.DistanceTo(t) ?? 0).First();
+		return CityInteractions.BuildCity(tile, owner, $"{owner.civilization.name} {owner.cities.Count}");
+	}
+
+	private MapUnit Spawn(Player owner, string type, Tile tile) {
+		return gameData.SpawnUnit(owner, gameData.unitPrototypes.First(p => p.name == type), tile);
+	}
+
+	private void LearnEverything(params Player[] players) {
+		foreach (Player p in players) {
+			foreach (Tech tech in gameData.techs) {
+				p.knownTechs.Add(tech.id);
+			}
+		}
+	}
+
+	[Fact]
+	public void OnlyTheStandardAiFightsByIt() {
+		Assert.True(Civ3War.On(us));
+		Assert.False(WarCampaign.Enabled(us));
+		us.isHuman = true;
+		Assert.False(Civ3War.On(us));
+	}
+
+	[Fact]
+	public void TheStrongerSideWinsMoreOften() {
+		Assert.Equal(0.5, Civ3WarAI.WinChance(0.5, 3, 3), 6);
+		Assert.Equal(1.0 / 8, Civ3WarAI.WinChance(0.5, 1, 3), 6);
+		Assert.True(Civ3WarAI.WinChance(0.6, 3, 3) > 0.6);
+	}
+
+	[Fact]
+	public void APlotIsNoWarAndIsSaved() {
+		BuildCity(us);
+		BuildCity(them);
+		Civ3War.Plot(us, them);
+		Assert.True(Civ3War.Plots(us, them));
+		Assert.False(AtWar(us, them));
+		Assert.True(Civ3War.IsEnemy(us, them, plotted: true));
+		Assert.False(Civ3War.IsEnemy(us, them, plotted: false));
+
+		List<ID> saved = Civ3War.Save(us);
+		Assert.Equal(new[] { them.id }, saved);
+		Civ3War.Restore(us, gameData, null);
+		Assert.False(Civ3War.Plots(us, them));
+		Civ3War.Restore(us, gameData, saved);
+		Assert.True(Civ3War.Plots(us, them));
+	}
+
+	// Civ3 FUN_00445d70: strength over distance, so the nearer of two like
+	// cities.
+	[Fact]
+	public void OurUnitsMarchOnTheCityTheyBearOnMost() {
+		City home = BuildCity(us);
+		City near = BuildCity(them, home.location, 4);
+		City far = BuildCity(them, home.location, 9);
+		foreach (City c in new[] { near, far }) {
+			us.tileKnowledge.AddTilesToKnown(c.location);
+		}
+		Spawn(us, "Swordsman", home.location);
+		Assert.Null(Civ3War.PickTargetCity(us, home.location.continent));
+		Civ3War.Plot(us, them);
+		Assert.Same(near, Civ3War.PickTargetCity(us, home.location.continent));
+	}
+
+	// The treaty is the one that ends a war; the peace of two civs that have
+	// just met isn't one.
+	[Fact]
+	public void OnlyAPeaceThatEndedAWarIsATreaty() {
+		Assert.False(StockWarPlotting.HasPeaceOrPact(gameData, us, them));
+		gameData.turn = 10;
+		DeclareWar(us, them, false, gameData.turn);
+		SignPeaceAfterWar(us, them, gameData);
+		Assert.True(StockWarPlotting.HasPeaceOrPact(gameData, us, them));
+		gameData.turn += gameData.rules.DefaultDealDuration;
+		Assert.False(StockWarPlotting.HasPeaceOrPact(gameData, us, them));
+	}
+
+	// The side that wants peace more pays for it, up to all its gold.
+	[Fact]
+	public void AisMakePeaceAndTheOneThatWantsItMorePays() {
+		BuildCity(us);
+		BuildCity(them);
+		DeclareWar(us, them, false, gameData.turn);
+		us.gold = them.gold = 1000;
+		us.playerRelationships[them.id].refuseContactUntilTurn = them.playerRelationships[us.id].refuseContactUntilTurn = -1;
+		int gap = Civ3Talks.WantsPeace(gameData, us, them) - Civ3Talks.WantsPeace(gameData, them, us);
+		gameData.random = new LowRandom();
+		Civ3Talks.PlayTurn(us, gameData);
+		Assert.False(AtWar(us, them));
+		Assert.Equal(1000 - gap, us.gold);
+		Assert.Equal(1000 + gap, them.gold);
+	}
+
+	[Fact]
+	public void NoPeaceIsMadeWhileOneOfThemRefusesToTalk() {
+		BuildCity(us);
+		BuildCity(them);
+		DeclareWar(us, them, false, gameData.turn + 10);
+		them.playerRelationships[us.id].refuseContactUntilTurn = gameData.turn + 10;
+		gameData.random = new LowRandom();
+		Civ3Talks.PlayTurn(us, gameData);
+		Assert.True(AtWar(us, them));
+	}
+
+	[Fact]
+	public void AlliesMakeWarsLast() {
+		BuildCity(us);
+		BuildCity(them);
+		BuildCity(third);
+		DeclareWar(us, them, false, gameData.turn);
+		int alone = Civ3Talks.PeaceOdds(gameData, us, them);
+		RegisterMultiTurnDeal(us, third, new MultiTurnDeal(DealType.Alliance, DealSubType.MilitaryAlliance, DealDetails.Exchange, 0, null, 20,
+			gameData.turn, them.id));
+		Assert.Equal(alone + 4, Civ3Talks.PeaceOdds(gameData, us, them));
+	}
+
+	// Civ3 FUN_0050b6f0: one of the two knowing the tech will do, and not
+	// while they have a treaty with the enemy.
+	[Fact]
+	public void ACivMayBeAskedIntoOurWarUnlessItHasATreatyWithTheEnemy() {
+		BuildCity(us);
+		BuildCity(them);
+		BuildCity(third);
+		LearnEverything(us);
+		us.playerRelationships[them.id].hasEmbassy = true;
+		Assert.False(Civ3Talks.CanAsk(gameData, us, them, third));
+		gameData.turn = 40;
+		DeclareWar(us, third, false, gameData.turn);
+		Assert.True(Civ3Talks.CanAsk(gameData, us, them, third));
+
+		gameData.turn = 50;
+		DeclareWar(them, third, false, gameData.turn);
+		SignPeaceAfterWar(them, third, gameData);
+		gameData.turn += StockWarPlotting.PeaceCooldownTurns;
+		Assert.False(Civ3Talks.CanAsk(gameData, us, them, third));
+	}
+
+	// Civ3 FUN_0043a540: a civ at peace with the enemy gains less by a war.
+	[Fact]
+	public void AWarIsWorthLessToACivNotYetInIt() {
+		City home = BuildCity(us);
+		BuildCity(them, home.location, 4);
+		BuildCity(third, home.location, 8);
+		int before = Civ3Talks.WarValue(gameData, us, them, third);
+		DeclareWar(us, third, false, gameData.turn);
+		Assert.True(Civ3Talks.WarValue(gameData, us, them, third) > before);
+	}
+
+	// Civ3 FUN_00447290.
+	[Fact]
+	public void AnEmbassyIsBoughtOnceTheTreasuryIsOverSixteenGoldACity() {
+		BuildCity(us);
+		BuildCity(them);
+		LearnEverything(us, them);
+		us.gold = 16;
+		EspionageAI.PlayTurn(us, gameData);
+		Assert.False(us.playerRelationships[them.id].hasEmbassy);
+		us.gold = 1000;
+		EspionageAI.PlayTurn(us, gameData);
+		Assert.True(us.playerRelationships[them.id].hasEmbassy);
+		Assert.False(us.playerRelationships[them.id].hasSpy);
+	}
+}

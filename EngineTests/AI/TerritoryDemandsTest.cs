@@ -23,6 +23,9 @@ public class TerritoryDemandsTest : MapBase, IDisposable {
 	public TerritoryDemandsTest() {
 		// Engine state is static; parallelization is disabled repo-wide (XunitSettings.cs)
 		EngineStorage.InitializeGameDataForTests(gameData);
+		// Two AIs playing Civ3's way don't tell each other to leave.
+		AiExperiments.Enable(us, Civ3War.Off);
+		AiExperiments.Enable(them, Civ3War.Off);
 		EngineStorage.pendingMessages.Clear();
 		EngineStorage.messagesToUI.Clear();
 		EngineStorage.ResetNetworking();

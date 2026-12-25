@@ -14,6 +14,9 @@ namespace C7GameData.Save {
 		// The turn before which the AI starts no new campaign in a war it is
 		// in, after giving one up; null for none.
 		public int? nextCampaignTurn;
+		// The civs the AI plots war on (see C7Engine.AI.Civ3War); null for
+		// none, as in older saves.
+		public List<ID> plotsWarOn;
 		// The turn the AI last asked each civ (by id) for an alliance or
 		// embargo (see DealProposalAI), and for a right of passage (see
 		// RightOfPassageAI).

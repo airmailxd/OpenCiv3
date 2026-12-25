@@ -83,6 +83,7 @@ public sealed class KingsAndNomadsAITest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(KingsAndNomadsAI.IsActive(w.gameData));
 		Assert.True(KingsAndNomadsAI.PlaysFor(w.civ));
 		Assert.False(WarCampaign.Enabled(w.civ));
+		Assert.False(Civ3War.On(w.civ));
 		MapUnit garrison = w.cityState.location.unitsOnTile.First(u => u.owner == w.independents);
 		Assert.True(KingsAndNomadsAI.HoldsCityState(w.independents, garrison));
 
@@ -91,7 +92,7 @@ public sealed class KingsAndNomadsAITest : IClassFixture<SaveGameFixture>, IDisp
 		Player ai = ordinary.players.First(p => !p.IsIndependent && !p.isHuman);
 		Assert.False(KingsAndNomadsAI.IsActive(ordinary));
 		Assert.False(KingsAndNomadsAI.PlaysFor(ai));
-		Assert.True(WarCampaign.Enabled(ai));
+		Assert.True(Civ3War.On(ai));
 	}
 
 	// The horde, King and all, sets out for the city-state together.

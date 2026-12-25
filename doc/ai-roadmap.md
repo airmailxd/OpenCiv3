@@ -43,7 +43,7 @@ Two tracks:
 | 6 | Peacetime units: about 53% defense, 43% offense | 08 §3.2 (Ozymandias) | no change: C3 ends at about 62:38, inside his "3:2 to 4:3" D:A ratio (trial measures defUnits/offUnits) |
 | 7 | Save war campaigns and their cooldowns (now lost on reload) | bug | done: also saves deal and passage request turns, last disband, market price. Not yet saved: strategic priorities, Kings & Nomads hordes |
 
-Kept on purpose, not Civ3: city spacing, coordinated war stacks, no Wealth, no Explorers.
+Kept on purpose, not Civ3: no Wealth, no Explorers. City spacing and coordinated war stacks are kept only in short games and by the Advanced AI (see "Civ3's own formulas" in `ai-review-2026-10.md`).
 
 War and diplomacy changes also need the all-civs (`C7_TRIAL_ALL=1`) trial against a baseline on the same seeds.
 

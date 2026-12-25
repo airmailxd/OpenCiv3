@@ -233,3 +233,37 @@ Three switches made the Standard AI choose by formulas read from the Conquests 1
 **Still unlike Civ3.** Civs leave Despotism at about turn 130, which looks late (the one save from before turn 130 has its civ in Republic), and research is slower. The way units move and fight wasn't looked at.
 
 **Bug found.** `GameMap.ContinentSize` was 0 in any loaded game, as sizes aren't saved. They are now worked out when first asked for.
+
+### War, and dealings between AIs (2026-12-25)
+
+The Standard AI now goes to war, fights and settles with other AIs by Civ3's own rules, read from the same executable. Trials can turn it off with the switch `no-civ3-war`.
+
+- **Starting a war** (`Civ3War`; 0x448650, 0x43b360). A civ that passes Civ3's rolls marks a victim and nothing more. The first attack on one of the victim's cities declares the war. There is no gathering of a force and no check of strength.
+- **Fighting it** (`Civ3WarAI`, `Civ3War.PickTargetCity`; 0x445d70, 0x44a3b0). Each unit decides for itself. What they share is one target city on each landmass.
+- **Among AIs** (`Civ3Talks`; 0x4401d0). On a one in four chance a turn, each pair talks: peace, with gold from the side that wants it more, or rights of passage, pacts, embargoes and military alliances. Alliances started 6 of the 25 wars in the trial below.
+- **Embassies** (`EspionageAI`; 0x447290). Bought from another AI as soon as the treasury is over 16 gold a city. Spies and missions are only for humans.
+- **Borders.** The AIs no longer send each other's units home; Civ3 does that only when a human is asked to leave.
+
+**Rules corrected on the way.**
+
+- Plotting took any peace for a peace treaty, which left out two victims in three. Only a peace that ended a war is a treaty, for 20 turns: none of the 92 pairs of AI civs in the saves below has one.
+- Barbarians count as a player in the plotting score.
+- An alliance or embargo needs its tech on one side only (0x50b6f0, 0x50b810).
+
+**Against real Civ3.** The saves are 29 COTM final saves up to turn 230 (72 AI civs, 92 pairs in contact). They have 23 wars between AIs, 11 of them with a human as an ally of one side. Ours are 8 standard games at turn 170 (64 civs).
+
+| | Civ3 saves | ours |
+|---|---|---|
+| wars under way per civ, no human ally | 0.17 | 0.14 |
+| units per city | 4.8 to 5.4 | 4.5 |
+
+The saves are from up to turn 230 and their civs shared the game with a strong human, so this is a rough comparison.
+
+**Against what it replaces.** 12 games of 4 civs, 150 turns, stock rules: 39 wars and 56 cities taken before any of Civ3's formulas, 10 and 8 now. Civ3's AI fights fewer wars than ours did and wins less by them.
+
+**Short games keep the old AI.** All of Civ3's formulas, sites, production and government included, are off in games limited to fewer than 200 turns, as the League's mods are, where the owner wants the AI to fight. With the first three on there, the AIs took 46 cities over 12 games of each of four mods, against 94 without.
+
+**Left out.**
+
+- Invasions by sea, airlifts, paratroops, and airfields, outposts and radar towers. A war on a civ overseas is declared at once and fought by ships.
+- UNVERIFIED stand-ins: lost units and cities for Civ3's "war damage", and the time a civ refuses contact for its war cooldown.

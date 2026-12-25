@@ -443,6 +443,10 @@ namespace C7Engine.AI {
 				if (onlyWith != null && them != onlyWith) {
 					continue;
 				}
+				// These settle it as Civ3's AIs do.
+				if (Civ3Talks.Between(us, them)) {
+					continue;
+				}
 				// A human who can't answer now (a LAN guest who has left, or a
 				// human away playing by email) isn't asked, and the offer
 				// isn't spent on them.

@@ -98,7 +98,17 @@ namespace C7Engine.AI {
 
 		// The treasury, in gold per city, below which the plotting roll
 		// counts it too low.
-		private const int LowTreasuryPerCity = 16;
+		internal const int LowTreasuryPerCity = 16;
+
+		// Whether the treasury is over so much gold a city. With Wall Streets
+		// (small wonders whose treasury earns interest) Civ3 adds 1000 gold
+		// over their number: what the interest is earned on (Civ3
+		// FUN_00448650 and FUN_00447290).
+		internal static bool HasGoldOver(Player player, int perCity) {
+			int gold = perCity * player.cities.Count;
+			int banks = player.cities.Sum(c => c.constructed_buildings.Count(b => b.building.treasuryEarnsInterest));
+			return player.gold > gold + (banks > 0 ? 1000 / banks : 0);
+		}
 
 		private static bool OneIn(int n) => n <= 1 || GameData.rng.Next(n) == 0;
 
@@ -159,9 +169,8 @@ namespace C7Engine.AI {
 				return false;
 			}
 			// "If treasury is too low, roll one in 2 (too low here means < 16
-			// per city" (the extra for Wall Street type small wonders is
-			// left out: UNVERIFIED how much it is).
-			if (player.gold < LowTreasuryPerCity * cities && !OneIn(2)) {
+			// per city", and more with a Wall Street; see HasGoldOver).
+			if (!HasGoldOver(player, LowTreasuryPerCity) && !OneIn(2)) {
 				return false;
 			}
 			return true;
@@ -176,7 +185,7 @@ namespace C7Engine.AI {
 				&& AtWar(a, p) && AtWar(b, p));
 		}
 
-		private static int MilitaryAlliances(Player a, Player b) {
+		internal static int MilitaryAlliances(Player a, Player b) {
 			return TryGetRelationship(a, b, out PlayerRelationship ab)
 				? ab.multiTurnDeals.Count(d => d.dealSubType == DealSubType.MilitaryAlliance) : 0;
 		}
@@ -213,7 +222,7 @@ namespace C7Engine.AI {
 				return false;
 			}
 			int x = 1;
-			if (!AtWar(ai, target)) {
+			if (HasPeaceTreaty(gameData, ai, target)) {
 				x += 2;
 			}
 			x += 2 * CommonEnemies(gameData, ai, target);
@@ -234,24 +243,34 @@ namespace C7Engine.AI {
 				&& gameData.turn - r.peaceSignedTurn < PeaceCooldownTurns;
 		}
 
-		private static bool HasPeaceOrPact(Player a, Player b) {
-			return TryGetRelationship(a, b, out PlayerRelationship ab) && ab.multiTurnDeals.Any(
-				d => d.dealSubType is DealSubType.Peace or DealSubType.MutualProtectionPact);
+		// Whether a peace treaty that ended a war between the two still runs.
+		// The peace the engine gives two civs that meet, a deal from turn 0,
+		// isn't one: of 92 pairs of AI civs in contact in Civ3 saves up to
+		// turn 230, none had a treaty, and 69 were at peace.
+		private static bool HasPeaceTreaty(GameData gameData, Player a, Player b) {
+			return TryGetRelationship(a, b, out PlayerRelationship ab) && ab.multiTurnDeals.Any(d => d.dealSubType == DealSubType.Peace
+				&& d.turnStartDeal > 0 && gameData.turn < d.turnStartDeal + gameData.rules.DefaultDealDuration);
 		}
 
-		// The target score: "Higher values mean more attractive targets".
-		// Left out: past war damage ("DamageBalance"), which the engine
-		// doesn't keep.
+		internal static bool HasPeaceOrPact(GameData gameData, Player a, Player b) {
+			return HasPeaceTreaty(gameData, a, b) || Pacts.HasDeal(a, b, DealSubType.MutualProtectionPact);
+		}
+
+		// The target score: "Higher values mean more attractive targets"
+		// (Civ3 FUN_0043b090).
 		public static int TargetScore(GameData gameData, Player ai, Player target) {
 			List<Player> byPower = ByPower(gameData);
 			int powerRank = byPower.IndexOf(target) < 0 ? 0 : 31 - byPower.IndexOf(target);
-			// "To start, X = 2 * (PlayerCount - 32 + PowerRank)." UNVERIFIED:
-			// PlayerCount counts the living civs, barbarians left out.
-			int x = 2 * (byPower.Count - 32 + powerRank);
+			// "To start, X = 2 * (PlayerCount - 32 + PowerRank)."
+			// Barbarians count as a player: Civ3's saves have them among the
+			// players in the game.
+			int x = 2 * (byPower.Count + 1 - 32 + powerRank);
 			// "If the AI has a capital, X = X + 64 // NearestCityDistance"
 			City capital = ai.cities.Find(c => c.IsCapital());
 			if (capital != null && target.cities.Count > 0) {
-				int distance = target.cities.Min(c => capital.location.DistanceTo(c.location));
+				// Only their cities on the capital's landmass.
+				int distance = target.cities.Where(c => c.location.continent == capital.location.continent)
+					.Select(c => capital.location.DistanceTo(c.location)).DefaultIfEmpty(int.MaxValue).Min();
 				x += 64 / Math.Max(1, distance);
 			}
 			// "DiploEffect = 8 if furious toward the target, 4 if annoyed, 2
@@ -296,18 +315,20 @@ namespace C7Engine.AI {
 			}
 			// "If the target has a peace treaty or mutual protection pact
 			// with any player, X = X // 2."
-			if (gameData.players.Any(p => p != target && !p.IsIndependent && !p.defeated && HasPeaceOrPact(target, p))) {
+			if (gameData.players.Any(p => p != target && !p.IsIndependent && !p.defeated && HasPeaceOrPact(gameData, target, p))) {
 				x /= 2;
 			}
 			// "If the AI has a peace treaty or mutual protection pact with
 			// the target, X = X // 2."
-			if (HasPeaceOrPact(ai, target)) {
+			if (HasPeaceOrPact(gameData, ai, target)) {
 				x /= 2;
 			}
-			// "X = X // (AllianceCount + 1)". UNVERIFIED: the target's
-			// military alliances.
-			int alliances = target.playerRelationships.Values.Sum(r => r.multiTurnDeals.Count(d => d.dealSubType == DealSubType.MilitaryAlliance));
-			x /= alliances + 1;
+			// "X = X // (AllianceCount + 1)": the alliances the two have.
+			x /= MilitaryAlliances(ai, target) + 1;
+			// And over what the wars with them have cost us more than them,
+			// by our cities ("DamageBalance"). UNVERIFIED: the losses of a
+			// war under way stand in for Civ3's memory of them.
+			x /= Math.Max(0, PeaceAI.WarLosses(ai, target) - PeaceAI.WarLosses(target, ai)) / Math.Max(1, ai.cities.Count) + 1;
 			// The rival an Advanced AI's plan names is the one it picks
 			// (see PlanEffects).
 			if (Advanced.PlanEffects.Stance(ai, target) == RivalStance.Target) {

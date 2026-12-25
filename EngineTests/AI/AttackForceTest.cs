@@ -24,6 +24,9 @@ public sealed class AttackForceTest : IClassFixture<SaveGameFixture>, IDisposabl
 		EngineStorage.aiFogOfWar = false;
 		Player[] civs = gameData.players.Where(p => !p.isBarbarians && !p.isHuman).Take(2).ToArray();
 		ai = civs[0];
+		// The war code that the Standard AI no longer uses in a full game (see
+		// Civ3War), but the Advanced AI and the short mods do.
+		AiExperiments.Enable(ai, Civ3War.Off);
 		enemy = civs[1];
 		ai.EnsureRelationshipExists(enemy);
 		ai.DeclareWarOn(enemy, gameData.turn);

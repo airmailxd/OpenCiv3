@@ -327,7 +327,8 @@ namespace C7Engine {
 			foreach (MapUnit u in player.units) {
 				if (u == unit || u.hitPointsRemaining <= 0 || u.IsLoaded() || u.IsLeader() || u.IsArmy()
 						|| !u.CanDefendOnLand() || !DevelopmentAI.IsMilitaryLandUnit(u.unitType)
-						|| !(u.currentAI == null || u.currentAI is C7Engine.AI.UnitAI.DefenderAI || u.currentAI is ExplorerAI)
+						|| !(u.currentAI == null || u.currentAI is C7Engine.AI.UnitAI.DefenderAI || u.currentAI is ExplorerAI
+							|| (u.currentAI is C7Engine.AI.UnitAI.Civ3WarAI && StockWarPlotting.IsDefensive(u)))
 						|| u.location.continent != unit.location.continent) {
 					continue;
 				}

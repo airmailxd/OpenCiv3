@@ -147,6 +147,7 @@ public sealed class FixAiGameTests : IClassFixture<SaveGameFixture>, IDisposable
 
 	[Fact]
 	public void UnitsIgnoreBarbarianCampsTheyCantReach() {
+		C7Engine.AI.AiExperiments.Enable(player, C7Engine.AI.Civ3War.Off);
 		Tile camp = FindOpenLand(t => t.GetTilesWithinTileSquare(4).All(n => n != Tile.NONE && IsEmptyLand(n)));
 		MakeIsland(camp);
 		camp.hasBarbarianCamp = true;
