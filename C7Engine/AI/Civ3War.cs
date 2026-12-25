@@ -251,6 +251,24 @@ namespace C7Engine.AI {
 			return unit.IsArmy() || StockWarPlotting.IsOffensive(unit) || StockWarPlotting.IsDefensive(unit) || PlayerAI.IsArtillery(unit);
 		}
 
+		// Whether another civ's soldiers, or the barbarians', stand on the
+		// landmass within that many tiles (Civ3 FUN_0044b760): with atWar
+		// only those of our enemies, and otherwise anyone's, but not a lone
+		// guard in its camp.
+		internal static bool StrangersNear(Player player, Tile tile, int radius, bool atWar) {
+			foreach (Tile t in tile.GetTilesWithinRankDistance(radius)) {
+				if (t == tile || t.continent != tile.continent || t.unitsOnTile.Count == 0 || !AIFogOfWar.SeesUnitsOn(player, t)) {
+					continue;
+				}
+				List<MapUnit> strangers = t.UnitsSeenBy(player).Where(u => u.owner != player && u.IsLandUnit() && u.unitType.attack + u.unitType.defense > 0
+					&& (atWar ? AIThreat.IsHostile(player, u.owner) : true)).ToList();
+				if (strangers.Count > 1 || (strangers.Count == 1 && (atWar || !t.hasBarbarianCamp))) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// Civ3 plays the units in the order they were built. Here those that
 		// go with others play after them, so as not to fall a turn behind.
 		internal static int Order(MapUnit unit) {

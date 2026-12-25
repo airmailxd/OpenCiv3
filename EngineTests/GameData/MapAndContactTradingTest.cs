@@ -67,10 +67,8 @@ public class MapAndContactTradingTest : IDisposable {
 	private string Problem(TradeOffer weGive, TradeOffer weWant) => TradeOffer.ProblemWithDeal(gameData, us, them, weGive, weWant);
 
 	[Fact]
-	public void MapsNeedNavigationOnBothSides() {
+	public void MapsNeedNavigationOnOneSide() {
 		TradeOffer map = new() { worldMap = true };
-		Assert.NotNull(Problem(map, new TradeOffer { gold = 1 }));
-		us.knownTechs.Add(navigation.id);
 		Assert.NotNull(Problem(map, new TradeOffer { gold = 1 }));
 		them.knownTechs.Add(navigation.id);
 		Assert.Null(Problem(map, new TradeOffer { gold = 1 }));

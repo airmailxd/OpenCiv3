@@ -267,3 +267,30 @@ The saves are from up to turn 230 and their civs shared the game with a strong h
 
 - Invasions by sea, airlifts, paratroops, and airfields, outposts and radar towers. A war on a civ overseas is declared at once and fought by ships.
 - UNVERIFIED stand-ins: lost units and cities for Civ3's "war damage", and the time a civ refuses contact for its war cooldown.
+
+### Research, trades, sliders, revolutions and escorts (2026-12-25)
+
+More of the Standard AI by Civ3's own formulas. Trials can turn them off with the switches `no-civ3-techs` and `no-civ3-trades`; the escorts go with `no-civ3-war`.
+
+- **Research** (`Civ3Techs`; 0x44ab10, 0x445510). What to research, and what a tech is worth in a deal, come from Civ3's value of a tech, with its "build often" categories.
+- **Sliders** (`PlayerAI.SetScienceAsCiv3`). By Civ3's rule, but under Despotism the older one stays, as the owner ruled no gold surplus there.
+- **Revolutions** (`GovernmentAI`; 0x446800, 0x56dfc9). A roll each turn, likelier at peace and for religious civs, and a chance at once on learning a government's tech.
+- **Trades between AIs** (`Civ3Trades`). Techs, resources, contacts and maps, every turn, with every AI known and not at war. The rarity of a resource isn't counted in its price.
+- **Mobilizing** (0x446980). Only once 32 more units and cities have been lost than won. This replaces "mobilize during a major war" for the Standard AI.
+- **Siege engines** (0x457310). They march only with an escort on their tile that can move and is healthy. Defenders now fetch those a city can spare. Alone, they fall back from an enemy within 3 tiles, or bombard and dig in.
+- **Settlers** (0x4619a0). With another civ's soldiers or roaming barbarians within 4 tiles, a settler waits for an escort. HEURISTIC: after 10 turns of waiting in all it goes on, so that none waits forever.
+
+**Rule corrected.** Trading maps or contacts needs the tech on one side only (0x50b8c0, 0x50b910).
+
+**Trial.** 8 standard games of 170 turns, every civ an AI, same seeds before and after:
+
+| | before | after | Civ3, Monarch / Emperor |
+|---|---|---|---|
+| cities at turn 100 | 8.7 | 8.1 | 7.9 / 8.3 |
+| techs | 24.7 | 24.0 | 24 / 29 |
+| buildings per city | 1.8 | 1.4 | 1.2 / 1.6 |
+| units per city | 4.5 | 4.9 | 4.8 / 5.4 |
+| great wonders | 1.4 | 1.3 | 1.4 / 2.0 |
+| turns under Despotism | 128 | 121 | under about 100 |
+| turns of disorder | 10.9 | 7.9 | - |
+| cities taken per civ | 0.61 | 0.72 | - |

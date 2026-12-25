@@ -248,14 +248,14 @@ namespace C7GameData {
 
 		// Why the giver can't give the receiver its maps, or null. Maps can
 		// be traded "after your civilization discovers Navigation"
-		// (Civilopedia, GCON_Maps), the BIQ's EnablesMapTrading flag.
-		// UNVERIFIED (no Civ3 source found): that the receiver must know it
-		// too, as for the pacts (see Pacts), and that the territory map
-		// needs the same tech.
+		// (Civilopedia, GCON_Maps), the BIQ's EnablesMapTrading flag. It is
+		// enough for either civ to know it (Civ3's code, 0x50b8c0, which the
+		// deal screen and the AI both ask).
+		// UNVERIFIED: that the territory map needs the same tech.
 		public static string ProblemTradingMaps(GameData gameData, Player giver, Player receiver) {
 			if (!Pacts.KnowsTech(gameData, giver, Save.SaveTech.Flag.EnablesMapTrading)
-				|| !Pacts.KnowsTech(gameData, receiver, Save.SaveTech.Flag.EnablesMapTrading)) {
-				return "trading maps needs a tech both civs must know";
+				&& !Pacts.KnowsTech(gameData, receiver, Save.SaveTech.Flag.EnablesMapTrading)) {
+				return "trading maps needs a tech neither civ knows";
 			}
 			return null;
 		}
@@ -263,14 +263,15 @@ namespace C7GameData {
 		// The civs the giver can introduce the receiver to: ones the giver
 		// has met and the receiver hasn't. Contacts are traded "through your
 		// Embassies" (Civilopedia, GCON_Agreements; either civ's will do, as
-		// for the agreements, see Pacts) once both know the tech that
+		// for the agreements, see Pacts) once either knows the tech that
 		// "Can now trade communications between civilizations" (Printing
-		// Press, the BIQ's EnablesCommunicationTrading flag). UNVERIFIED (no
-		// Civ3 source found): that the receiver must know the tech too.
+		// Press, the BIQ's EnablesCommunicationTrading flag; Civ3's code,
+		// 0x50b910, which the deal screen and the AI both ask). AIs trade
+		// them among themselves without an embassy (0x4411a0).
 		public static List<Player> TradableContacts(GameData gameData, Player giver, Player receiver) {
-			if (giver == null || receiver == null || !Pacts.HasEmbassyEitherWay(giver, receiver)
-				|| !Pacts.KnowsTech(gameData, giver, Save.SaveTech.Flag.EnablesCommunicationTrading)
-				|| !Pacts.KnowsTech(gameData, receiver, Save.SaveTech.Flag.EnablesCommunicationTrading)) {
+			if (giver == null || receiver == null || (!Pacts.HasEmbassyEitherWay(giver, receiver) && !C7Engine.AI.Civ3Trades.Between(giver, receiver))
+				|| (!Pacts.KnowsTech(gameData, giver, Save.SaveTech.Flag.EnablesCommunicationTrading)
+					&& !Pacts.KnowsTech(gameData, receiver, Save.SaveTech.Flag.EnablesCommunicationTrading))) {
 				return new List<Player>();
 			}
 			return gameData.players.Where(third => third != giver && third != receiver && !third.IsIndependent && !third.defeated

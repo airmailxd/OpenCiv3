@@ -56,6 +56,47 @@ namespace C7Engine.AI {
 				return;
 			}
 
+			if (!Civ3Techs.On(player) || GameData.rng.Next(Civ3RevolutionOdds(player, gameData)) == 0) {
+				Revolt(player, gameData);
+			}
+		}
+
+		// Civ3's AI thinks of a revolution at once when it learns a tech that
+		// allows a government (0x56dfc9, in Leader_unlock_technology), and
+		// otherwise now and then (see Civ3RevolutionOdds).
+		internal static void OnTechLearned(Player player, GameData gameData, Tech tech) {
+			if (Civ3Techs.On(player) && player.cities.Count > 0 && player.government?.transitionType == false
+					&& gameData.governments.Any(g => g.prerequisiteTech == tech.id)) {
+				Revolt(player, gameData);
+			}
+		}
+
+		// One turn in this many Civ3's AI thinks of a revolution (0x446800):
+		// 64, or 128 in a golden age, half that at peace, and half again for
+		// a religious civ. The wearier its people are of its wars the more
+		// often, under a government that suffers from it, and the less often
+		// at war under one that doesn't.
+		internal static int Civ3RevolutionOdds(Player player, GameData gameData) {
+			List<Player> enemies = gameData.players.Where(p => p != player && !p.IsIndependent && !p.defeated && PlayerRelationship.AtWar(player, p)).ToList();
+			int odds = player.InGoldenAge ? 128 : 64;
+			if (enemies.Count == 0) {
+				odds /= 2;
+			}
+			if (player.civilization.traits.Contains(Civilization.Trait.Religious)) {
+				odds /= 2;
+			}
+			if (player.government.warWeariness <= 0) {
+				return Math.Max(1, odds * (enemies.Count + 1));
+			}
+			bool high = player.government.warWeariness >= 2;
+			foreach (Player enemy in enemies) {
+				int points = PlayerRelationship.TryGetRelationship(player, enemy, out PlayerRelationship pr) ? pr.warWearinessPoints : 0;
+				odds /= points > 120 ? (high ? 8 : 4) : points > 60 ? (high ? 4 : 2) : points > 30 && high ? 2 : 1;
+			}
+			return Math.Max(1, odds);
+		}
+
+		private static void Revolt(Player player, GameData gameData) {
 			Government candidate = RevolutionTarget(player, gameData);
 			if (candidate == null) {
 				return;

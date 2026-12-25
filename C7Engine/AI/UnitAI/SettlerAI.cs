@@ -116,7 +116,9 @@ namespace C7Engine {
 			// than we look for one is let go, and we go on alone (as a
 			// settler with no escort to hand does) rather than drawing it on
 			// across the map. (An AI heuristic.)
-			if (data.escort != null && data.escort.location.DistanceTo(unit.location) > ESCORT_SEARCH_DISTANCE) {
+			// The Standard AI's waits for its escort instead (see
+			// WaitForEscort).
+			if (data.escort != null && !Civ3War.On(player) && data.escort.location.DistanceTo(unit.location) > ESCORT_SEARCH_DISTANCE) {
 				log.Information($"Settler {unit.id} leaves behind its escort {data.escort.id}");
 				if (data.escort.currentAI is EscortAI escortAi) {
 					escortAi.data.unitToEscort = null;
@@ -168,6 +170,9 @@ namespace C7Engine {
 						unit.movementPoints.onConsumeAll();
 						return C7GameData.UnitAI.Result.InProgress;
 					}
+					if (WaitForEscort(unit, player) is C7GameData.UnitAI.MoveResult waits) {
+						return waits;
+					}
 					if (data.port != null) {
 						return GoToPort(unit, player);
 					} else {
@@ -190,6 +195,51 @@ namespace C7Engine {
 			}
 
 			return C7GameData.UnitAI.Result.Done;
+		}
+
+		// HEURISTIC: how many turns in all a settler waits for its escort
+		// before it goes alone after all. Civ3's waits as long as it takes.
+		private const int MAX_TURNS_WAITING_FOR_ESCORT = 10;
+
+		private int turnsWaitedForEscort = 0;
+
+		// Whether the Standard AI's settler stays where it is for now, as
+		// Civ3's does (0x4619a0): with another civ's soldiers or the
+		// barbarians' within 4 tiles, it goes on only with an escort on its
+		// tile that can move and has no wounds to heal. Without any there it
+		// makes for a city if they are within 3 tiles, and otherwise waits.
+		// It also waits for an escort on its way to it, as its units do for
+		// theirs. With nobody near and no escort to hand it goes alone.
+		private C7GameData.UnitAI.MoveResult? WaitForEscort(MapUnit unit, Player player) {
+			if (!Civ3War.On(player)) {
+				return null;
+			}
+			MapUnit escort = data.escort;
+			bool here = escort != null && escort.location == unit.location;
+			if (here && escort.movementPoints.canMove && (escort.hitPointsRemaining >= escort.maxHitPoints || escort.HealRateAt(escort.location) <= 0)) {
+				turnsWaitedForEscort = 0;
+				return null;
+			}
+			bool coming = escort != null && !here;
+			if (!coming && !Civ3War.StrangersNear(player, unit.location, 4, atWar: false)) {
+				return null;
+			}
+			if (++turnsWaitedForEscort > MAX_TURNS_WAITING_FOR_ESCORT) {
+				if (coming) {
+					if (escort.currentAI is EscortAI late) {
+						late.data.unitToEscort = null;
+					}
+					data.escort = null;
+				}
+				return null;
+			}
+			if (!here && unit.location.cityAtTile?.owner != player && Civ3War.StrangersNear(player, unit.location, 3, atWar: false)
+					&& MakeForSafety(unit, player) is C7GameData.UnitAI.MoveResult flee) {
+				return flee;
+			}
+			log.Information($"Settler {unit.id} waits for an escort");
+			unit.movementPoints.onConsumeAll();
+			return C7GameData.UnitAI.Result.InProgress;
 		}
 
 		// What a step outside our territory costs an unescorted settler on

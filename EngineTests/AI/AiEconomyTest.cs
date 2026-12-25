@@ -37,6 +37,8 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 	// enemy) leaves for a government without war weariness, as players saw
 	// the Civ3 AI do after a long war (compendium 08 section 3.6).
 	private Player WearyRepublicAtWar() {
+		// How the other AIs do it; for the Standard one see Civ3TradesTest.
+		AiExperiments.Enable(player, Civ3Techs.Off);
 		LearnTechFor("Monarchy");
 		LearnTechFor("Republic");
 		player.government = Government("Republic");
@@ -193,6 +195,8 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 	// Before GovernmentAI, the AI stayed in Despotism all game.
 	[Fact]
 	public void AiRevoltsOutOfDespotismOnceMonarchyIsKnown() {
+		// How the other AIs do it; for the Standard one see Civ3TradesTest.
+		AiExperiments.Enable(player, Civ3Techs.Off);
 		LearnTechFor("Monarchy");
 		GovernmentAI.PlayTurn(player, gameData);
 		Assert.True(player.government.transitionType);
@@ -205,6 +209,8 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 
 	[Fact]
 	public void AiStaysInAnarchyUntilItEnds() {
+		// How the other AIs do it; for the Standard one see Civ3TradesTest.
+		AiExperiments.Enable(player, Civ3Techs.Off);
 		LearnTechFor("Monarchy");
 		GovernmentAI.PlayTurn(player, gameData);
 		Assert.True(player.government.transitionType);

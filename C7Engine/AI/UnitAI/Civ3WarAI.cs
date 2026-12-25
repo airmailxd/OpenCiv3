@@ -97,7 +97,8 @@ namespace C7Engine.AI.UnitAI {
 				mind.path = null;
 				acted = await FallBack();
 			} else {
-				acted = await ContinuePath() || KindOf(unit) switch {
+				// Siege engines go on only with an escort (see PlaySiege).
+				acted = (KindOf(unit) != Kind.Siege && await ContinuePath()) || KindOf(unit) switch {
 					Kind.Army => await PlayArmy(),
 					Kind.Siege => await PlaySiege(),
 					Kind.Attacker => await PlayAttacker(),
@@ -198,7 +199,7 @@ namespace C7Engine.AI.UnitAI {
 			if (city != null && Hurt) {
 				return Rest();
 			}
-			if (await FillEmptyCity(3) || await Escort(u => PlayerAI.IsArtillery(u) && !u.location.HasCity())) {
+			if (await FillEmptyCity(3) || await Escort(MarchesOut)) {
 				return true;
 			}
 			(Tile prey, _) = BestAttack(0x200 + 8 * Aggression);
@@ -230,18 +231,29 @@ namespace C7Engine.AI.UnitAI {
 
 		// ---- Siege engines ----
 
+		// Civ3's Unit_ai_move_artillery (0x457310). A siege engine never
+		// marches alone: only while a unit that escorts it is on its tile,
+		// can move and has no wounds to heal. Without one it bombards what it
+		// can from where it is, or falls back from an enemy within 3 tiles,
+		// or digs in and waits.
 		private async Task<bool> PlaySiege() {
-			if (BestBombardment() is Tile mark) {
-				log.Information("{Unit} bombards {Tile}", unit, mark);
-				await unit.Bombard(mark);
-				if (IsOurs(unit)) {
-					unit.movementPoints.onUnitMove(1);
+			if (OurCityHere is City home && GunsWanted(player, home) >= Guns(player, home.location)) {
+				mind.path = null;
+				return await BombardBest() || Rest();
+			}
+			List<MapUnit> with = Escorts().Where(u => u.location == unit.location).ToList();
+			if (!with.Any(u => u.movementPoints.canMove && (u.hitPointsRemaining >= u.maxHitPoints || u.HealRateAt(u.location) <= 0))) {
+				mind.path = null;
+				if (with.Count == 0 && OurCityHere == null && Civ3War.StrangersNear(player, unit.location, 3, atWar: true)) {
+					return await FallBack();
 				}
+				return await BombardBest() || Rest();
+			}
+			if (await BombardBest() || await ContinuePath()) {
 				return true;
 			}
-			bool escorted = unit.location.unitsOnTile.Any(u => u != unit && u.owner == player && StockWarPlotting.IsDefensive(u));
-			if (!escorted && EnemyWithin(3)) {
-				return await FallBack();
+			if (EscortsNeedRest()) {
+				return Rest();
 			}
 			if (Civ3War.TargetCity(player, unit.location.continent) is City target && AtWar(player, target.owner)) {
 				Tile place = Nearest(target.location.GetTilesWithinRankDistance(Math.Max(1, unit.unitType.bombardRange))
@@ -251,6 +263,40 @@ namespace C7Engine.AI.UnitAI {
 				}
 			}
 			return await FallBack();
+		}
+
+		private static int Guns(Player player, Tile tile) {
+			return tile.unitsOnTile.Count(u => u.owner == player && PlayerAI.IsArtillery(u));
+		}
+
+		// How many siege engines the city keeps: one, for a metropolis.
+		private static int GunsWanted(Player player, City city) {
+			return Civ3Production.SizeClass(player, city) >= 2 ? 1 : 0;
+		}
+
+		// Whether a siege engine wants an escort: it is out in the field, or
+		// one a city can spare, with a city to march on.
+		private bool MarchesOut(MapUnit u) {
+			if (!PlayerAI.IsArtillery(u)) {
+				return false;
+			}
+			if (u.location.cityAtTile is not City city || city.owner != player) {
+				return true;
+			}
+			return Guns(player, u.location) > GunsWanted(player, city)
+				&& Civ3War.TargetCity(player, u.location.continent) is City target && AtWar(player, target.owner);
+		}
+
+		private async Task<bool> BombardBest() {
+			if (BestBombardment() is Tile mark) {
+				log.Information("{Unit} bombards {Tile}", unit, mark);
+				await unit.Bombard(mark);
+				if (IsOurs(unit)) {
+					unit.movementPoints.onUnitMove(1);
+				}
+				return true;
+			}
+			return false;
 		}
 
 		// The tile in range most worth bombarding (Civ3 FUN_0044e330): for
@@ -620,7 +666,7 @@ namespace C7Engine.AI.UnitAI {
 			MapUnit charge = mind.charge;
 			// A unit safe in one of our cities has no need of it.
 			if (!IsOurs(charge) || charge.IsLoaded() || charge.location.continent != unit.location.continent
-					|| (charge.location.cityAtTile?.owner == player && charge.isFortified)) {
+					|| (charge.location.cityAtTile?.owner == player && charge.isFortified && !MarchesOut(charge))) {
 				mind.charge = null;
 				return false;
 			}

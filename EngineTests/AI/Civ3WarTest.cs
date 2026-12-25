@@ -4,6 +4,7 @@ using System.Linq;
 using C7Engine;
 using C7Engine.AI;
 using C7Engine.AI.UnitAI;
+using C7Engine.Pathing;
 using C7GameData;
 using C7GameData.Save;
 using EngineTests.Utils;
@@ -116,6 +117,70 @@ public sealed class Civ3WarTest : IClassFixture<SaveGameFixture>, IDisposable {
 		Assert.Null(Civ3War.PickTargetCity(us, home.location.continent));
 		Civ3War.Plot(us, them);
 		Assert.Same(near, Civ3War.PickTargetCity(us, home.location.continent));
+	}
+
+	// Civ3's Unit_ai_move_artillery (0x457310).
+	[Fact]
+	public void ACatapultMarchesOnlyWithAnEscort() {
+		City home = BuildCity(us);
+		City target = BuildCity(them, home.location, 5);
+		us.tileKnowledge.AddTilesToKnown(target.location);
+		Spawn(us, "Spearman", home.location);
+		Spawn(us, "Spearman", home.location);
+		DeclareWar(us, them, false, gameData.turn);
+		MapUnit catapult = Spawn(us, "Catapult", home.location);
+		Play(catapult);
+		Assert.Same(home.location, catapult.location);
+
+		for (int i = 0; i < 3; ++i) {
+			Spawn(us, "Spearman", home.location);
+		}
+		foreach (MapUnit u in home.location.unitsOnTile.Where(u => u != catapult).ToList()) {
+			Play(u);
+		}
+		foreach (MapUnit u in us.units) {
+			u.movementPoints.reset(u.MaxMovementPoints());
+		}
+		catapult.Wake();
+		Play(catapult);
+		Assert.NotSame(home.location, catapult.location);
+	}
+
+	private void Play(MapUnit unit) {
+		Civ3WarAI ai = new(unit, unit.owner);
+		unit.currentAI = ai;
+		((C7GameData.UnitAI)ai).PlayTurn(unit.owner, unit).GetAwaiter().GetResult();
+	}
+
+	// Civ3 0x4619a0: alone while nobody is about, and otherwise not.
+	[Fact]
+	public void ASettlerWithStrangersNearWaitsForItsEscort() {
+		City home = BuildCity(us);
+		MapUnit settler = Spawn(us, "Settler", home.location);
+		Tile site = gameData.map.tiles.Where(t => IsFree(t) && t.IsAllowCities() && t.continent == home.location.continent && t.DistanceTo(home.location) >= 4)
+			.OrderBy(t => t.DistanceTo(home.location)).First();
+		Tile near = home.location.GetTilesWithinRankDistance(3).First(t => t != home.location && IsFree(t) && t.continent == home.location.continent);
+		Spawn(them, "Warrior", near);
+		us.tileKnowledge.AddTilesToKnown(home.location);
+		AIFogOfWar.Refresh(us);
+		Assert.True(Civ3War.StrangersNear(us, home.location, 4, atWar: false));
+		Assert.False(Civ3War.StrangersNear(us, home.location, 4, atWar: true));
+
+		SettlerAI plan = new(new C7GameData.AIData.SettlerAIData {
+			goal = C7GameData.AIData.SettlerAIData.SettlerGoal.BUILD_CITY,
+			destination = site,
+			pathToDestination = PathingAlgorithmChooser.GetAlgorithm(settler).PathFrom(home.location, site, settler)
+		});
+		settler.currentAI = plan;
+		((C7GameData.UnitAI)plan).PlayTurn(us, settler).GetAwaiter().GetResult();
+		Assert.Same(home.location, settler.location);
+
+		MapUnit escort = Spawn(us, "Spearman", home.location);
+		escort.currentAI = new EscortAI(new C7GameData.AIData.EscortAIData { unitToEscort = settler });
+		plan.data.escort = escort;
+		settler.movementPoints.reset(settler.MaxMovementPoints());
+		((C7GameData.UnitAI)plan).PlayTurn(us, settler).GetAwaiter().GetResult();
+		Assert.NotSame(home.location, settler.location);
 	}
 
 	// The treaty is the one that ends a war; the peace of two civs that have

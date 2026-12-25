@@ -344,6 +344,8 @@ public class OwnerRulingsTest : IClassFixture<SaveGameFixture>, System.IDisposab
 
 	[Fact]
 	public void TheAiMobilizesForAMajorWarAndDemobilizesAfterPeace() {
+		// The Standard AI mobilizes when Civ3's does (below).
+		C7Engine.AI.AiExperiments.Enable(us, C7Engine.AI.Civ3War.Off);
 		City ours = BuildCity(us);
 		City theirs = BuildCity(them, t => t.continent == ours.location.continent);
 		gameData.SpawnUnit(us, Prototype("Swordsman"), ours.location);
@@ -359,6 +361,22 @@ public class OwnerRulingsTest : IClassFixture<SaveGameFixture>, System.IDisposab
 
 		// Still at war: it stays mobilized even once it may stop.
 		Mobilization.OnWarEnded(us);
+		Mobilization.PlayAi(us, gameData);
+		Assert.True(us.mobilized);
+	}
+
+	// Civ3 0x446980: once a war on its home landmass has cost it over 32
+	// more than it has cost the enemy.
+	[Fact]
+	public void TheStandardAiMobilizesWhenAWarAtHomeGoesBadly() {
+		City ours = BuildCity(us);
+		BuildCity(them, t => t.continent == ours.location.continent);
+		LearnNationalism(us);
+		us.DeclareWarOn(them, gameData.turn);
+		us.playerRelationships[them.id].warUnitsLost = 32;
+		Mobilization.PlayAi(us, gameData);
+		Assert.False(us.mobilized);
+		us.playerRelationships[them.id].warUnitsLost = 33;
 		Mobilization.PlayAi(us, gameData);
 		Assert.True(us.mobilized);
 	}

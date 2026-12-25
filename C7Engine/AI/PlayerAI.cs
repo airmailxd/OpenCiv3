@@ -63,6 +63,9 @@ namespace C7Engine {
 			await PeaceAI.ProposePeace(player, gameData);
 			// The Standard AIs settle war and peace among themselves as Civ3's do.
 			Civ3Talks.PlayTurn(player, gameData);
+			// And trade everything they can.
+			await EngineStorage.YieldIfFrameBudgetSpent();
+			Civ3Trades.PlayTurn(player, gameData);
 
 			// Roughly every 4 turns, see if there are trades to be made.
 			// (With the trade-gpt switch, at once on meeting someone or
@@ -1559,6 +1562,11 @@ namespace C7Engine {
 					continue;
 				}
 
+				// The Standard AIs trade with each other as Civ3's do.
+				if (Civ3Trades.Between(us, them)) {
+					continue;
+				}
+
 				// Nor do we trade with a civ we're about to attack: what we
 				// sold would arm it, and the war would break the deal and our
 				// name with everyone.
@@ -1890,6 +1898,8 @@ namespace C7Engine {
 			const int MAX_SLIDER_VALUE = 10;
 			const int MAX_AI_LUXURY_SLIDER = 5;
 
+			int lastScienceRate = player.scienceRate;
+
 			// Start by zeroing out the sliders.
 			player.luxuryRate = 0;
 			player.scienceRate = 0;
@@ -1948,6 +1958,14 @@ namespace C7Engine {
 				return;
 			}
 
+			// The Standard AI by Civ3's own rule, except under Despotism (see
+			// SpendDespotismSurplus).
+			if (Civ3Techs.On(player) && !player.government.hasTilePenalty) {
+				SetScienceAsCiv3(player, lastScienceRate);
+				log.Information($"{player} slider values: Science: {player.scienceRate}, Luxury: {player.luxuryRate}, Tax: {player.taxRate}");
+				return;
+			}
+
 			// Now max out the science slider and then decrease it (increasing
 			// the tax rate) until we're not losing money.
 			player.scienceRate = Math.Min(player.maxScienceRate, MAX_SLIDER_VALUE - player.luxuryRate);
@@ -1972,6 +1990,48 @@ namespace C7Engine {
 			}
 
 			log.Information($"{player} slider values: Science: {player.scienceRate}, Luxury: {player.luxuryRate}, Tax: {player.taxRate}");
+		}
+
+		// Civ3's AI (0x446ac0) moves its rates from where they were: science
+		// at 40% at least (30% in a war, 20% in several), a step more each
+		// turn while it earns gold and has more than 32 a city (and what
+		// earns full interest), and less only once it loses gold with less
+		// than that. So it saves, and then spends its savings on research.
+		//
+		// The luxury rate is the engine's own (the owner's ruling), and so is
+		// going below the least science before the treasury runs dry.
+		private static void SetScienceAsCiv3(Player player, int lastScienceRate) {
+			int rest = 10 - player.luxuryRate;
+			int most = Math.Min(player.maxScienceRate, rest);
+			int mostTax = Math.Min(player.maxRate, rest);
+			int wars = EngineStorage.gameData.players.Count(p => p != player && !p.IsIndependent && !p.defeated && AtWar(player, p));
+			int least = Math.Min(most, wars > 1 ? 2 : wars == 1 ? 3 : 4);
+
+			void Set(int science) {
+				player.scienceRate = science;
+				player.taxRate = rest - science;
+			}
+			Set(Math.Clamp(Math.Max(lastScienceRate, rest - mostTax), least, most));
+			player.ApplyGovernmentRateCap();
+
+			int gold = player.CalculateGoldPerTurn();
+			if (player.gold > 32 * player.cities.Count + player.GoldForFullInterest() && gold + player.gold > 0) {
+				if (gold > 0 && player.taxRate > 0 && player.scienceRate < most
+						&& player.currentlyResearchedTech is ID id && EngineStorage.gameData.techs.Find(t => t.id == id) is Tech tech
+						&& player.EstimateTurnsToResearch(EngineStorage.gameData, tech) > EngineStorage.gameData.rules.MinimumResearchTime) {
+					Set(player.scienceRate + 1);
+				}
+			} else {
+				int others = gold - CityTaxesAndWealth(player);
+				while (gold < 0 && player.scienceRate > least && player.taxRate < mostTax) {
+					Set(player.scienceRate - 1);
+					gold = others + CityTaxesAndWealth(player);
+				}
+				while (gold + player.gold < 0 && player.scienceRate > 0 && player.taxRate < mostTax) {
+					Set(player.scienceRate - 1);
+					gold = others + CityTaxesAndWealth(player);
+				}
+			}
 		}
 
 		// Under Despotism (any government with the tile penalty) the AI

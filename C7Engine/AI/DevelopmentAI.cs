@@ -154,6 +154,11 @@ namespace C7Engine.AI {
 		// 150 on Pangaea, knew 2-3 more techs halfway through, and spent
 		// some 30-45 more turns in Despotism.
 		public static Tech ChooseResearch(Player player, List<Tech> techs, IEnumerable<Tech> available) {
+			// The Standard AI by Civ3's own formula, the others by alexman's
+			// reconstruction of it.
+			if (Civ3Techs.On(player)) {
+				return Civ3Techs.ChooseResearch(EngineStorage.gameData, player, available.ToList());
+			}
 			return ChooseResearchAsCiv3(player, available.ToList());
 		}
 
@@ -357,7 +362,7 @@ namespace C7Engine.AI {
 		// would need 72/4=18 turns" for Bronze Working (alexman): the tech's
 		// cost to the civ over its beakers, within the rules' research
 		// times.
-		private static int TurnsNeeded(GameData gameData, Player player, Tech tech, int beakersPerTurn) {
+		internal static int TurnsNeeded(GameData gameData, Player player, Tech tech, int beakersPerTurn) {
 			int cost = Math.Max(1, gameData.TechCostFor(tech, player));
 			int turns = beakersPerTurn <= 0 ? int.MaxValue : (int)Math.Ceiling((double)cost / beakersPerTurn);
 			Rules rules = gameData.rules;

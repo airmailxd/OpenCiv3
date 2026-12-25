@@ -342,7 +342,7 @@ namespace C7Engine.AI {
 
 		private static string Group(UnitPrototype unit) => unit.IsLandUnit() ? "Land" : unit.IsSeaUnit() ? "Sea" : "Air";
 
-		private static int SizeClass(Player player, City city) {
+		internal static int SizeClass(Player player, City city) {
 			int size = city.residents.Count;
 			return size <= player.rules.MaximumLevel1CitySize ? 0 : size <= player.rules.MaximumLevel2CitySize ? 1 : 2;
 		}
@@ -900,7 +900,7 @@ namespace C7Engine.AI {
 			return value;
 		}
 
-		private static ProductionKind Kinds(HashSet<PlanFocus> focuses) {
+		internal static ProductionKind Kinds(HashSet<PlanFocus> focuses) {
 			ProductionKind kinds = ProductionKind.None;
 			foreach (PlanFocus f in focuses) {
 				kinds |= f switch {

@@ -144,9 +144,28 @@ public static class Mobilization {
 			}
 			return;
 		}
-		if (CanMobilize(player) && InMajorWar(player, gameData)) {
+		if (CanMobilize(player) && (C7Engine.AI.Civ3War.On(player) ? LosingAtHome(player, gameData) : InMajorWar(player, gameData))) {
 			Mobilize(player);
 		}
+	}
+
+	// When Civ3's AI mobilizes (0x446980): the civs it fights that have
+	// cities on its capital's landmass have cost it over 32 more than it has
+	// cost them. UNVERIFIED: that Civ3 counts losses as PeaceAI.WarLosses
+	// does (see Civ3Talks).
+	internal static bool LosingAtHome(Player player, GameData gameData) {
+		City capital = player.cities.Find(c => c.IsCapital());
+		if (capital == null) {
+			return false;
+		}
+		int losses = 0;
+		foreach (Player other in gameData.players) {
+			if (other != player && !other.IsIndependent && !other.defeated && PlayerRelationship.AtWar(player, other)
+					&& other.cities.Any(c => c.location.continent == capital.location.continent)) {
+				losses += C7Engine.AI.PeaceAI.WarLosses(player, other) - C7Engine.AI.PeaceAI.WarLosses(other, player);
+			}
+		}
+		return losses > 32;
 	}
 
 	internal static bool InMajorWar(Player player, GameData gameData) {

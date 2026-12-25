@@ -2228,6 +2228,7 @@ namespace C7GameData {
 				}
 			}
 			AnnounceGovernments(gameData, tech);
+			C7Engine.AI.GovernmentAI.OnTechLearned(this, gameData, tech);
 		}
 
 		// Asks a human who has learned the advance a government needs whether
