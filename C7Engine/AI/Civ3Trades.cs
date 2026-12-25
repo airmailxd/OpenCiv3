@@ -90,9 +90,7 @@ namespace C7Engine.AI {
 				return true;
 			}
 			offer.goldPerTurn = 1;
-			// An AI never goes into deficit for a deal (the owner's ruling).
-			return TradeOffer.AffordsGoldPerTurn(giver, 1)
-				&& TradeReport.ResourceDeals(gameData, giver, DealDetails.Outbound).Any(d => d.partner == receiver);
+			return TradeReport.ResourceDeals(gameData, giver, DealDetails.Outbound).Any(d => d.partner == receiver);
 		}
 
 		private static Resource MostWanted(GameData gameData, Player giver, Player receiver) {

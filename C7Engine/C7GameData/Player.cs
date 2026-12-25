@@ -1078,7 +1078,10 @@ namespace C7GameData {
 			}
 			// A civ that broke a deal it paid for over time isn't trusted to
 			// pay over time again (see PlayerRelationship.TradingReputationBroken).
-			if ((theirOffer.GivesOverTime() || TradeOffer.IncludesAllianceOrPact(theirOffer, ourOffer))
+			// Civ3's AI doesn't hold that against a peace treaty, nor add its
+			// markup to one (0x442cd0).
+			bool civ3Peace = (theirOffer.partOfPeaceTreaty || ourOffer.partOfPeaceTreaty) && C7Engine.AI.Civ3War.On(this);
+			if (!civ3Peace && (theirOffer.GivesOverTime() || TradeOffer.IncludesAllianceOrPact(theirOffer, ourOffer))
 				&& TradingReputationBroken(this, other, gameData.players)) {
 				return false;
 			}
@@ -1097,7 +1100,7 @@ namespace C7GameData {
 			// Against a human only: between AIs these cost civs techs (and
 			// two or three cities over 200 turns) in AI trials, while what
 			// they guard against is a human's exploits.
-			if (!isHuman && other.isHuman) {
+			if (!isHuman && other.isHuman && !civ3Peace) {
 				if (C7Engine.AI.TradeGuards.Refuses(gameData, this, other, ourOffer)) {
 					return false;
 				}

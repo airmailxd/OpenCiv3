@@ -304,6 +304,8 @@ public class TributeDemandsTest : MapBase, IDisposable {
 	// Playtest, 2026-12-01: AIs went to war on civs that had paid them.
 	[Fact]
 	public async Task AnAiThatWasPaidDoesntChooseWarForAWhile() {
+		// The Standard AI does as Civ3's, which has no such rule.
+		us.aiType = AiType.Advanced;
 		AddWarriors(us, 4);
 		them.gold = 100;
 		Assert.True(WarCampaign.CanDeclareWarOn(us, them));
@@ -321,6 +323,16 @@ public class TributeDemandsTest : MapBase, IDisposable {
 		Assert.False(WarCampaign.CanDeclareWarOn(us, them));
 		gameData.turn += 1;
 		Assert.True(WarCampaign.CanDeclareWarOn(us, them));
+	}
+
+	// To the Standard AI, as to Civ3's, tribute buys no promise of peace.
+	[Fact]
+	public async Task TributeBuysNoPeaceFromTheStandardAi() {
+		AddWarriors(us, 4);
+		them.gold = 100;
+		await Demand(new TradeOffer() { gold = 50 },
+			new MsgRespondToTributeDemand(true), new MsgDiplomacyCompleted());
+		Assert.False(StockWarPlotting.Excluded(gameData, us, them));
 	}
 
 	// Paying and then attacking doesn't keep the AI from fighting again.

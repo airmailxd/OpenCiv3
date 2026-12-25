@@ -133,6 +133,7 @@ public sealed class CivilianSafetyTest : IClassFixture<SaveGameFixture>, IDispos
 
 	[Fact]
 	public async Task ASettlerWithOneEscortWaitsForEnemiesNearbyToLeave() {
+		ai.aiType = AiType.Advanced;
 		(MapUnit settler, SettlerAI settlerAi) = SettlerWithOneEscortAndAHorsemanNearby();
 
 		Assert.Equal(C7GameData.UnitAI.Result.InProgress, await settler.currentAI.PlayTurn(ai, settler));
@@ -148,8 +149,41 @@ public sealed class CivilianSafetyTest : IClassFixture<SaveGameFixture>, IDispos
 		Assert.NotEqual(home, settler.location);
 	}
 
+	// As Civ3's (0x4619a0), the Standard AI's settler goes on with one
+	// escort, and with none waits for as long as strangers are near.
+	[Fact]
+	public async Task TheStandardAisSettlerGoesOnWithOneEscort() {
+		(MapUnit settler, SettlerAI settlerAi) = SettlerWithOneEscortAndAHorsemanNearby();
+		Tile site = settlerAi.data.destination;
+		await settler.currentAI.PlayTurn(ai, settler);
+		Assert.NotEqual(home, settler.location);
+		Assert.Equal(site, settlerAi.data.destination);
+	}
+
+	[Fact]
+	public async Task TheStandardAisSettlerWaitsWhenItsEscortIsLost() {
+		(MapUnit settler, SettlerAI settlerAi) = SettlerWithOneEscortAndAHorsemanNearby();
+		// Nor any other soldier it could take for one.
+		foreach (MapUnit soldier in ai.units.Where(u => u != settler).ToList()) {
+			gameData.RemoveUnit(soldier);
+		}
+		for (int i = 0; i < 12; ++i) {
+			await settler.currentAI.PlayTurn(ai, settler);
+			settler.movementPoints.reset(settler.MaxMovementPoints());
+			++gameData.turn;
+		}
+		Assert.Equal(home, settler.location);
+
+		gameData.RemoveUnit(Step(home, TileDirection.WEST).unitsOnTile.Single());
+		Assert.False(Civ3War.StrangersNear(ai, home, 4, atWar: false));
+		await settler.currentAI.PlayTurn(ai, settler);
+		Assert.NotEqual(home, settler.location);
+	}
+
 	[Fact]
 	public void NoCitySitesNextToTheLandOfACivWeAreAtWarWith() {
+		// The Standard AI does as Civ3's, which has no such rule.
+		ai.aiType = AiType.Advanced;
 		Tile theirs = Step(home, TileDirection.EAST, 6);
 		CityInteractions.BuildCity(theirs, enemy, "Theirs");
 		// Their borders reach two tiles out.

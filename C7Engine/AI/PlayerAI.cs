@@ -127,8 +127,8 @@ namespace C7Engine {
 		}
 
 		// Wealth (an Inflow) is never completed, so nothing else ever moves a
-		// city off it. The AI no longer chooses Wealth (see
-		// ChooseProducible.ScoreInflow), but a city may be on it from an older
+		// city off it. The Standard AI chooses it now and then (see
+		// Civ3Production.ScoreWealth), and a city may be on it from an older
 		// save or a human's choice before observer mode, so choose again.
 		// Wealth stores no shields, so switching away loses nothing.
 		private static void ReconsiderWealth(Player player) {
@@ -1900,7 +1900,15 @@ namespace C7Engine {
 			const int MAX_SLIDER_VALUE = 10;
 			const int MAX_AI_LUXURY_SLIDER = 5;
 
-			int lastScienceRate = player.scienceRate;
+			// The Standard AI by Civ3's own rule.
+			if (Civ3Techs.On(player)) {
+				SetRatesAsCiv3(player, player.luxuryRate, player.scienceRate);
+				if (reassignCitizens) {
+					FixRemainingUnhappyCities(player);
+				}
+				log.Information($"{player} slider values: Science: {player.scienceRate}, Luxury: {player.luxuryRate}, Tax: {player.taxRate}");
+				return;
+			}
 
 			// Start by zeroing out the sliders.
 			player.luxuryRate = 0;
@@ -1960,14 +1968,6 @@ namespace C7Engine {
 				return;
 			}
 
-			// The Standard AI by Civ3's own rule, except under Despotism (see
-			// SpendDespotismSurplus).
-			if (Civ3Techs.On(player) && !player.government.hasTilePenalty) {
-				SetScienceAsCiv3(player, lastScienceRate);
-				log.Information($"{player} slider values: Science: {player.scienceRate}, Luxury: {player.luxuryRate}, Tax: {player.taxRate}");
-				return;
-			}
-
 			// Now max out the science slider and then decrease it (increasing
 			// the tax rate) until we're not losing money.
 			player.scienceRate = Math.Min(player.maxScienceRate, MAX_SLIDER_VALUE - player.luxuryRate);
@@ -1994,46 +1994,119 @@ namespace C7Engine {
 			log.Information($"{player} slider values: Science: {player.scienceRate}, Luxury: {player.luxuryRate}, Tax: {player.taxRate}");
 		}
 
-		// Civ3's AI (0x446ac0) moves its rates from where they were: science
-		// at 40% at least (30% in a war, 20% in several), a step more each
-		// turn while it earns gold and has more than 32 a city (and what
-		// earns full interest), and less only once it loses gold with less
-		// than that. So it saves, and then spends its savings on research.
-		//
-		// The luxury rate is the engine's own (the owner's ruling), and so is
-		// going below the least science before the treasury runs dry.
-		private static void SetScienceAsCiv3(Player player, int lastScienceRate) {
-			int rest = 10 - player.luxuryRate;
-			int most = Math.Min(player.maxScienceRate, rest);
-			int mostTax = Math.Min(player.maxRate, rest);
-			int wars = EngineStorage.gameData.players.Count(p => p != player && !p.IsIndependent && !p.defeated && AtWar(player, p));
-			int least = Math.Min(most, wars > 1 ? 2 : wars == 1 ? 3 : 4);
-
-			void Set(int science) {
-				player.scienceRate = science;
-				player.taxRate = rest - science;
+		// Civ3's AI (0x446ac0) moves its rates from where they were:
+		// - Science is at least 40% (30% in a war, 20% in several), taken from
+		//   luxuries before taxes.
+		// - A civ that pays nothing for its units, buildings and deals puts
+		//   all its taxes into science.
+		// - Otherwise it goes up a step a turn while the civ earns gold and
+		//   has more than 32 a city (and what earns full interest), and down
+		//   to that least only once the civ loses gold with less than that.
+		//   So it saves, and then spends its savings on research.
+		// - Luxuries are only for war weariness, up to 40%, a step a turn.
+		//   Other unhappy citizens are left to the entertainers.
+		// With nothing to research, luxuries take the place of science, and
+		// the engine puts nothing into science where Civ3 leaves 10%.
+		private static void SetRatesAsCiv3(Player player, int luxury, int science) {
+			GameData gameData = EngineStorage.gameData;
+			bool researching = !NothingToResearch(player);
+			int most = player.maxRate;
+			int Tax() => 10 - luxury - science;
+			void Apply() {
+				(player.luxuryRate, player.scienceRate, player.taxRate) = (luxury, science, Tax());
 			}
-			Set(Math.Clamp(Math.Max(lastScienceRate, rest - mostTax), least, most));
-			player.ApplyGovernmentRateCap();
+			int Income() {
+				Apply();
+				return player.CalculateGoldPerTurn();
+			}
+			void Move(int step) {
+				if (researching) {
+					science += step;
+				} else {
+					luxury += step;
+				}
+			}
+			int Rate() => researching ? science : luxury;
 
-			int gold = player.CalculateGoldPerTurn();
-			if (player.gold > 32 * player.cities.Count + player.GoldForFullInterest() && gold + player.gold > 0) {
-				if (gold > 0 && player.taxRate > 0 && player.scienceRate < most
-						&& player.currentlyResearchedTech is ID id && EngineStorage.gameData.techs.Find(t => t.id == id) is Tech tech
-						&& player.EstimateTurnsToResearch(EngineStorage.gameData, tech) > EngineStorage.gameData.rules.MinimumResearchTime) {
-					Set(player.scienceRate + 1);
+			// A new government may allow less than the old one did.
+			luxury = Math.Clamp(luxury, 0, most);
+			science = researching ? Math.Clamp(science, 0, Math.Min(most, 10 - luxury)) : 0;
+			while (Tax() > most && Rate() < most) {
+				Move(1);
+			}
+
+			int wars = gameData.players.Count(p => p != player && !p.IsIndependent && !p.defeated && AtWar(player, p));
+			int least = !researching ? 0 : Math.Min(most, wars > 1 ? 2 : wars == 1 ? 3 : 4);
+			while (Rate() < least) {
+				if (luxury > 0) {
+					--luxury;
+				}
+				++science;
+			}
+
+			Apply();
+			PlayerCommerceBreakdown flows = player.AggregateFlows();
+			int income = flows.Netflows();
+			if (flows.maintenance + flows.unitSupport + flows.toOtherCivs <= 0) {
+				while (Tax() > 0 && Rate() < most) {
+					Move(1);
+				}
+			} else if (player.gold > 32 * player.cities.Count + player.GoldForFullInterest() && income + player.gold > 0) {
+				if (income > 0 && Tax() > 0 && Rate() < most && (!researching || CouldLearnFaster(player))) {
+					Move(1);
 				}
 			} else {
-				int others = gold - CityTaxesAndWealth(player);
-				while (gold < 0 && player.scienceRate > least && player.taxRate < mostTax) {
-					Set(player.scienceRate - 1);
-					gold = others + CityTaxesAndWealth(player);
-				}
-				while (gold + player.gold < 0 && player.scienceRate > 0 && player.taxRate < mostTax) {
-					Set(player.scienceRate - 1);
-					gold = others + CityTaxesAndWealth(player);
+				while (income < 0 && Rate() > least && Tax() < most) {
+					Move(-1);
+					income = Income();
 				}
 			}
+
+			if (researching) {
+				int wanted = LuxuryForWarWeariness(player);
+				if (luxury > wanted) {
+					--luxury;
+					if (science < most) {
+						++science;
+					}
+				} else if (luxury < wanted && luxury < most) {
+					if (player.gold > 32 * player.cities.Count + player.GoldForFullInterest() && Income() > 0) {
+						if (Tax() > 0) {
+							++luxury;
+						}
+					} else if (science > wanted && science > least) {
+						++luxury;
+						--science;
+					}
+				}
+			}
+			Apply();
+			player.ApplyGovernmentRateCap();
+		}
+
+		private static bool CouldLearnFaster(Player player) {
+			GameData gameData = EngineStorage.gameData;
+			return player.currentlyResearchedTech is ID id && gameData.techs.Find(t => t.id == id) is Tech tech
+				&& player.EstimateTurnsToResearch(gameData, tech) > gameData.rules.MinimumResearchTime;
+		}
+
+		// The luxury rate Civ3's AI wants, 4 at most: by how weary its people
+		// are of each war, under a government that suffers from it.
+		internal static int LuxuryForWarWeariness(Player player) {
+			int weariness = player.government?.warWeariness ?? 0;
+			if (weariness <= 0) {
+				return 0;
+			}
+			int high = weariness >= 2 ? 1 : 0;
+			int wanted = 0;
+			foreach (Player enemy in EngineStorage.gameData.players) {
+				if (enemy != player && !enemy.IsIndependent && !enemy.defeated && AtWar(player, enemy)
+						&& TryGetRelationship(player, enemy, out PlayerRelationship pr)) {
+					int points = pr.warWearinessPoints;
+					wanted += points > 120 ? 2 + high : points > 60 ? 1 + high : points > 30 ? high : 0;
+				}
+			}
+			return Math.Min(4, wanted);
 		}
 
 		// Under Despotism (any government with the tile penalty) the AI

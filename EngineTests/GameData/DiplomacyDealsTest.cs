@@ -443,6 +443,7 @@ public class GoldPerTurnAndResourceDealsTest {
 
 	[Fact]
 	public void AnAINeverPaysGoldPerTurnIntoDeficit() {
+		them.aiType = AiType.Advanced;
 		GiveAIIncome(3);
 		// A tenth of its treasury would let it pay more, but it won't.
 		them.gold = 1000;
@@ -453,10 +454,21 @@ public class GoldPerTurnAndResourceDealsTest {
 		Assert.True(TradeOffer.AffordsGoldPerTurn(them, 3));
 	}
 
+	// The Standard AI keeps back a gold for each city and one more
+	// (Civ3's 0x442cd0).
+	[Fact]
+	public void TheStandardAiKeepsBackAGoldACity() {
+		int most = them.cities.Count + 4;
+		GiveAIIncome(most);
+		Assert.True(TradeOffer.AffordsGoldPerTurn(them, 3));
+		Assert.False(TradeOffer.AffordsGoldPerTurn(them, 4));
+	}
+
 	[Theory]
 	[InlineData(1, false)]
 	[InlineData(2, true)]
 	public void AnAIDoesNotProposeToPayGoldPerTurnIntoDeficit(int income, bool perTurn) {
+		us.aiType = AiType.Advanced;
 		// We, as an AI, would buy their spare wines, which they ask 2 gold
 		// a turn for. With an income of 1 we pay the lump sum instead.
 		us.isHuman = false;

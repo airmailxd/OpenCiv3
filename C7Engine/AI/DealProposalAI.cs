@@ -86,7 +86,7 @@ namespace C7Engine.AI {
 				// An AI buyer won't pay into deficit (owner's decision,
 				// 2026-10-20; see TradeOffer.AffordsGoldPerTurn).
 				if (maxPerTurn < 0) {
-					maxPerTurn = them.isHuman ? TradeOffer.MaxGoldPerTurn(them) : Math.Max(0, them.CalculateGoldPerTurn());
+					maxPerTurn = them.isHuman ? TradeOffer.MaxGoldPerTurn(them) : TradeOffer.MostAiGoldPerTurn(them);
 				}
 				int price = Math.Min((value + ask + 1) / 2, maxPerTurn);
 				if (price >= ask && price > bestPrice) {

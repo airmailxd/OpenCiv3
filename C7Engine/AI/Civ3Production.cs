@@ -20,8 +20,7 @@ namespace C7Engine.AI {
 	// the kinds it builds "often" (the BIQ's), and so on.
 	//
 	// The engine's own part, where it differs from Civ3:
-	// - the owner's rulings stand: no Wealth, no Explorers, a free tile
-	//   between cities (which decides the open sites), armies as in ArmyAI;
+	// - armies are built as in ArmyAI;
 	// - ships, but those Civ3's own needs ask for, are built when NavalAI,
 	//   the explorers or a waiting settler have a use for them, since the
 	//   engine's units would otherwise sit in port;
@@ -81,9 +80,11 @@ namespace C7Engine.AI {
 				foodSurplus = stats.FoodGrowthPerTurn;
 				optimalCities = player.GetAdjustedOptimalCityNumber(gameData);
 				income = stats.GoldPerTurn;
-				// Civ3 asks whether research is held back; here, whether the
-				// civ puts nothing into it.
-				researchHeld = player.scienceRate <= 0;
+				// Whether the civ puts more into taxes than into a tech it
+				// could learn faster (0x439950).
+				researchHeld = player.taxRate > player.scienceRate && player.currentlyResearchedTech is ID id
+					&& gameData.techs.Find(t => t.id == id) is Tech tech
+					&& player.EstimateTurnsToResearch(gameData, tech) > gameData.rules.MinimumResearchTime;
 
 				int continent = city.location.continent;
 				foreach (MapUnit u in player.units) {
@@ -435,13 +436,25 @@ namespace C7Engine.AI {
 			float value = option switch {
 				UnitPrototype unit => ScoreUnit(context, unit),
 				Building building => ScoreBuilding(context, building),
-				// The owner's ruling: the AI never builds Wealth.
+				Inflow => ScoreWealth(context),
 				_ => Never,
 			};
 			if (value <= Never) {
 				return Never;
 			}
 			return Preferred(context, option, value);
+		}
+
+		// Wealth is hardly worth anything, unless the civ is losing gold and
+		// has already held its research back for it, and fewer than a quarter
+		// of its cities are on it (0x42e430, flag 0x80000).
+		private static float ScoreWealth(Context c) {
+			if (c.defenders == 0) {
+				return 0;
+			}
+			int onIt = c.player.cities.Count(o => o != c.city && o.itemBeingProduced is Inflow);
+			float value = (c.income < 0 && c.researchHeld && onIt + 1 < c.cities / 4 ? 32 : 1) + Luck();
+			return c.defenders == 1 ? value / 2 : value;
 		}
 
 		// Two dice of 1 to 9 less one, for anything worth something.
@@ -454,10 +467,6 @@ namespace C7Engine.AI {
 
 		private static float ScoreUnit(Context c, UnitPrototype unit) {
 			Player player = c.player;
-			// The owner's ruling.
-			if (unit.name == "Explorer") {
-				return Never;
-			}
 			if (unit.isArmy && ArmyAI.ScoreArmy(c.city, player, unit, c.atWar) == null) {
 				return Never;
 			}
@@ -687,7 +696,7 @@ namespace C7Engine.AI {
 			if (effects.increasesLuxury) {
 				v += (player.luxuryRate * net + 5) / 10;
 			}
-			if (effects.increasesTax) {
+			if (effects.increasesTax && player.taxRate > 0) {
 				v += net * (c.researchHeld ? 4 : 1);
 			}
 			if (effects.removesPopulationPollution || effects.reducesBuildingPollution) {
@@ -857,11 +866,8 @@ namespace C7Engine.AI {
 				v += 2 * c.shields * (effects.productionBonusPercent / 25);
 			}
 
-			// Contentment. Civ3 counts the entertainers; the engine's AI
-			// keeps the luxury slider (the owner's ruling), so the unhappy it
-			// can't please count as well.
-			(int unhappy, int entertainers) = c.stats.UnhappyAndEntertainers;
-			bool restless = entertainers > 0 || city.isInCivilDisorder || (player.luxuryRate > 0 && unhappy > 0);
+			// Contentment, for a city with entertainers.
+			bool restless = c.stats.UnhappyAndEntertainers.entertainers > 0 || city.isInCivilDisorder;
 			if (restless && effects.contentFacesInCity > 0) {
 				v += 8 * effects.contentFacesInCity;
 			}

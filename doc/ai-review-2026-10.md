@@ -261,7 +261,7 @@ The saves are from up to turn 230 and their civs shared the game with a strong h
 
 **Against what it replaces.** 12 games of 4 civs, 150 turns, stock rules: 39 wars and 56 cities taken before any of Civ3's formulas, 10 and 8 now. Civ3's AI fights fewer wars than ours did and wins less by them.
 
-**Short games keep the old AI.** All of Civ3's formulas, sites, production and government included, are off in games limited to fewer than 200 turns, as the League's mods are, where the owner wants the AI to fight. With the first three on there, the AIs took 46 cities over 12 games of each of four mods, against 94 without.
+**Short games kept the old AI** (until the last section below). All of Civ3's formulas, sites, production and government included, are off in games limited to fewer than 200 turns, as the League's mods are, where the owner wants the AI to fight. With the first three on there, the AIs took 46 cities over 12 games of each of four mods, against 94 without.
 
 **Left out.**
 
@@ -273,12 +273,12 @@ The saves are from up to turn 230 and their civs shared the game with a strong h
 More of the Standard AI by Civ3's own formulas. Trials can turn them off with the switches `no-civ3-techs` and `no-civ3-trades`; the escorts go with `no-civ3-war`.
 
 - **Research** (`Civ3Techs`; 0x44ab10, 0x445510). What to research, and what a tech is worth in a deal, come from Civ3's value of a tech, with its "build often" categories.
-- **Sliders** (`PlayerAI.SetScienceAsCiv3`). By Civ3's rule, but under Despotism the older one stays, as the owner ruled no gold surplus there.
+- **Sliders** (`PlayerAI.SetRatesAsCiv3`). By Civ3's rule, but under Despotism the older one stayed (it no longer does, see the last section).
 - **Revolutions** (`GovernmentAI`; 0x446800, 0x56dfc9). A roll each turn, likelier at peace and for religious civs, and a chance at once on learning a government's tech.
 - **Trades between AIs** (`Civ3Trades`). Techs, resources, contacts and maps, every turn, with every AI known and not at war. The rarity of a resource isn't counted in its price.
 - **Mobilizing** (0x446980). Only once 32 more units and cities have been lost than won. This replaces "mobilize during a major war" for the Standard AI.
 - **Siege engines** (0x457310). They march only with an escort on their tile that can move and is healthy. Defenders now fetch those a city can spare. Alone, they fall back from an enemy within 3 tiles, or bombard and dig in.
-- **Settlers** (0x4619a0). With another civ's soldiers or roaming barbarians within 4 tiles, a settler waits for an escort. HEURISTIC: after 10 turns of waiting in all it goes on, so that none waits forever.
+- **Settlers** (0x4619a0). With another civ's soldiers or roaming barbarians within 4 tiles, a settler waits for an escort. (A limit of 10 turns on that wait was dropped later, see the last section.)
 
 **Rule corrected.** Trading maps or contacts needs the tech on one side only (0x50b8c0, 0x50b910).
 
@@ -308,3 +308,43 @@ The Standard AI's soldiers now cross the sea by Civ3's rules (`Civ3TransportAI`;
 Not Civ3's: settlers still sail as in `FerryAI`, idle transports still explore, and nobody boards a ship with nowhere to land. Armies and siege engines don't sail.
 
 **Trial.** 4 Archipelago games of 200 turns, every civ an AI, same seeds, per civ: attacks 14.9 without and 20.8 with, units lost 10.9 and 16.9, cities taken 0.45 and 0.55, score 1265 and 1237. Four games are too few to tell the last two apart. 34 landings in these and 4 Continents games.
+
+### The older rulings give way (2026-12-25)
+
+The owner decided that the Standard AI is expected to match Civ3, and that every older ruling gives way to that. Nuance goes into the Advanced AI, which keeps the rulings below, as do Kings & Nomads and Rising Tide.
+
+| Older ruling | Standard AI now | Civ3 |
+|---|---|---|
+| Games under 200 turns keep the old AI | Civ3's formulas in every game | - |
+| No Wealth | Wealth is worth 1, or 32 while losing gold with research already held back and under a quarter of the cities on it | 0x42e430 |
+| No Explorers | Built as Civ3's need for explorers asks | 0x42e430 |
+| Civs lean to their favourite government | Favourite 9/8, shunned 7/8, the best score wins | 0x4464c0 |
+| A government's own buildings count for it | Not counted | 0x4464c0 |
+| No gold surplus under Despotism | Civ3's sliders there too | 0x446ac0 |
+| Tribute buys 20 turns of peace | It buys nothing | - |
+| No gold per turn into a deficit | Stricter: at most income less one gold a city, less one | 0x442cd0 |
+| A city is the price of peace when losing badly | Each side's wish for peace is priced in gold; a city can pay for peace, but nothing else can be on the other side | 0x442cd0, 0x43a940, 0x43ac30 |
+| Settlers wait 10 turns at most, and keep clear of enemies | They wait while strangers are near and no escort is with them, and otherwise go straight there | 0x4619a0 |
+| No sites next to the land of a civ at war with us | Allowed | 0x444250 |
+
+These rulings already matched Civ3 and stay: a free tile between cities, filling every gap, and never building a Palace.
+
+**Sliders, corrected.** The first port missed two of Civ3's rules. With no upkeep and no gold per turn to pay, all taxes go to science. The luxury rate is only for war weariness, 4 at most and one step a turn; other unhappiness is left to entertainers.
+
+UNVERIFIED: how often Civ3 looks again at a city building Wealth. Ours does each turn.
+
+**Trial.** The same 8 games of 170 turns as above:
+
+| | before | after | Civ3, Monarch / Emperor |
+|---|---|---|---|
+| cities at turn 100 | 8.05 | 8.26 | 7.9 / 8.3 |
+| techs | 24.0 | 25.4 | 24 / 29 |
+| citizens per city | 5.4 | 5.0 | 4.9 / 5.1 |
+| buildings per city | 1.4 | 1.1 | 1.2 / 1.6 |
+| units per city | 4.9 | 4.5 | 4.8 / 5.4 |
+| turns under Despotism | 121 | 116 | under about 100 |
+| turns of disorder | 7.9 | 1.8 | - |
+| wars per civ | 0.69 | 0.56 | - |
+| cities taken per civ | 0.72 | 0.86 | - |
+
+Buildings and units per city are now a little under Civ3's.

@@ -158,9 +158,9 @@ namespace C7Engine.AI {
 		// it once a war has brought some, and a civ worn down enough won't
 		// take a government that suffers from it badly at all.
 		//
-		// The engine's own part: what the buildings of a government (Modern's
-		// rules) are worth, and the wider choice of the favourite government
-		// in BestGovernment, the owner's request.
+		// It doesn't count the buildings only that government may have
+		// (Modern's rules), nor does the favourite government get more than
+		// this eighth.
 		internal static float Civ3Score(Player player, Government government) {
 			int cities = player.cities.Count;
 			List<int> weariness = new();
@@ -197,7 +197,6 @@ namespace C7Engine.AI {
 					score -= level * (high ? 2 : 1) * cities;
 				}
 			}
-			score += (int)OwnBuildingsWorth(player, government);
 			if (government.name != null && government.name == player.civilization?.favoriteGovernment) {
 				score = score * (score > 0 ? 9 : 7) / 8;
 			} else if (government.name != null && government.name == player.civilization?.shunnedGovernment) {
@@ -318,6 +317,9 @@ namespace C7Engine.AI {
 		internal static Government BestGovernment(Player player, GameData gameData, int warPressure = 0) {
 			List<Government> available = player.GetAvailableGovernments(gameData);
 			Government best = available.OrderByDescending(g => Score(player, g, warPressure)).FirstOrDefault();
+			if (Civ3Style.On(player)) {
+				return best;
+			}
 			string favorite = player.civilization?.favoriteGovernment;
 			Government liked = favorite == null ? null : available.Find(g => g.name == favorite && !g.transitionType);
 			if (best != null && liked != null && liked != best && !liked.hasTilePenalty

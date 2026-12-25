@@ -64,15 +64,39 @@ public sealed class Civ3StyleTest : IClassFixture<SaveGameFixture>, IDisposable 
 	}
 
 	[Fact]
-	public void TheOwnersRulingsHold() {
+	public void WealthIsWeighedLastButWeighed() {
 		LearnEverything();
-		player.gold = 0;
-		for (int i = 0; i < 20; ++i) {
-			IProducible choice = ChooseProducible.Choose(city, player);
-			Assert.NotNull(choice);
-			Assert.IsNotType<Inflow>(choice);
-			Assert.NotEqual("Explorer", choice.name);
+		List<IProducible> options = city.ListProductionOptions(gameData).ToList();
+		Inflow wealth = options.OfType<Inflow>().First();
+		Civ3Production.Context context = new(ChooseProducible.CalculateStats(city, player, options), city, player, options);
+		float value = Civ3Production.Score(context, wealth);
+		// One, the luck of two dice and at most half as much again for a
+		// flavour.
+		Assert.InRange(value, 0, 30);
+	}
+
+	// With nothing to pay, all of it goes to research (0x446ac0).
+	[Fact]
+	public void WithNoCostsAllTaxesGoToResearch() {
+		foreach (MapUnit u in player.units.ToList()) {
+			gameData.RemoveUnit(u);
 		}
+		player.gold = 100;
+		PlayerAI.AdjustSliders(player);
+		Assert.Equal(player.maxScienceRate, player.scienceRate);
+	}
+
+	[Fact]
+	public void LuxuryIsForWarWearinessOnly() {
+		Player enemy = gameData.players.First(p => p != player && !p.IsIndependent);
+		player.EnsureRelationshipExists(enemy);
+		player.DeclareWarOn(enemy, gameData.turn);
+		player.playerRelationships[enemy.id].warWearinessPoints = 130;
+		Assert.Equal(0, PlayerAI.LuxuryForWarWeariness(player));
+		player.government = Government("Republic");
+		Assert.InRange(PlayerAI.LuxuryForWarWeariness(player), 2, 3);
+		player.playerRelationships[enemy.id].warWearinessPoints = 10;
+		Assert.Equal(0, PlayerAI.LuxuryForWarWeariness(player));
 	}
 
 	[Fact]

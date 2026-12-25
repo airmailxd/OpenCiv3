@@ -75,7 +75,7 @@ namespace C7Engine {
 			if (!TideAI.LastsLongEnough(t, TideAI.MinKeptSiteWaves)) {
 				return false;
 			}
-			bool atWar = PlayerRelationship.IsInAnyWar(player, EngineStorage.gameData?.players ?? new());
+			bool atWar = !Civ3Style.On(player) && PlayerRelationship.IsInAnyWar(player, EngineStorage.gameData?.players ?? new());
 			return !atWar || !NextToHostileTerritory(t, player) || HordeWar.MaySettleNextTo(player, t);
 		}
 
@@ -133,10 +133,10 @@ namespace C7Engine {
 
 				// While at war, not on the enemy's doorstep, where the city
 				// (and the settler on its way) would be easy to take. (An AI
-				// heuristic.)
+				// heuristic, which Civ3's AI doesn't have: 0x444250.)
 				// Switch horde-war: near our cities, the razed sites and gaps
 				// a horde leaves (see HordeWar).
-				if (atWar && NextToHostileTerritory(t, player) && !HordeWar.MaySettleNextTo(player, t)) {
+				if (atWar && civ3 == null && NextToHostileTerritory(t, player) && !HordeWar.MaySettleNextTo(player, t)) {
 					continue;
 				}
 
@@ -811,9 +811,10 @@ namespace C7Engine {
 		// measures). The Civ3 rule is only that a city can't be founded next
 		// to another (a minimum distance of 2, which the editor can't change:
 		// https://steamcommunity.com/app/3910/discussions/0/3453716885198230413/;
-		// MapUnit.canBuildCity enforces it). Keeping a free tile between the
-		// AI's cities as well is the project owner's AI preference, and every
-		// legal tile outside that gap is a candidate site.
+		// MapUnit.canBuildCity enforces it). The AI keeps a free tile between
+		// cities as well: the project owner's preference, and what Civ3's AI
+		// does, which refuses a site with a city among the 25 tiles about it
+		// (0x444250).
 		internal static bool IsInvalidCityLocation(Tile tile) {
 			if (tile == Tile.NONE || tile.HasCity())
 				return true;

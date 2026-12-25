@@ -88,6 +88,8 @@ public class DealProposalAITest : System.IDisposable {
 
 	[Fact]
 	public void TheAISellsASpareLuxury() {
+		// A Standard AI with no income promises no gold a turn.
+		us.aiType = AiType.Advanced;
 		(TradeOffer weGive, TradeOffer weWant)? deal = DealProposalAI.ResourceDeal(gameData, them, us);
 
 		Assert.NotNull(deal);
@@ -269,6 +271,7 @@ public class DealProposalAITest : System.IDisposable {
 
 	[Fact]
 	public async Task AnExpiredDealIsRenewedBetweenAIsThatStillWantIt() {
+		us.aiType = AiType.Advanced;
 		int price = WinesPrice;
 		BuyWines();
 		gameData.turn = 20;

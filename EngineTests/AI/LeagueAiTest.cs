@@ -141,6 +141,8 @@ public class LeagueAiTest {
 	[Fact]
 	public void AStrongCivPicksAWeakNeighbour() {
 		(C7GameData.GameData gameData, Player us, Player them) = TwoNeighbours();
+		// The Standard AI goes to war as Civ3's does instead.
+		AiExperiments.Enable(us, Civ3War.Off);
 		Spawn(gameData, us, "Swordsman", us.cities[0].location, 8);
 		Assert.True(OpportunityWar.Ready(us, gameData));
 		Assert.True(OpportunityWar.Score(us, them, gameData, OpportunityWar.Needed(gameData)) > 0,
@@ -236,6 +238,7 @@ public class LeagueAiTest {
 	public void ModernCivsLeanToTheirFavouriteGovernment(string civ, string government) {
 		C7GameData.GameData gameData = ModernGame(civ);
 		Player player = gameData.players.Single(p => p.civilization.name == civ);
+		player.aiType = AiType.Advanced;
 		CityInteractions.BuildCity(StartOf(player), player, "Capital");
 		Assert.Equal(government, GovernmentAI.BestGovernment(player, gameData).name);
 		foreach (string name in new[] { "Tradition", "Freedom", "Order", "Equality" }) {
@@ -319,7 +322,8 @@ public class LeagueAiTest {
 	// which takes longer.
 	[InlineData(GameScenario.None, 4, 150)]
 	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed, int? turns = null) {
-		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns);
+		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns,
+			aiType: scenario is GameScenario.None or GameScenario.MpTournament ? AiType.Standard : AiType.Advanced);
 		output.WriteLine(r.Summary());
 		output.WriteLine($"wars: {string.Join("; ", r.wars)}");
 		output.WriteLine($"captures: {string.Join("; ", r.captures)}");
@@ -331,7 +335,7 @@ public class LeagueAiTest {
 	// chose Freedom).
 	[Fact]
 	public async Task ModernAisChooseDifferentGovernments() {
-		LeagueAiGames.Result r = await LeagueAiGames.Play(GameScenario.Modern, 3, turns: 12);
+		LeagueAiGames.Result r = await LeagueAiGames.Play(GameScenario.Modern, 3, turns: 25, aiType: AiType.Advanced);
 		output.WriteLine(string.Join(", ", r.firstGovernment.Select(kv => kv.Key + "=" + kv.Value)));
 		Assert.Equal(r.civs, r.firstGovernment.Count);
 		Assert.True(r.firstGovernment.Values.Distinct().Count() >= 2);

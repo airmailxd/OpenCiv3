@@ -176,13 +176,19 @@ namespace C7Engine {
 					if (data.port != null) {
 						return GoToPort(unit, player);
 					} else {
-						AIThreat threat = AIThreat.Assess(player);
-						if (!PlanSafeRoute(unit, player, data.destination, threat)) {
-							log.Information($"Settler {unit.id} would have to cross enemy land to reach {data.destination}, retargeting");
-							return FindNewDestination(unit, player);
-						}
-						if (StayClearOfEnemies(unit, player, threat) is C7GameData.UnitAI.MoveResult held) {
-							return held;
+						// Civ3's settlers go straight there, whoever's land
+						// it is: WaitForEscort is all the care they take.
+						if (!Civ3War.On(player)) {
+							AIThreat threat = AIThreat.Assess(player);
+							if (!PlanSafeRoute(unit, player, data.destination, threat)) {
+								log.Information($"Settler {unit.id} would have to cross enemy land to reach {data.destination}, retargeting");
+								return FindNewDestination(unit, player);
+							}
+							if (StayClearOfEnemies(unit, player, threat) is C7GameData.UnitAI.MoveResult held) {
+								return held;
+							}
+						} else {
+							data.pathToDestination ??= PathingAlgorithmChooser.GetAlgorithm(unit).PathFrom(unit.location, data.destination, unit);
 						}
 						C7GameData.UnitAI.MoveResult moveResult = this.TryToMoveAlongPath(unit, ref data.pathToDestination);
 						if (moveResult.Result == C7GameData.UnitAI.Result.Error) {
@@ -196,12 +202,6 @@ namespace C7Engine {
 
 			return C7GameData.UnitAI.Result.Done;
 		}
-
-		// HEURISTIC: how many turns in all a settler waits for its escort
-		// before it goes alone after all. Civ3's waits as long as it takes.
-		private const int MAX_TURNS_WAITING_FOR_ESCORT = 10;
-
-		private int turnsWaitedForEscort = 0;
 
 		// Whether the Standard AI's settler stays where it is for now, as
 		// Civ3's does (0x4619a0): with another civ's soldiers or the
@@ -217,20 +217,15 @@ namespace C7Engine {
 			MapUnit escort = data.escort;
 			bool here = escort != null && escort.location == unit.location;
 			if (here && escort.movementPoints.canMove && (escort.hitPointsRemaining >= escort.maxHitPoints || escort.HealRateAt(escort.location) <= 0)) {
-				turnsWaitedForEscort = 0;
 				return null;
 			}
 			bool coming = escort != null && !here;
-			if (!coming && !Civ3War.StrangersNear(player, unit.location, 4, atWar: false)) {
-				return null;
+			// One killed, or given something else to do, isn't coming.
+			if (coming && (escort.hitPointsRemaining <= 0 || escort.currentAI is not EscortAI theirs || theirs.data?.unitToEscort != unit)) {
+				data.escort = null;
+				coming = false;
 			}
-			if (++turnsWaitedForEscort > MAX_TURNS_WAITING_FOR_ESCORT) {
-				if (coming) {
-					if (escort.currentAI is EscortAI late) {
-						late.data.unitToEscort = null;
-					}
-					data.escort = null;
-				}
+			if (!coming && !Civ3War.StrangersNear(player, unit.location, 4, atWar: false)) {
 				return null;
 			}
 			if (!here && unit.location.cityAtTile?.owner != player && Civ3War.StrangersNear(player, unit.location, 3, atWar: false)
@@ -418,10 +413,12 @@ namespace C7Engine {
 			Tile port = data.port.location;
 			if (unit.location != port) {
 				data.waitingSinceTurn = -1;
-				AIThreat threat = AIThreat.Assess(player);
-				PlanSafeRoute(unit, player, port, threat);
-				if (StayClearOfEnemies(unit, player, threat) is C7GameData.UnitAI.MoveResult held) {
-					return held;
+				if (!Civ3War.On(player)) {
+					AIThreat threat = AIThreat.Assess(player);
+					PlanSafeRoute(unit, player, port, threat);
+					if (StayClearOfEnemies(unit, player, threat) is C7GameData.UnitAI.MoveResult held) {
+						return held;
+					}
 				}
 				C7GameData.UnitAI.MoveResult moveResult = this.TryToMoveAlongPath(unit, ref data.pathToDestination);
 				if (moveResult.Result == C7GameData.UnitAI.Result.Error) {

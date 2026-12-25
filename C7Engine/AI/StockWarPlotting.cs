@@ -236,7 +236,8 @@ namespace C7Engine.AI {
 		// war on target (see Excluded), or target paid it tribute too
 		// recently (see TributeDemands.PaidForPeace).
 		public static bool InPeaceCooldown(GameData gameData, Player ai, Player target) {
-			if (TributeDemands.PaidForPeace(gameData, ai, target)) {
+			// Civ3's AI promises nothing for tribute but a better attitude.
+			if (!Civ3War.On(ai) && TributeDemands.PaidForPeace(gameData, ai, target)) {
 				return true;
 			}
 			return TryGetRelationship(ai, target, out PlayerRelationship r) && r.peaceSignedTurn >= 0

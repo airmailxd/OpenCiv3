@@ -177,9 +177,56 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		Assert.False(ai.WouldAcceptDealFrom(gameData, human, cityOffer, aiGives));
 	}
 
+	// The Standard AI weighs peace as Civ3's does (0x442cd0): each side's
+	// wish for peace is worth gold, and a city goes only for peace alone.
+	[Fact]
+	public void TheStandardAiSellsPeaceForTheDifferenceInWishes() {
+		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		ai.DeclareWarOn(human, gameData.turn);
+		LetThemTalk(ai, human);
+		RemoveAllUnits(gameData, human);
+		SpawnArmy(gameData, ai, 20);
+		int price = Civ3Talks.WantsPeace(gameData, human, ai) - Civ3Talks.WantsPeace(gameData, ai, human);
+		Assert.True(price > 0, $"price {price}");
+
+		human.gold = 1000;
+		TradeOffer Peace(int gold) => new() { partOfPeaceTreaty = true, gold = gold };
+		Assert.False(PeaceAI.WouldAcceptPeace(gameData, ai, human, Peace(price - 1), Peace(0), price - 1, 0));
+		Assert.True(PeaceAI.WouldAcceptPeace(gameData, ai, human, Peace(price), Peace(0), price, 0));
+		// It asks for just that, and proposes nothing they can't pay.
+		Assert.Equal(price, PeaceAI.BuildPeaceOffer(gameData, ai, human).Value.weWant.gold);
+		human.gold = price - 1;
+		Assert.Null(PeaceAI.BuildPeaceOffer(gameData, ai, human));
+	}
+
+	[Fact]
+	public void TheStandardAiTakesACityForPeaceButNoSwapOfOne() {
+		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		City city = BuildCity(gameData, human);
+		ai.DeclareWarOn(human, gameData.turn);
+		LetThemTalk(ai, human);
+		RemoveAllUnits(gameData, human);
+		SpawnArmy(gameData, ai, 20);
+		// A town of one is worth 10, twice over, twice again with room for
+		// more cities, and more for what lies about it.
+		Assert.True(PeaceAI.Civ3CityWorth(gameData, ai, city) >= 20);
+		int before = PeaceAI.Civ3CityWorth(gameData, ai, city);
+		city.AddBuilding(gameData.Buildings.First(b => b.IsGreatWonder() && !b.IsObsoleteFor(ai)));
+		Assert.True(PeaceAI.Civ3CityWorth(gameData, ai, city) >= before + 400);
+
+		TradeOffer cityOffer = new() { partOfPeaceTreaty = true, cities = [city] };
+		int price = Civ3Talks.WantsPeace(gameData, human, ai) - Civ3Talks.WantsPeace(gameData, ai, human);
+		int rest = price - PeaceAI.Civ3CityWorth(gameData, ai, city);
+		Assert.True(PeaceAI.WouldAcceptPeace(gameData, ai, human, cityOffer, new TradeOffer { partOfPeaceTreaty = true }, rest, 0));
+		Assert.False(PeaceAI.WouldAcceptPeace(gameData, ai, human, cityOffer, new TradeOffer { partOfPeaceTreaty = true }, rest - 1, 0));
+		Assert.False(PeaceAI.WouldAcceptPeace(gameData, ai, human, cityOffer, new TradeOffer { partOfPeaceTreaty = true, gold = 1 }, price, 1));
+	}
+
+	// Below, the older AI's peace, which the Advanced AI still makes.
 	[Fact]
 	public void ALosingAICedesACityForPeace() {
 		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		ai.aiType = AiType.Advanced;
 		human.DeclareWarOn(ai, gameData.turn);
 		LetThemTalk(ai, human);
 		RemoveAllUnits(gameData, ai);
@@ -218,6 +265,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 	[Fact]
 	public void ADominatingAIDemandsACityForPeace() {
 		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		ai.aiType = AiType.Advanced;
 		BuildCity(gameData, human);
 		ai.DeclareWarOn(human, gameData.turn);
 		LetThemTalk(ai, human);
@@ -251,6 +299,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 	[Fact]
 	public void AStalemateEndsInWhitePeace() {
 		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		ai.aiType = AiType.Advanced;
 		human.DeclareWarOn(ai, gameData.turn);
 		RemoveAllUnits(gameData, ai);
 		RemoveAllUnits(gameData, human);
@@ -269,6 +318,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 	[Fact]
 	public void AWarNeitherSideCanReachIsEven() {
 		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		ai.aiType = AiType.Advanced;
 		human.DeclareWarOn(ai, gameData.turn);
 		SpawnArmy(gameData, ai, 10);
 		foreach (City c in human.cities) {
@@ -364,6 +414,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 	[Fact]
 	public void ALongWarEndsInPlainPeaceEvenForAWinner() {
 		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
+		ai.aiType = AiType.Advanced;
 		ai.DeclareWarOn(human, gameData.turn);
 		LetThemTalk(ai, human);
 		RemoveAllUnits(gameData, human);

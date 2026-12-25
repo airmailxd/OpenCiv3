@@ -253,6 +253,7 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 	// zero and the treasury under 100, and a city never left it.
 	[Fact]
 	public void AiDoesNotPickWealthWithAHealthyTreasury() {
+		player.aiType = AiType.Advanced;
 		foreach (Tech tech in gameData.techs) {
 			player.knownTechs.Add(tech.id);
 		}
@@ -267,6 +268,8 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 
 	[Fact]
 	public void AiNeverPicksWealthEvenWhenAboutToGoBankrupt() {
+		// The owner's choice for the Advanced AI.
+		player.aiType = AiType.Advanced;
 		// With the house rule that spares the AI building upkeep turned off,
 		// so that it can run short.
 		player.rules.AiBuildingMaintenancePercent = 100;
@@ -281,7 +284,8 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 		Assert.DoesNotContain(ChooseProducible.Choose(city, player), gameData.Inflows);
 	}
 
-	// The owner's choice: the AI never builds Explorers, even knowing how.
+	// The owner's choice for the Advanced AI: it never builds Explorers,
+	// even knowing how. The Standard AI may, as Civ3's does.
 	[Fact]
 	public void AiNeverBuildsExplorers() {
 		// A civ whose unique unit doesn't replace the Explorer.
@@ -290,6 +294,7 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 			&& p.units.Any(u => u.unitType.isSettler));
 		City home = ai == player ? city
 			: CityInteractions.BuildCity(ai.units.First(u => u.unitType.isSettler).location, ai, ai.GetNextCityName());
+		ai.aiType = AiType.Advanced;
 		foreach (Tech tech in gameData.techs) {
 			ai.knownTechs.Add(tech.id);
 		}

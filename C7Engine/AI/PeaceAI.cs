@@ -302,6 +302,9 @@ namespace C7Engine.AI {
 			if (TotalWar.RefusesPeace(us, them)) {
 				return false;
 			}
+			if (Civ3War.On(us)) {
+				return Civ3AcceptsPeace(gameData, us, them, theirOffer, ourOffer, theirValue, ourValue);
+			}
 			WarOutlook outlook = PeaceOutlook(gameData, us, them);
 			if (ourOffer.cities.Count > MaxCitiesToCede(outlook)) {
 				return false;
@@ -329,6 +332,45 @@ namespace C7Engine.AI {
 			return theirValue - ourValue >= TributeDemanded(them, outlook) - ConcessionBudget(us, outlook);
 		}
 
+		// Civ3's AI (Leader_consider_trade, 0x442cd0) takes any peace that
+		// gives it as much as it costs: the peace itself, as much as each side
+		// wants it, and what comes with it. Cities may only come from one side
+		// and then with nothing from the other.
+		private static bool Civ3AcceptsPeace(GameData gameData, Player us, Player them, TradeOffer theirOffer, TradeOffer ourOffer,
+				int theirValue, int ourValue) {
+			if (theirOffer.cities.Count + ourOffer.cities.Count > 0 && GivesSomething(theirOffer) && GivesSomething(ourOffer)) {
+				return false;
+			}
+			int gain = Civ3Talks.WantsPeace(gameData, us, them) + theirValue + theirOffer.cities.Sum(c => Civ3CityWorth(gameData, us, c));
+			int cost = Civ3Talks.WantsPeace(gameData, them, us) + ourValue + ourOffer.cities.Sum(c => Civ3CityWorth(gameData, us, c));
+			return gain >= cost;
+
+			// Peace itself is part of either side of the treaty.
+			static bool GivesSomething(TradeOffer offer) {
+				TradeOffer besides = offer.Copy();
+				besides.partOfPeaceTreaty = false;
+				return !besides.IsEmpty();
+			}
+		}
+
+		// What a city is worth to Civ3's AI in a peace treaty, in gold
+		// (0x43a940, which the deal counts twice): ten for the square of its
+		// size and of the number of our own people in it, 100 for each luxury
+		// or strategic resource in its radius, 200 for each great wonder still
+		// at work, and all of it doubled while we have room for more cities.
+		internal static int Civ3CityWorth(GameData gameData, Player player, City city) {
+			int size = city.residents.Count;
+			int ours = city.residents.Count(r => r.nationality == player.civilization);
+			int worth = 10 * (size * size + ours * ours);
+			worth += 100 * city.location.GetTilesWithinRankDistance(2)
+				.Count(t => t.Resource != null && t.Resource.Category is ResourceCategory.LUXURY or ResourceCategory.STRATEGIC);
+			worth += 200 * city.constructed_buildings.Count(b => b.building.IsGreatWonder() && !b.building.IsObsoleteFor(player));
+			if (player.cities.Count < 2 * player.GetAdjustedOptimalCityNumber(gameData)) {
+				worth *= 2;
+			}
+			return 2 * worth;
+		}
+
 		// The peace we'd propose to them, as what we give and what we want,
 		// or null if we wouldn't propose one: losing, we offer techs and
 		// (losing badly) a city; dominating, we demand a city.
@@ -339,6 +381,20 @@ namespace C7Engine.AI {
 			WarOutlook outlook = PeaceOutlook(gameData, us, them);
 			TradeOffer weGive = new() { partOfPeaceTreaty = true };
 			TradeOffer weWant = new() { partOfPeaceTreaty = true };
+			// The Standard AI offers what it settles for with another AI: the
+			// side that wants peace more pays the difference (see Civ3Talks).
+			if (Civ3War.On(us)) {
+				int gap = Civ3Talks.WantsPeace(gameData, us, them) - Civ3Talks.WantsPeace(gameData, them, us);
+				if (gap > 0) {
+					weGive.gold = Math.Min(gap, Math.Max(0, us.gold));
+				} else if (gap < 0) {
+					if (them.gold < -gap) {
+						return null;
+					}
+					weWant.gold = -gap;
+				}
+				return (weGive, weWant);
+			}
 			// Kings & Nomads: a war for a goal that has been met ends in a
 			// white peace, unless we're losing (see KingsAndNomadsAI.WarGoalMet).
 			if (outlook >= WarOutlook.Even && KingsAndNomadsAI.WarGoalMet(gameData, us, them)) {

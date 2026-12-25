@@ -153,6 +153,8 @@ namespace C7GameData {
 		// "doesn't evaluate city trades very well", which is why a patch took
 		// city trading out of ordinary deals
 		// (https://forums.civfanatics.com/threads/trading-cities.177929/).
+		// The Standard AI does value them in a peace treaty, as Civ3's does
+		// (see PeaceAI.Civ3CityWorth).
 		//
 		// Things given over time are worth what they give over the deal's
 		// length: gold per turn is goldPerTurn for each of its turns, and a
@@ -351,7 +353,14 @@ namespace C7GameData {
 		// whatever MaxGoldPerTurn allows. Income already takes out what it
 		// pays in other deals.
 		public static bool AffordsGoldPerTurn(Player ai, int goldPerTurn) {
-			return goldPerTurn <= 0 || ai.CalculateGoldPerTurn() - goldPerTurn >= 0;
+			return goldPerTurn <= 0 || goldPerTurn <= MostAiGoldPerTurn(ai);
+		}
+
+		// Civ3's AI keeps a gold for each of its cities and one more besides
+		// (Leader_consider_trade, 0x442cd0), and so does the Standard AI.
+		public static int MostAiGoldPerTurn(Player ai) {
+			int kept = C7Engine.AI.Civ3Style.On(ai) ? ai.cities.Count + 1 : 0;
+			return Math.Max(0, ai.CalculateGoldPerTurn() - kept);
 		}
 
 		// The resources the giver can send the receiver: those it has more
