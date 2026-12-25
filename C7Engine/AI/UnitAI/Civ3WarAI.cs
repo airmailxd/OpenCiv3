@@ -14,8 +14,7 @@ namespace C7Engine.AI.UnitAI {
 	// (FUN_00457310) and armies (FUN_00457990). Each routine is a list of
 	// things to do, of which the unit does the first it can. See Civ3War for
 	// what the units share, and doc/ai-review-2026-10.md for what is left
-	// out: transports (see NavalAI and FerryAI for what the ships do here),
-	// airlifts and drops (AirliftAI, AirdropAI), and outposts, airfields,
+	// out: airlifts and drops (AirliftAI, AirdropAI), and outposts, airfields,
 	// radar towers and barricades, which the engine's AI doesn't build.
 	public class Civ3WarAI : C7GameData.UnitAI {
 		private static readonly ILogger log = Log.ForContext<Civ3WarAI>();
@@ -138,7 +137,7 @@ namespace C7Engine.AI.UnitAI {
 			if (await Escort(u => u.IsLeader()) || (!player.cities.Any(c => c.location.continent == land) && await Escort(u => u.unitType.isSettler))) {
 				return true;
 			}
-			if (JoinArmyHere()) {
+			if (JoinArmyHere() || BoardShipHere()) {
 				return true;
 			}
 			if (OurCityHere != null && Hurt) {
@@ -169,13 +168,16 @@ namespace C7Engine.AI.UnitAI {
 					return true;
 				}
 			}
-			if (await PillageHere() || (target != null && await BecomeRaider(1))) {
+			if (await PillageHere() || await WalkToShip(EscortTurns) || (target != null && await BecomeRaider(1))) {
 				return true;
 			}
 			if (await Escort(u => u.unitType.isSettler) || await Explore(target)) {
 				return true;
 			}
 			if (BestOnLandmass(target, siegeOrArmy: false) is Tile far && await Go(far)) {
+				return true;
+			}
+			if (await WalkToShip(int.MaxValue)) {
 				return true;
 			}
 			return await Patrol() || await FallBack();
@@ -194,6 +196,9 @@ namespace C7Engine.AI.UnitAI {
 				return true;
 			}
 			if (await Escort(u => u.IsLeader()) || await Escort(u => u.IsArmy() && u.PassengerCount() > 0 && !Slower(unit, u)) || await Escort(u => u.unitType.isSettler)) {
+				return true;
+			}
+			if (BoardShipHere()) {
 				return true;
 			}
 			if (city != null && Hurt) {
@@ -389,6 +394,28 @@ namespace C7Engine.AI.UnitAI {
 		private async Task<bool> WalkToArmy() {
 			MapUnit army = Nearest(player.units.Where(u => u.location != unit.location && u.location?.continent == unit.location.continent && CanJoin(u)), u => u.location);
 			return army != null && await Go(army.location);
+		}
+
+		// ---- Going to sea ----
+
+		// Boards a transport in this port that sails against an enemy (see
+		// Civ3TransportAI).
+		private bool BoardShipHere() {
+			if (OurCityHere is not City port || Civ3TransportAI.ShipFor(unit, port) is not MapUnit ship) {
+				return false;
+			}
+			mind.charge = null;
+			mind.path = null;
+			unit.Wake();
+			unit.BoardTransport(ship);
+			return unit.IsLoaded();
+		}
+
+		// Goes to the nearest port with such a transport.
+		private async Task<bool> WalkToShip(int turns) {
+			City port = Nearest(player.cities.Where(c => c != OurCityHere && c.location.continent == unit.location.continent
+				&& Civ3TransportAI.ShipFor(unit, c) != null), c => c.location, turns);
+			return port != null && await Go(port.location);
 		}
 
 		// ---- Holding cities ----

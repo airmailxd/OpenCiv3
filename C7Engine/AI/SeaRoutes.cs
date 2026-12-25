@@ -111,6 +111,23 @@ namespace C7Engine.AI {
 			return t.IsWater() && !ship.IsUnsafeWater(t);
 		}
 
+		// How many tiles the ship sails to each place it can get to, from
+		// where it is.
+		internal static Dictionary<Tile, int> SailingDistances(MapUnit ship) {
+			Dictionary<Tile, int> steps = new() { [ship.location] = 0 };
+			Queue<Tile> open = new();
+			open.Enqueue(ship.location);
+			while (open.TryDequeue(out Tile t)) {
+				foreach (Tile n in t.neighbors.Values) {
+					if (n != Tile.NONE && !steps.ContainsKey(n) && Sailable(ship, n)) {
+						steps[n] = steps[t] + 1;
+						open.Enqueue(n);
+					}
+				}
+			}
+			return steps;
+		}
+
 		// Our cities a ship can sail from.
 		private static IEnumerable<City> Ports(Player player) {
 			foreach (City city in player.cities) {

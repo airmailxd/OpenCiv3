@@ -265,7 +265,7 @@ The saves are from up to turn 230 and their civs shared the game with a strong h
 
 **Left out.**
 
-- Invasions by sea, airlifts, paratroops, and airfields, outposts and radar towers. A war on a civ overseas is declared at once and fought by ships.
+- Airlifts, paratroops, and airfields, outposts and radar towers. (Invasions by sea came later the same day, see below.)
 - UNVERIFIED stand-ins: lost units and cities for Civ3's "war damage", and the time a civ refuses contact for its war cooldown.
 
 ### Research, trades, sliders, revolutions and escorts (2026-12-25)
@@ -294,3 +294,17 @@ More of the Standard AI by Civ3's own formulas. Trials can turn them off with th
 | turns under Despotism | 128 | 121 | under about 100 |
 | turns of disorder | 10.9 | 7.9 | - |
 | cities taken per civ | 0.61 | 0.72 | - |
+
+### Invasions by sea (2026-12-25)
+
+The Standard AI's soldiers now cross the sea by Civ3's rules (`Civ3TransportAI`; 0x45c380, 0x44ee40). Before, its transports carried only settlers. Trials can turn it off with the switch `no-civ3-landings`.
+
+- **Boarding.** While the civ fights or plots, attackers a port can spare board a transport there, and defenders while fewer of them than attackers are aboard. Attackers with nothing better to do walk to such a port.
+- **Sailing.** The ship leaves once all aboard can move, however few they are. Civ3 has no least force, so most landings are of one to three units.
+- **Landing** (0x44a6f0). On the free tile nearest the target city. On a landmass where the civ has no city or attacker, the target is the enemy city that looks least defended. Marines can land in a fight; no test covers that yet.
+- **Building transports** (0x42e430). As many as the civ has cities while none is in port, then one, and with a Harbor one more for every four cities.
+- **Plotting.** A war on a civ overseas now starts with the first attack, as on land, if a transport can get there. Otherwise it is still declared at once.
+
+Not Civ3's: settlers still sail as in `FerryAI`, idle transports still explore, and nobody boards a ship with nowhere to land. Armies and siege engines don't sail.
+
+**Trial.** 4 Archipelago games of 200 turns, every civ an AI, same seeds, per civ: attacks 14.9 without and 20.8 with, units lost 10.9 and 16.9, cities taken 0.45 and 0.55, score 1265 and 1237. Four games are too few to tell the last two apart. 34 landings in these and 4 Continents games.

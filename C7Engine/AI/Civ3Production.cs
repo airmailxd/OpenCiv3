@@ -249,6 +249,9 @@ namespace C7Engine.AI {
 						needs[Strategy.AINavalMissileTransport] = 1 - Of(everywhere, Strategy.AINavalMissileTransport);
 					}
 				}
+				if (defenders > (atWar ? 1 : 0) && Civ3TransportAI.On(player)) {
+					needs[Strategy.AINavalTransport] = TransportsNeeded();
+				}
 				// Some scouts for a civ with a large land to see. Once it has
 				// more cities than this they are no use.
 				if (!rivalsOnContinent && continentSize >= LargeArea) {
@@ -269,6 +272,28 @@ namespace C7Engine.AI {
 						}
 					}
 				}
+			}
+
+			// Transports for the sea by the city, if it is a large one: on the
+			// civ's main sea as many as it has cities while none is in port,
+			// and then one, or with a Harbor here one and another for every
+			// four cities, and two more while there is land to settle; on
+			// another sea one, with a Harbor. (Civ3 FUN_0042e430; that its
+			// main sea is the largest one by its cities is UNVERIFIED.)
+			private int TransportsNeeded() {
+				int SeaBy(City c) => c.location.neighbors.Values.Where(t => t != Tile.NONE && t.IsWater()).Select(t => t.continent)
+					.OrderByDescending(gameData.map.ContinentSize).FirstOrDefault(-1);
+				int sea = SeaBy(city);
+				if (sea < 0 || gameData.map.ContinentSize(sea) < LargeArea) {
+					return 0;
+				}
+				bool harbor = city.Harbor() != null;
+				int inPort = Of(underWay, Strategy.AINavalTransport) + player.cities.Where(c => SeaBy(c) == sea)
+					.Sum(c => c.location.unitsOnTile.Count(u => u.owner == player && SeaRoutes.IsTransport(u)));
+				if (player.cities.Any(c => gameData.map.ContinentSize(SeaBy(c)) > gameData.map.ContinentSize(sea))) {
+					return (harbor ? 1 : 0) - inPort;
+				}
+				return (inPort == 0 ? cities : 0) - inPort + (openSites && cities < 2 * optimalCities ? 2 : 0) + (harbor ? cities / 4 + 1 : 1);
 			}
 
 			private int WorkersNeeded(int guards) {

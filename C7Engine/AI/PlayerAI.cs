@@ -361,7 +361,7 @@ namespace C7Engine {
 				// Passengers on a ferry go where it takes them (see FerryAI).
 				// Being woken, as all our units are when priorities change,
 				// mustn't have them make other plans on the way.
-				if (unit.IsLoaded() && unit.Carrier()?.currentAI is FerryAI) {
+				if ((unit.IsLoaded() && unit.Carrier()?.currentAI is FerryAI) || Civ3TransportAI.IsAtSea(unit)) {
 					continue;
 				}
 
@@ -1096,6 +1096,8 @@ namespace C7Engine {
 				return new WorkerAI(WorkerAI.MakeAiData(unit, player));
 			} else if (FerryAI.MaybeMakeAiData(unit, player) is FerryAIData ferryData) {
 				return new FerryAI(ferryData);
+			} else if (Civ3TransportAI.MaybeMake(unit, player) is Civ3TransportAI troopship) {
+				return troopship;
 			} else if (NavalAI.MaybeMake(unit, player) is NavalAI naval) {
 				return naval;
 			} else if (unit.location.cityAtTile != null && unit.CanDefendOnLand() && unit.location.unitsOnTile.Count(u => u.CanDefendOnLand() && u != unit) == 0

@@ -1344,7 +1344,7 @@ namespace C7GameData {
 			return tile.unitsOnTile.FirstOrDefault(t => t.id == transport);
 		}
 
-		private bool CanLoad(MapUnit mapUnit) {
+		internal bool CanLoad(MapUnit mapUnit) {
 			if (owner != mapUnit.owner)
 				return false;
 

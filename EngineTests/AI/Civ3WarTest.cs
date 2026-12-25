@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using C7Engine;
 using C7Engine.AI;
 using C7Engine.AI.UnitAI;
@@ -280,5 +281,99 @@ public sealed class Civ3WarTest : IClassFixture<SaveGameFixture>, IDisposable {
 		EspionageAI.PlayTurn(us, gameData);
 		Assert.True(us.playerRelationships[them.id].hasEmbassy);
 		Assert.False(us.playerRelationships[them.id].hasSpy);
+	}
+
+	// A port of ours and an enemy city on another landmass, both on one sea,
+	// with a Transport of ours in port.
+	private (City, City, MapUnit) AcrossTheSea() {
+		LearnEverything(us, them);
+		List<Tile> shores = gameData.map.tiles.Where(t => IsFree(t) && t.IsAllowCities() && t.NeighborsWater()).ToList();
+		foreach (IGrouping<int, Tile> land in shores.GroupBy(t => t.continent).OrderByDescending(g => g.Count())) {
+			City port = CityInteractions.BuildCity(land.First(), us, "Port");
+			MapUnit ship = Spawn(us, "Transport", port.location);
+			Dictionary<Tile, int> sail = SeaRoutes.SailingDistances(ship);
+			Tile there = shores.Where(t => t.continent != land.Key && gameData.map.ContinentSize(t.continent) > 1
+				&& t.neighbors.Values.Any(n => IsFree(n) && n.neighbors.Values.Any(sail.ContainsKey)) && !t.HasCity())
+				.MinBy(t => t.DistanceTo(port.location));
+			if (there != null) {
+				City city = CityInteractions.BuildCity(there, them, "Overseas");
+				foreach (Tile t in gameData.map.tiles) {
+					us.tileKnowledge.AddTilesToKnown(t);
+				}
+				return (port, city, ship);
+			}
+		}
+		throw new InvalidOperationException("no two landmasses share a sea");
+	}
+
+	private async Task PlayUnits(int turns, params MapUnit[] units) {
+		for (int i = 0; i < turns; ++i) {
+			foreach (MapUnit u in units) {
+				if (!us.units.Contains(u) || Civ3TransportAI.IsAtSea(u)) {
+					continue;
+				}
+				u.OnBeginTurn();
+				for (int step = 0; step < 20 && us.units.Contains(u) && u.movementPoints.canMove && !u.IsLoaded(); ++step) {
+					u.currentAI ??= PlayerAI.GetAIForUnit(u, us);
+					await u.currentAI.PlayTurn(us, u);
+				}
+			}
+			++gameData.turn;
+		}
+	}
+
+	[Fact]
+	public async Task SoldiersCrossTheSeaToTheEnemy() {
+		(City port, City city, MapUnit ship) = AcrossTheSea();
+		us.DeclareWarOn(them, gameData.turn);
+		for (int i = 0; i < 2; ++i) {
+			Spawn(us, "Infantry", port.location);
+		}
+		MapUnit first = Spawn(us, "Cavalry", port.location), second = Spawn(us, "Cavalry", port.location), third = Spawn(us, "Cavalry", port.location);
+		MapUnit[] all = { first, second, third, ship };
+		Assert.Equal(city, Civ3TransportAI.FindLanding(ship)?.target);
+
+		await PlayUnits(1, first, second, third);
+		Assert.Contains(all, u => u.IsLoaded());
+
+		await PlayUnits(40, ship);
+		foreach (MapUnit u in all) {
+			Assert.False(u != ship && u.IsLoaded());
+		}
+		Assert.Contains(all, u => u != ship && u.location.continent == city.location.continent);
+	}
+
+	[Fact]
+	public void NobodyBoardsWithoutAnEnemyOverseas() {
+		(City port, _, MapUnit ship) = AcrossTheSea();
+		Assert.Null(Civ3TransportAI.FindLanding(ship));
+		Assert.Null(Civ3TransportAI.ShipFor(Spawn(us, "Cavalry", port.location), port));
+	}
+
+	[Fact]
+	public void DefendersBoardOnlyBesideMoreAttackers() {
+		(City port, _, MapUnit ship) = AcrossTheSea();
+		us.DeclareWarOn(them, gameData.turn);
+		MapUnit guard = Spawn(us, "Infantry", port.location);
+		Assert.Null(Civ3TransportAI.ShipFor(guard, port));
+		Spawn(us, "Cavalry", port.location).BoardTransport(ship);
+		Assert.Equal(ship, Civ3TransportAI.ShipFor(guard, port));
+		guard.BoardTransport(ship);
+		Assert.Null(Civ3TransportAI.ShipFor(Spawn(us, "Infantry", port.location), port));
+	}
+
+	[Fact]
+	public async Task TroopsComeHomeWhenThereIsNoOneToFight() {
+		(City port, _, MapUnit ship) = AcrossTheSea();
+		us.DeclareWarOn(them, gameData.turn);
+		MapUnit rider = Spawn(us, "Cavalry", port.location);
+		rider.BoardTransport(ship);
+		foreach (City c in them.cities.ToList()) {
+			gameData.cities.Remove(c);
+			them.cities.Remove(c);
+		}
+		await PlayUnits(2, ship);
+		Assert.False(rider.IsLoaded());
+		Assert.Equal(port.location, rider.location);
 	}
 }

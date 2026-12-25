@@ -86,11 +86,11 @@ namespace C7Engine.AI {
 			state.plots.RemoveWhere(p => AtWar(player, p) || p.cities.Count == 0 || !WarCampaign.CanDeclareWarOn(player, p));
 			if (WarCampaign.PlotWar(player, gameData, out _) is Player victim) {
 				log.Information("{Player} plots war on {Victim}", player, victim);
-				if (SharesLandWith(player, victim)) {
+				if (SharesLandWith(player, victim) || (UnitAI.Civ3TransportAI.On(player) && SeaRoutes.ReachableLandmasses(player).Overlaps(victim.cities.Select(c => c.location.continent)))) {
 					state.plots.Add(victim);
 				} else {
 					// The engine's own: none of our land units can get there,
-					// and so none would ever declare the war. The ships fight
+					// even by ship, and so none would ever declare the war. The ships fight
 					// it (see NavalAI).
 					Declare(player, victim);
 				}
@@ -176,7 +176,9 @@ namespace C7Engine.AI {
 				front = null;
 			}
 			if (front == null) {
-				state.fronts[continent] = front = new Front { target = PickTargetCity(player, continent) };
+				state.fronts[continent] = front = new Front {
+					target = OurLand(player).Contains(continent) ? PickTargetCity(player, continent) : LeastDefendedCity(player, continent)
+				};
 				if (front.target != null) {
 					log.Information("{Player} goes for {City}", player, front.target.name);
 				}
@@ -219,6 +221,34 @@ namespace C7Engine.AI {
 				double score = strength / (CityDefence(player, city, ours) + 3);
 				if (score > bestScore) {
 					bestScore = score;
+					best = city;
+				}
+			}
+			return best;
+		}
+
+		// Where to land on a landmass with no city or attacker of ours: the
+		// enemy or plotted city that, as far as we can see, is defended least
+		// (Civ3 FUN_0044a6f0).
+		internal static City LeastDefendedCity(Player player, int continent) {
+			City best = null;
+			double least = double.MaxValue;
+			foreach (City city in EngineStorage.gameData.cities) {
+				Tile tile = city.location;
+				if (tile.continent != continent || city.owner.IsIndependent || !IsEnemy(player, city.owner, true) || !AIFogOfWar.KnowsTile(player, tile)) {
+					continue;
+				}
+				double defence = 0;
+				if (AIFogOfWar.SeesUnitsOn(player, tile)) {
+					foreach (MapUnit u in tile.UnitsSeenBy(player)) {
+						if (u.IsLandUnit() && !u.IsLoaded() && u.maxHitPoints > 0) {
+							defence += (double)u.unitType.defense * u.hitPointsRemaining;
+						}
+					}
+					defence *= 1 + tile.overlayTerrainType.defenseBonus.amount + city.GetDefenseBonuses().Sum(b => b.amount);
+				}
+				if (defence < least) {
+					least = defence;
 					best = city;
 				}
 			}
