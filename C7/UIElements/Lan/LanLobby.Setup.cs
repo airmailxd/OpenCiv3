@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using C7Engine;
 using C7Engine.Network;
 using C7GameData;
@@ -154,10 +155,55 @@ public partial class LanLobby {
 		FreeChildren(rulesGrid);
 		shownSettings = null;
 		shownRules = null;
+		shownPlayers = null;
+		playersToRedraw = false;
 		lobbyEvents.Reset();
 		messages.Clear();
 		startButton.Visible = false;
 		joinGameButton.Visible = false;
+	}
+
+	// The rows as last drawn (see PlayerRowsStay), and whether they are out
+	// of date because a list in them was open.
+	private string shownPlayers;
+	private bool playersToRedraw;
+
+	// Whether the player list stays as it is: nothing in it changed, or one
+	// of its lists is open, which redrawing would close under the player's
+	// hand. The host sends the lobby every few seconds in a server game,
+	// for its clock. Once the list closes the rows are drawn again (see
+	// RedrawPlayersOnceClosed).
+	private bool PlayerRowsStay(string players) {
+		if (playerRows.GetChildCount() > 0 && players == shownPlayers) {
+			playersToRedraw = false;
+			return true;
+		}
+		if (HasOpenList(playerRows)) {
+			playersToRedraw = true;
+			return true;
+		}
+		playersToRedraw = false;
+		shownPlayers = players;
+		return false;
+	}
+
+	// What the rows show, as text to compare.
+	private static string DescribeRows<T>(T rows) => Encoding.UTF8.GetString(NetSerialization.SerializeData(rows));
+
+	private static bool HasOpenList(Node node) {
+		return node is OptionButton list && list.GetPopup().Visible || node.GetChildren().Any(HasOpenList);
+	}
+
+	private void RedrawPlayersOnceClosed() {
+		if (!playersToRedraw || HasOpenList(playerRows)) {
+			return;
+		}
+		playersToRedraw = false;
+		if (LanSession.Host != null) {
+			ShowHostSeats();
+		} else {
+			ShowJoinedSeats();
+		}
 	}
 
 	private static void FreeChildren(Node node) {
@@ -445,6 +491,19 @@ public partial class LanLobby {
 		LanHost host = LanSession.Host;
 		NoteChanges(host.Seats, host.Spectators);
 		bool teams = host.TeamCount > 0;
+		startButton.Visible = true;
+		ShowHostStatus();
+		if (PlayerRowsStay(DescribeRows(new {
+			host.HostName,
+			host.HostCivilization,
+			host.HostTeam,
+			host.TeamCount,
+			creatingGame,
+			host.Seats,
+			host.SpectatorList
+		}))) {
+			return;
+		}
 		ShowHeadings(teams);
 		FreeChildren(playerRows);
 
@@ -496,9 +555,6 @@ public partial class LanLobby {
 				MakeSmallButton("Ban", $"Stop {spectator.name} watching, and keep them out of this game.",
 					() => HostActions.ConfirmBanSpectator(this, spectator.name, spectator.id)));
 		}
-
-		startButton.Visible = true;
-		ShowHostStatus();
 	}
 
 	// A guest's view of the lobby: the settings and rules, and the players,
@@ -514,9 +570,26 @@ public partial class LanLobby {
 		IReadOnlyList<ID> mine = client.YourSeats;
 		bool canChoose = lobby.civilizations != null && mine.Count > 0 && !client.IsSpectator;
 		bool teams = lobby.teams > 0 || lobby.seats.Any(s => s.team > 0);
+		rejoinSeats.RemoveWhere(id => !lobby.seats.Any(s => s.playerID == id && s.takenBy == null));
+		startButton.Visible = false;
+		joinGameButton.Visible = lobby.started && !client.IsSpectator && lobby.seats.Any(s => !s.isHost && s.takenBy == null);
+		joinGameButton.Disabled = rejoinSeats.Count == 0;
+		status.Text = GuestStatus(client, lobby, canChoose);
+		if (PlayerRowsStay(DescribeRows(new {
+			lobby.hostName,
+			lobby.seats,
+			mine,
+			lobby.spectators,
+			lobby.civilizations,
+			lobby.creatingGame,
+			lobby.started,
+			lobby.teams,
+			client.IsSpectator
+		}))) {
+			return;
+		}
 		ShowHeadings(teams);
 		FreeChildren(playerRows);
-		rejoinSeats.RemoveWhere(id => !lobby.seats.Any(s => s.playerID == id && s.takenBy == null));
 
 		int number = 1;
 		foreach (SeatInfo seat in lobby.seats) {
@@ -550,7 +623,10 @@ public partial class LanLobby {
 			if (isMine && !lobby.started && !lobby.creatingGame) {
 				actions.Add(MakeSmallButton("Leave Slot", "Give up this slot for someone else to take.", () => client.LeaveSeat(seat.playerID)));
 				Control civ = canChoose ? MakeCivilizationPicker(client, lobby, seat) : MakeValue(CivilizationText(seat));
-				Control team = lobby.teams > 0 ? MakeTeamPicker(lobby.teams, seat.team, t => client.ChooseTeam(t, seat.playerID))
+				Control team = lobby.teams > 0 ? MakeTeamPicker(lobby.teams, seat.team, t => {
+					shownPlayers = null;
+					client.ChooseTeam(t, seat.playerID);
+				})
 					: teams ? MakeValue(TeamText(seat.team)) : null;
 				AddPlayerRow(number++, MakeSeatNameEdit(client, seat), civ, team, teams, [.. actions]);
 				continue;
@@ -567,11 +643,6 @@ public partial class LanLobby {
 		foreach (string spectator in lobby.spectators ?? []) {
 			AddPlayerRow(0, MakeValue(spectator), MakeValue("Watching"), null, teams);
 		}
-
-		startButton.Visible = false;
-		joinGameButton.Visible = lobby.started && !client.IsSpectator && lobby.seats.Any(s => !s.isHost && s.takenBy == null);
-		joinGameButton.Disabled = rejoinSeats.Count == 0;
-		status.Text = GuestStatus(client, lobby, canChoose);
 	}
 
 	// Takes the ticked slots in a game in progress, which joins it.
@@ -591,7 +662,7 @@ public partial class LanLobby {
 	// The civilizations a guest can choose for one of their slots, as the
 	// Multiplayer Setup screen's lists: those other players have are greyed
 	// out, and each says who leads it.
-	private static OptionButton MakeCivilizationPicker(LanClient client, LobbyInfo lobby, SeatInfo seat) {
+	private OptionButton MakeCivilizationPicker(LanClient client, LobbyInfo lobby, SeatInfo seat) {
 		OptionButton picker = MakeDropdown("Your civilization; Random gives you one nobody else has.");
 		List<CivilizationChoice> choices = lobby.civilizations;
 		AddItems(picker, choices.Select(c => c.name).Append("Random"), choices.Count);
@@ -611,7 +682,11 @@ public partial class LanLobby {
 		}
 		picker.SetItemTooltip(choices.Count, "A random civilization nobody else has.");
 		picker.Disabled = lobby.creatingGame;
-		picker.ItemSelected += index => client.ChooseCivilization(index < choices.Count ? choices[(int)index].name : null, seat.playerID);
+		picker.ItemSelected += index => {
+			// Drawn again as the host answers, even if it refuses.
+			shownPlayers = null;
+			client.ChooseCivilization(index < choices.Count ? choices[(int)index].name : null, seat.playerID);
+		};
 		return picker;
 	}
 
@@ -628,6 +703,7 @@ public partial class LanLobby {
 		edit.TextChanged += text => seatNameDrafts[id] = text;
 		void Send() {
 			if (seatNameDrafts.Remove(id, out string name) && !string.IsNullOrWhiteSpace(name) && name.Trim() != seat.takenBy) {
+				shownPlayers = null;
 				client.ClaimSeat(id, name.Trim());
 			}
 		}
