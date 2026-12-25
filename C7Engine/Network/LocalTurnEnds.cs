@@ -24,6 +24,9 @@ public sealed class LocalTurnEnds {
 
 	public bool HasEnded(int turn, ID playerID) => turn == this.turn && ended.Contains(playerID);
 
+	// For when a player takes the end of their turn back.
+	public void Forget(ID playerID) => ended.Remove(playerID);
+
 	// For when the host resumes the game from a save: what was done this turn
 	// may be lost, so the players play it again.
 	public void Forget() {

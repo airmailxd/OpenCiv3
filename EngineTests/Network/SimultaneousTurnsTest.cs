@@ -150,6 +150,89 @@ public class SimultaneousTurnsTest : IClassFixture<SaveGameFixture>, IDisposable
 		Assert.True(unit.isFortified);
 	}
 
+	private static void EndTurn(Player player, bool outOfTime = false) {
+		new MsgEndTurn { playerID = player.id, outOfTime = outOfTime }.send();
+		ProcessEngineMessages();
+	}
+
+	private static void TakeBack(Player player, int turn) {
+		new MsgTakeBackEndTurn { playerID = player.id, turn = turn }.send();
+		ProcessEngineMessages();
+	}
+
+	[Fact]
+	public async Task AnEndedTurnCanBeTakenBackWhileOthersMove() {
+		C7GameData.GameData gameData = await CreateGame(SaveGameFixture.TwoHumanSave(), simultaneous: true);
+		Player[] humans = Humans(gameData);
+
+		// Nothing to take back yet.
+		Assert.False(TurnHandling.CanTakeBackEndTurn(gameData, humans[1].id));
+		EndTurn(humans[1]);
+		Assert.True(TurnHandling.CanTakeBackEndTurn(gameData, humans[1].id));
+
+		TakeBack(humans[1], 0);
+		Assert.Equal(humans, TurnHandling.PlayersToMove(gameData));
+		Assert.False(humans[1].endOfTurnPending);
+		MapUnit unit = UnfortifiedUnit(humans[1]);
+		new MsgSetFortification(unit.id, true) { playerID = humans[1].id }.send();
+		ProcessEngineMessages();
+		Assert.True(unit.isFortified);
+
+		// The round waits for them again, and goes on once both have ended.
+		EndTurn(humans[0]);
+		Assert.Equal(0, gameData.turn);
+		EndTurn(humans[1]);
+		RunEngineUntil(() => gameData.turn == 1 && TurnHandling.PlayersToMove(gameData).Count == 2);
+
+		// Too late now.
+		Assert.False(TurnHandling.CanTakeBackEndTurn(gameData, humans[1].id));
+		EndTurn(humans[1]);
+		TakeBack(humans[1], 0);
+		Assert.True(humans[1].hasPlayedThisTurn);
+	}
+
+	// Workers get one turn's work done however often the end is taken back.
+	[Fact]
+	public async Task TakingBackTheEndDoesNotRepeatTheTurnsWork() {
+		C7GameData.GameData gameData = await CreateGame(SaveGameFixture.TwoHumanSave(), simultaneous: true);
+		Player[] humans = Humans(gameData);
+		MapUnit worker = humans[1].units.First(u => u.unitType.isWorker);
+		worker.WorkerJob = gameData.Terraforms.First(t => t.ProvidesRoad());
+
+		for (int i = 0; i < 3; ++i) {
+			EndTurn(humans[1]);
+			Assert.Equal(0, worker.WorkerProgressTowardsJob);
+			TakeBack(humans[1], 0);
+		}
+		EndTurn(humans[1]);
+		// Kept by a save made meanwhile.
+		Assert.True(SaveGame.FromGameData(gameData).Players.Single(p => p.id == humans[1].id).endOfTurnPending);
+
+		EndTurn(humans[0]);
+		RunEngineUntil(() => gameData.turn == 1 && TurnHandling.PlayersToMove(gameData).Count == 2);
+		Assert.NotNull(worker.WorkerJob);
+		Assert.Equal(worker.workerSpeed(), worker.WorkerProgressTowardsJob);
+	}
+
+	[Fact]
+	public async Task RunningOutOfTimeCannotBeTakenBack() {
+		C7GameData.GameData gameData = await CreateGame(SaveGameFixture.TwoHumanSave(), simultaneous: true);
+		Player[] humans = Humans(gameData);
+		EndTurn(humans[1], outOfTime: true);
+		TakeBack(humans[1], 0);
+		Assert.True(humans[1].hasPlayedThisTurn);
+	}
+
+	[Fact]
+	public async Task ATurnPlayedInTurnCannotBeTakenBack() {
+		C7GameData.GameData gameData = await CreateGame(SaveGameFixture.TwoHumanSave(), simultaneous: false);
+		Player[] humans = Humans(gameData);
+		EndTurn(humans[0]);
+		RunEngineUntil(() => EngineStorage.activePlayerID == humans[1].id);
+		TakeBack(humans[0], 0);
+		Assert.True(humans[0].hasPlayedThisTurn);
+	}
+
 	[Fact]
 	public async Task AnEndSentForAnEarlierTurnIsIgnored() {
 		C7GameData.GameData gameData = await CreateGame(SaveGameFixture.TwoHumanSave(), simultaneous: true);
