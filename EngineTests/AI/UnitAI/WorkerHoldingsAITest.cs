@@ -80,6 +80,8 @@ public class WorkerHoldingsAITest : IClassFixture<SaveGameFixture>, IDisposable 
 
 	[Fact]
 	public void AWorkerIsSentToFoundAColonyOnAMissingLuxury() {
+		// The Standard AI's workers go by Civ3's rules (see Civ3WorkerTest).
+		us.aiType = AiType.Advanced;
 		(City city, List<Tile> line, Resource _) = CityWithLuxuryThreeAway();
 		List<MapUnit> workers = new();
 		for (int i = 0; i < WorkerHoldingsAI.ColonyMinWorkers; ++i) {
@@ -96,6 +98,8 @@ public class WorkerHoldingsAITest : IClassFixture<SaveGameFixture>, IDisposable 
 
 	[Fact]
 	public void NoColonyWithoutWorkersToSpare() {
+		// The Standard AI's workers go by Civ3's rules (see Civ3WorkerTest).
+		us.aiType = AiType.Advanced;
 		(City city, List<Tile> _, Resource _) = CityWithLuxuryThreeAway();
 		for (int i = 0; i < WorkerHoldingsAI.ColonyMinWorkers - 1; ++i) {
 			gameData.SpawnUnit(us, Worker, city.location);
@@ -106,6 +110,8 @@ public class WorkerHoldingsAITest : IClassFixture<SaveGameFixture>, IDisposable 
 
 	[Fact]
 	public async System.Threading.Tasks.Task TheWorkerRoadsAndFoundsTheColony() {
+		// The Standard AI's workers go by Civ3's rules (see Civ3WorkerTest).
+		us.aiType = AiType.Advanced;
 		(City city, List<Tile> line, Resource luxury) = CityWithLuxuryThreeAway();
 		line[0].overlays.Add(road);
 		line[1].overlays.Add(road);
@@ -134,6 +140,8 @@ public class WorkerHoldingsAITest : IClassFixture<SaveGameFixture>, IDisposable 
 
 	[Fact]
 	public void SpareWorkersBuildAnOutpostOnAHillFacingARival() {
+		// The Standard AI's workers go by Civ3's rules (see Civ3WorkerTest).
+		us.aiType = AiType.Advanced;
 		Terraform outpost = gameData.Terraforms.Single(t => t.Name == "Outpost");
 		us.knownTechs.Add(outpost.RequiredTech);
 		TerrainType hills = gameData.terrainTypes.First(t => t.Key == "hills");

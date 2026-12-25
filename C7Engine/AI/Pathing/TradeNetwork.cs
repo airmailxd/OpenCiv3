@@ -563,6 +563,14 @@ namespace C7Engine.Pathing {
 				&& network.cityToSegment.TryGetValue(capital, out TradeNetworkSegment capitalSegment) && segment == capitalSegment;
 		}
 
+		// Whether the tile is on the same network segment as the player's
+		// city.
+		public bool JoinedToCity(Player p, City c, Tile t) {
+			PlayerNetwork network = GetNetwork(p);
+			return network.tileToSegment.TryGetValue(t, out TradeNetworkSegment segment)
+				&& network.cityToSegment.TryGetValue(c, out TradeNetworkSegment citySegment) && segment == citySegment;
+		}
+
 		public bool HasTradeAccess(Tile t, Player p, Resource r) {
 			if (!p.KnowsAboutResource(r)) {
 				return false;

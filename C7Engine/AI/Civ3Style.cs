@@ -5,7 +5,8 @@ namespace C7Engine.AI {
 	// Conquests 1.22 executable (Civ3Conquests.exe, Steam). Where a comment
 	// says "Civ3 FUN_xxxxxxxx" or names an address, that is the function
 	// there. Civ3Sites decides where cities go, Civ3Production what they
-	// build, GovernmentAI.Civ3Score the government.
+	// build, GovernmentAI.Civ3Score the government, WorkerAI.Civ3Plan what
+	// workers do.
 	//
 	// The owner's decisions, 2026-12-25: "make the 'Standard' AI as close to
 	// Civ3 as possible", though it plays weaker so (doc/ai-review-2026-10.md),

@@ -46,6 +46,18 @@ namespace C7Engine {
 			private HashSet<Tile> connectionRoadSet;
 			private List<Tile> cityStateRoads;
 			private HashSet<Tile> cityStateRoadSet;
+			private readonly Dictionary<UnitPrototype, Dictionary<Tile, Terraform>> civ3Jobs = new();
+
+			// The jobs tiles need by Civ3's rules, as far as they've been
+			// worked out (see Civ3WorkerAI.cs).
+			public Dictionary<Tile, Terraform> Civ3Jobs(UnitPrototype type) {
+				Validate();
+				if (!civ3Jobs.TryGetValue(type, out Dictionary<Tile, Terraform> jobs)) {
+					jobs = new();
+					civ3Jobs[type] = jobs;
+				}
+				return jobs;
+			}
 
 			public PlanningCache(Player player) {
 				this.player = player;
@@ -89,6 +101,7 @@ namespace C7Engine {
 					cityStateRoads = null;
 					cityStateRoadSet = null;
 					bestTerraforms.Clear();
+					civ3Jobs.Clear();
 				}
 			}
 
@@ -111,6 +124,7 @@ namespace C7Engine {
 
 			public void OnJobCompleted() {
 				bestTerraforms.Clear();
+				civ3Jobs.Clear();
 			}
 		}
 
@@ -146,6 +160,9 @@ namespace C7Engine {
 			// (see GetTileImprovement).
 			if (unit.workerAutomation is WorkerAutomation how && how.kind != WorkerAutomation.Kind.NoAltering) {
 				return WorkerAutomationPlan(unit, player, how);
+			}
+			if (PlaysCiv3(unit, player)) {
+				return Civ3Plan(unit, player);
 			}
 			if (!CityStateRoadAI.IsOn(player)) {
 				return MakeAiData(unit, player, null, null, false);
@@ -508,6 +525,9 @@ namespace C7Engine {
 		}
 
 		UnitAI.MoveResult UnitAI.PlayTurnImpl(Player player, MapUnit unit) {
+			if (PlaysCiv3(unit, player) && (data == null || data.civ3Step != Civ3WorkerStep.None)) {
+				return PlayCiv3(player, unit);
+			}
 			// A worker enemies could catch stops work and makes for one of
 			// our cities; one whose job is where enemies could catch it
 			// finds another (see AIThreat).

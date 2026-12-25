@@ -298,7 +298,7 @@ namespace C7Engine.AI {
 			}
 
 			private int WorkersNeeded(int guards) {
-				if (guards <= 0 || enemyNear || Of(inCity, Strategy.AITerraform) > 0 || !stats.HasTileToImprove) {
+				if (guards <= 0 || enemyNear || Of(inCity, Strategy.AITerraform) > 0) {
 					return 0;
 				}
 				if (cities <= 1 && Of(everywhere, Strategy.AITerraform) > 0) {
@@ -307,8 +307,11 @@ namespace C7Engine.AI {
 				if (Of(underWay, Strategy.AITerraform) > cities / 8) {
 					return 0;
 				}
+				if (WorkerAI.Civ3TileForAWorker(city) is not Tile tile) {
+					return 0;
+				}
 				int have = Of(onContinent, Strategy.AITerraform);
-				return 5 * citiesOnContinent / 4 + (have > 0 ? 0 : 2) - have + (cities >= 2 && !stats.ConnectedToCapital ? 1 : 0);
+				return (tile.personWorkingTile != null ? 1 : 0) + 5 * citiesOnContinent / 4 + (have > 0 ? 0 : 2) - have + (citiesOnContinent > 1 && !stats.ConnectedToCapital ? 1 : 0);
 			}
 
 			private int SettlersNeeded(int guards, int offenceInCity, int offence, int defence, int settlers, int settlersOnContinent,

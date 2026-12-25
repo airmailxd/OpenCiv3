@@ -348,3 +348,33 @@ UNVERIFIED: how often Civ3 looks again at a city building Wealth. Ours does each
 | cities taken per civ | 0.72 | 0.86 | - |
 
 Buildings and units per city are now a little under Civ3's.
+
+### Workers (2026-12-25)
+
+The Standard AI's workers now go by Civ3's own routine (0x45ea70) and the city's choices behind it (0x437630, 0x437d60, 0x4382a0), read from the executable; see `C7Engine/AI/UnitAI/Civ3WorkerAI.cs`. `no-civ3-workers` turns it off for trials. The Advanced AI, Kings & Nomads, Rising Tide and a human's automated workers keep the old one. What changes in play:
+
+- Each worker looks after one city, and helps another only if that has fewer than three.
+- A luxury or strategic resource the city lacks is roaded first, before any tile is improved.
+- Forest, jungle and marsh go wherever the land under them can make more, so forests on grassland and plains are cut down. Then the tile gets its road, then irrigation or a mine.
+- Of irrigation and a mine, the one that adds more is built. If they add the same, food to spare is mined, too little is irrigated, and bare grassland alternates by rows.
+- Workers run from any enemy soldier within three tiles.
+- Colonies are founded on any resource worth a road, however few workers there are. Outposts are never built, radar towers are.
+- A worker with nothing left to do joins its city, or is disbanded if the city can't take it.
+
+A mistake in the production port came to light with it: Civ3 wants a worker more when the best tile left to improve is being worked. That is in now.
+
+Not Civ3's: distances are as the crow flies where Civ3 compares paths; roads aren't built through another civ's land; a worker forgets its city when a game is loaded. Fortresses are left out, as the map flag they depend on (bit 23) isn't understood.
+
+**Trial**, 16 games of 170 turns each way, 8 on Continents and 8 on a Pangaea:
+
+| | old workers | Civ3's | Civ3, Monarch / Emperor |
+|---|---|---|---|
+| cities at turn 100 | 8.15 | 7.72 | 7.9 / 8.3 |
+| techs | 25.4 | 25.0 | 24 / 29 |
+| citizens per city | 5.0 | 4.7 | 4.9 / 5.1 |
+| buildings per city | 1.09 | 0.97 | 1.2 / 1.6 |
+| workers per city | 0.61 | 0.57 | 0.8 / 0.96 |
+| science a turn | 69 | 59 | - |
+| wars per civ | 0.56 | 0.64 | - |
+
+So it plays a little weaker, mostly from clearing land early on. Workers per city are still short of Civ3's: cities mostly do want one, but something else scores higher.

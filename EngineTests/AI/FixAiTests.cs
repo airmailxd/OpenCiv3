@@ -373,6 +373,8 @@ public sealed class FixAiWorkerTests : IClassFixture<SaveGameFixture>, IDisposab
 	// and swap the two forever; once the better one is built, it must stay.
 	[Fact]
 	public void WorkersDontSwapMinesAndIrrigationBackAndForth() {
+		// The Standard AI's workers go by Civ3's rules (see Civ3WorkerTest).
+		player.aiType = AiType.Advanced;
 		MapUnit settler = player.units.First(u => u.unitType.isSettler);
 		Tile site = settler.location;
 		City city = CityInteractions.BuildCity(site, player, player.GetNextCityName());

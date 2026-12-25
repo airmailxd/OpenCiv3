@@ -70,6 +70,8 @@ public sealed class AIRulesTest : IClassFixture<SaveGameFixture>, IDisposable {
 
 	[Fact]
 	public void AWorkerJoinsAnUnconnectedCityToTheCapitalByRoad() {
+		// The Standard AI's workers go by Civ3's rules (see Civ3WorkerTest).
+		ai.aiType = AiType.Advanced;
 		City capital = CityInteractions.BuildCity(home, ai, "Capital");
 		capital.capital = true;
 		Tile other = Step(home, TileDirection.EAST, 4);
