@@ -65,6 +65,22 @@ namespace C7Engine {
 			private int? numUnworkedTiles;
 			public int NumUnworkedTiles => numUnworkedTiles ??= ChooseProducible.NumUnworkedTiles(city);
 
+			// For Civ3Production: whether a tile in the city's radius is left
+			// to improve, and whether the tech in hand takes longer than the
+			// least time a tech can.
+			private bool? hasTileToImprove;
+			public bool HasTileToImprove => hasTileToImprove ??= city.location.GetTilesWithinRankDistance(2)
+				.Any(t => t.IsLand() && !t.HasCity() && t.OwningPlayer() == player && !t.IsImpassable()
+					&& (!t.HasRoad() || !t.overlays.terrainImprovementByLayer.ContainsKey(TerrainImprovement.Layer.ResourceDevelopment)));
+
+			private bool? researchIsSlow;
+			public bool ResearchIsSlow => researchIsSlow ??= ComputeResearchIsSlow(player);
+
+			private static bool ComputeResearchIsSlow(Player player) {
+				Tech tech = EngineStorage.gameData.techs.Find(t => t.id == player.currentlyResearchedTech);
+				return tech == null || player.EstimateTurnsToResearch(EngineStorage.gameData, tech) > player.rules.MinimumResearchTime + 1;
+			}
+
 			private bool? connectedToCapital;
 			public bool ConnectedToCapital => connectedToCapital ??= EngineStorage.gameData.GetTradeNetwork().ConnectedToCapital(player, city);
 
@@ -173,6 +189,10 @@ namespace C7Engine {
 			ProducibleStats stats = CalculateStats(city, player, options);
 			List<(IProducible option, float score)> scored = new(options.Count);
 
+			if (Civ3Style.On(player)) {
+				return Civ3Production.ScoreAll(new(stats, city, player, options), options);
+			}
+
 			bool debugLogging = log.IsEnabled(LogEventLevel.Debug);
 			if (debugLogging) {
 				log.Debug("{Civilization}: {City}---- {InExpansionPhase} {OpenCitySpots}", player.civilization.name, city, stats.InExpansionPhase, stats.NumberOfReachableOpenCitySpots);
@@ -198,7 +218,7 @@ namespace C7Engine {
 			return scored;
 		}
 
-		private static bool NeedsRoomToGrow(City city, int cap, ProducibleStats stats) {
+		internal static bool NeedsRoomToGrow(City city, int cap, ProducibleStats stats) {
 			int size = city.residents.Count;
 			if (size >= cap) {
 				return !city.CanGrowPopulationByOne(EngineStorage.gameData);

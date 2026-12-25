@@ -75,6 +75,18 @@ namespace C7Engine.AI {
 		// The government the AI would start a revolution for now, or null to
 		// stay as it is.
 		internal static Government RevolutionTarget(Player player, GameData gameData) {
+			// Civ3's AI revolts as soon as another government scores best, by
+			// any margin, at peace or at war, and then not again for a while
+			// after the anarchy (Civ3 FUN_00446760).
+			if (Civ3Style.On(player)) {
+				int rest = player.civilization.traits.Contains(Civilization.Trait.Religious) ? Civ3RestReligious : Civ3Rest;
+				if (player.inAnarchyUntilTurn > 0 && gameData.turn < player.inAnarchyUntilTurn + rest) {
+					return null;
+				}
+				Government wanted = BestGovernment(player, gameData);
+				return wanted == player.government ? null : wanted;
+			}
+
 			// Anarchy in the middle of a war is costly, so the AI waits for
 			// peace, except to get out of Despotism, which always pays, or
 			// when the war has worn its people down (see WarPressure).
@@ -93,6 +105,64 @@ namespace C7Engine.AI {
 				return null;
 			}
 			return candidate;
+		}
+
+		private const int Civ3Rest = 16;
+		private const int Civ3RestReligious = 8;
+
+		// What a government is worth to Civ3's AI (Leader_ai_eval_government,
+		// 0x4464c0): points for each city, for its trade bonus, for having no
+		// tile penalty and by its corruption, and for the police it may
+		// have, less the units' upkeep. War weariness counts against
+		// it once a war has brought some, and a civ worn down enough won't
+		// take a government that suffers from it badly at all.
+		//
+		// The engine's own part: what the buildings of a government (Modern's
+		// rules) are worth, and the wider choice of the favourite government
+		// in BestGovernment, the owner's request.
+		internal static float Civ3Score(Player player, Government government) {
+			int cities = player.cities.Count;
+			List<int> weariness = new();
+			foreach (Player other in EngineStorage.gameData.players) {
+				if (other != player && !other.IsIndependent && !other.defeated && PlayerRelationship.AtWar(player, other)
+						&& PlayerRelationship.TryGetRelationship(player, other, out PlayerRelationship pr)) {
+					weariness.Add(pr.warWearinessPoints);
+				}
+			}
+			bool high = government.warWeariness >= 2;
+			if (high && weariness.Count > 0 && weariness.Average() >= 90) {
+				return float.MinValue;
+			}
+
+			int score = 0;
+			if (!government.hasTilePenalty) {
+				score += 8 * cities;
+			}
+			if (government.hasTradeBonus) {
+				score += 8 * cities;
+			}
+			score += cities * government.corruptionType switch {
+				Government.CorruptionType.Minimal => 12,
+				Government.CorruptionType.Nuisance => 8,
+				Government.CorruptionType.Problematic => 4,
+				Government.CorruptionType.Rampant => 2,
+				Government.CorruptionType.Communal => 4,
+				_ => 0,
+			};
+			score += government.militaryPoliceLimit * cities - UnitSupportCost(player, government);
+			if (government.warWeariness > 0) {
+				foreach (int points in weariness) {
+					int level = points > 120 ? 8 : points > 60 ? 4 : points > 30 ? 2 : 0;
+					score -= level * (high ? 2 : 1) * cities;
+				}
+			}
+			score += (int)OwnBuildingsWorth(player, government);
+			if (government.name != null && government.name == player.civilization?.favoriteGovernment) {
+				score = score * (score > 0 ? 9 : 7) / 8;
+			} else if (government.name != null && government.name == player.civilization?.shunnedGovernment) {
+				score = score * (score > 0 ? 7 : 9) / 8;
+			}
+			return score;
 		}
 
 		private static bool IsLosingAWar(Player player) {
@@ -269,6 +339,9 @@ namespace C7Engine.AI {
 		internal static float Score(Player player, Government government, int warPressure = 0) {
 			if (government.transitionType) {
 				return float.MinValue;
+			}
+			if (Civ3Style.On(player)) {
+				return Civ3Score(player, government);
 			}
 
 			float score = 0;

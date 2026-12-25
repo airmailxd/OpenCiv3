@@ -26,6 +26,9 @@ namespace C7Engine {
 			if (scores.Count == 0 || scores.Values.Max() <= 0) {
 				return Tile.NONE;   //nowhere to settle
 			}
+			if (Civ3Style.On(player)) {
+				return Civ3Sites.Choose(start, player, scores);
+			}
 
 			// Under Rising Tide the walk also eats into the turns the city
 			// will stand (see TideAI).
@@ -99,6 +102,7 @@ namespace C7Engine {
 			List<Tile> candidates = new();
 			bool atWar = PlayerRelationship.IsInAnyWar(player, EngineStorage.gameData?.players ?? new());
 			bool tide = TideAI.IsOn();
+			Civ3Sites.Context civ3 = Civ3Style.On(player) ? new(player) : null;
 			foreach (Tile t in player.tileKnowledge.knownTiles) {
 				// Cheapest checks first.
 				if (t.continent != start.continent) {
@@ -117,7 +121,7 @@ namespace C7Engine {
 				// Skip tiles near where our settlers are already heading, and
 				// excludedTiles (the tiles a settler failed to reach, issue
 				// #213).
-				tilesNearSettlerDestinations ??= TilesNearSettlerDestinations(playerSettlers, tide);
+				tilesNearSettlerDestinations ??= civ3 != null ? Civ3SettlerClaims(playerSettlers) : TilesNearSettlerDestinations(playerSettlers, tide);
 				if (tilesNearSettlerDestinations.Contains(t) || !t.IsAllowCities() || (excludedTiles != null && excludedTiles.Contains(t))) {
 					continue;
 				}
@@ -141,7 +145,13 @@ namespace C7Engine {
 				if (tide && !TideAI.LastsLongEnough(t, tideWaves)) {
 					continue;
 				}
+				if (civ3 != null && !Civ3Sites.IsOpenSite(t, civ3)) {
+					continue;
+				}
 				candidates.Add(t);
+			}
+			if (civ3 != null) {
+				return candidates.ToDictionary(t => t, t => (float)Civ3Sites.Score(t, civ3));
 			}
 
 			return AssignTileScores(start, player, candidates);
@@ -819,6 +829,19 @@ namespace C7Engine {
 			}
 
 			return false;
+		}
+
+		// The tiles Civ3's AI leaves to the settlers already on their way (see
+		// Civ3Sites.SettlerClaimDistance).
+		private static HashSet<Tile> Civ3SettlerClaims(List<MapUnit> playerSettlers) {
+			HashSet<Tile> result = new();
+			foreach (MapUnit settler in playerSettlers) {
+				if (settler.currentAI is SettlerAI ai && ai.data.goal == SettlerAIData.SettlerGoal.BUILD_CITY
+						&& ai.data.destination != null && ai.data.destination != Tile.NONE) {
+					result.UnionWith(ai.data.destination.GetTilesWithinRankDistance(Civ3Sites.SettlerClaimDistance - 1));
+				}
+			}
+			return result;
 		}
 
 		/// <summary>

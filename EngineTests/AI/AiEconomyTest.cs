@@ -166,10 +166,12 @@ public sealed class AiEconomyTest : IClassFixture<SaveGameFixture>, IDisposable 
 		Assert.Empty(GovernmentAI.EarlyGovernmentPath(player, gameData));
 	}
 
-	// At war and losing, the AI stays in Despotism with the switch on; at
-	// peace it revolts as soon as it knows the government.
+	// At war and losing, the Advanced AI stays in Despotism with the switch
+	// on; at peace it revolts as soon as it knows the government. (The
+	// Standard AI revolts at once, as Civ3's does: see Civ3StyleTest.)
 	[Fact]
 	public void EarlyGovernmentWaitsOutALosingWar() {
+		player.aiType = AiType.Advanced;
 		AiExperiments.Enable(player, GovernmentAI.EarlyGovernment);
 		LearnTechFor("Monarchy");
 		Player enemy = gameData.players.First(p => p != player && !p.isBarbarians && !p.IsIndependent);

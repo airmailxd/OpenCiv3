@@ -198,3 +198,38 @@ These are rules changes, not trial changes:
 - **AI-vs-AI war weariness** already gave each side its own points; a test now covers it.
 - **Railroads:** the engine has no separate "railroad to" command. Every railroad tile, whether a human or an automated worker builds it, goes through the same Iron, Coal and terrain check; a test now covers it.
 - **Bombardment:** in a town of size 6 or less, walls from the Great Wall make it immune to land bombardment (the C3C bug, kept on purpose), and great wonders can never be bombarded away.
+
+## Civ3's own formulas (2026-12-25)
+
+Three switches made the Standard AI choose by formulas read from the Conquests 1.22 executable (`C7Engine/AI/Civ3Style.cs`). Adopted the same day, though they play weaker: the owner wants the Standard AI "as close to Civ3 as possible". The switches are gone.
+
+- `civ3-sites`: where cities go (`Civ3Sites`; 0x444250, 0x4619a0). Cities stand about 5 tiles apart.
+- `civ3-production`: what cities build (`Civ3Production`; 0x42e430).
+- `civ3-government`: which government, and when (`GovernmentAI.Civ3Score`; 0x4464c0, 0x446760). It revolts as soon as another scores best, then rests 16 turns (8 if Religious).
+
+**Closer to Civ3.** Every civ on the switches, Monarch, standard Continents, 170 turns, 4 games of 8 civs, against computer civs in COTM final saves at turns 150-180 with 4 cities or more (8 civs on Regent or Monarch, 5 on Emperor). Those civs shared the game with a strong human, so compare the per-city figures rather than the totals. The cities at turn 100 are from `human-benchmarks.md`.
+
+| | before | with all three | Civ3, Regent/Monarch | Civ3, Emperor |
+|---|---|---|---|---|
+| cities at turn 100 | 10.6 | 8.9 | 7.4 / 7.9 | 8.3 |
+| citizens per city | 5.4 | 5.3 | 4.9 | 5.1 |
+| buildings per city | 1.8 | 1.6 | 1.2 | 1.6 |
+| units per city | 5.6 | 6.1 | 4.8 | 5.4 |
+| great wonders | 1.3 | 1.3 | 1.4 | 2.0 |
+| techs | 23.8 | 20.8 | 24.1 | 29.2 |
+| ending in Republic | 3% | 62% | 7 of 8 | 5 of 5 |
+
+**Weaker.** Paired games (half the civs on the switches, 12 games of 170 turns, seeds 2000-2302), difference per civ:
+
+| | Continents: score | cities | Pangaea: score | cities |
+|---|---|---|---|---|
+| `civ3-sites` | -189 +- 123 | -4.7 +- 1.3 | -248 +- 79 | -6.0 +- 0.7 |
+| `civ3-production` | -224 +- 153 | -3.4 +- 2.0 | -376 +- 122 | -4.3 +- 1.2 |
+| `civ3-government` | -34 +- 140 | -0.2 +- 1.9 | -97 +- 55 | -1.2 +- 0.6 |
+| all three | -257 +- 117 | -5.7 +- 1.6 | -521 +- 72 | -8.5 +- 1.0 |
+
+**Tried and dropped.** Civ3's disbanding of units (0x447c80) didn't lower the units per city (6.2) and civs left Despotism 7 turns later. Valuing a tech less when several known civs research it (0x44b250) applied to 3 of 497 valuations.
+
+**Still unlike Civ3.** Civs leave Despotism at about turn 130, which looks late (the one save from before turn 130 has its civ in Republic), and research is slower. The way units move and fight wasn't looked at.
+
+**Bug found.** `GameMap.ContinentSize` was 0 in any loaded game, as sizes aren't saved. They are now worked out when first asked for.

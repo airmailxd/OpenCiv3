@@ -175,6 +175,16 @@ namespace C7GameData {
 		// Equivalent to continents.First(c => c.Contains(t)).Count for a tile
 		// t of that continent, in O(1).
 		public int ContinentSize(int continentId) {
+			// A loaded map has its tiles' continents, but not their sizes.
+			if (continentSizes.Length == 0 && tiles.Count > 0) {
+				int[] sizes = new int[tiles.Max(t => t.continent) + 1];
+				foreach (Tile t in tiles) {
+					if (t.continent >= 0) {
+						++sizes[t.continent];
+					}
+				}
+				continentSizes = sizes;
+			}
 			if (continentId < 0 || continentId >= continentSizes.Length) {
 				return 0;
 			}
