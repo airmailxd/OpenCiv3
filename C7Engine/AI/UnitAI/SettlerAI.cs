@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using C7Engine.AI;
 using C7Engine.AI.UnitAI;
 using C7Engine.Pathing;
@@ -62,18 +63,19 @@ namespace C7Engine {
 		// Where Civ3's settlers go (0x4619a0): to the best site within a few
 		// turns; or else aboard a transport that will take them, here or in
 		// the nearest port of ours on the landmass; or else to the nearest
-		// site on the landmass; or else nowhere, until a transport comes. A
-		// civ with nowhere to settle, or twice the cities it can run well,
-		// has them join a city.
+		// site on the landmass; or else home, until a transport comes. A
+		// civ with nowhere to settle on the whole map, or twice the cities it
+		// can run well, has them join a city (see JoinCityAsCiv3).
 		private static void PlanAsCiv3(MapUnit unit, Player player, SettlerAIData data) {
 			data.port = null;
 			data.ferry = null;
 			data.landing = null;
 			data.pathToDestination = null;
 			data.destination = null;
-			Dictionary<Tile, float> scores = player.cities.Count >= 2 * Math.Max(1, player.GetAdjustedOptimalCityNumber(EngineStorage.gameData)) ? new()
+			bool enough = player.cities.Count >= 2 * Math.Max(1, player.GetAdjustedOptimalCityNumber(EngineStorage.gameData));
+			Dictionary<Tile, float> scores = enough ? new()
 				: SettlerLocationAI.GetScoredSettlerCandidates(unit.location, player, data.unreachableDestinations);
-			if (scores.Count == 0) {
+			if (enough || (scores.Count == 0 && (!EndsAsCiv3(player) || !SettlerLocationAI.IsLandLeft(player)))) {
 				data.goal = SettlerAIData.SettlerGoal.JOIN_CITY;
 				log.Information($"Settler {unit.id} of {player.civilization.name} has nowhere to settle and joins a city");
 				return;
@@ -133,12 +135,19 @@ namespace C7Engine {
 				unit.movementPoints.onConsumeAll();
 				return C7GameData.UnitAI.Result.InProgress;
 			}
-			if (port == null) {
+			if (port == null && (unit.location.cityAtTile?.owner == player || !EndsAsCiv3(player))) {
 				unit.movementPoints.onConsumeAll();
 				return C7GameData.UnitAI.Result.InProgress;
 			}
 			if (WaitForEscort(unit, player) is C7GameData.UnitAI.MoveResult waits) {
 				return waits;
+			}
+			if (port == null) {
+				if (GoHome(unit, player) is C7GameData.UnitAI.MoveResult home) {
+					return home;
+				}
+				unit.movementPoints.onConsumeAll();
+				return C7GameData.UnitAI.Result.InProgress;
 			}
 			C7GameData.UnitAI.MoveResult moved = this.TryToMoveAlongPath(unit, ref data.pathToDestination);
 			if (moved.Result == C7GameData.UnitAI.Result.Error) {
@@ -571,7 +580,11 @@ namespace C7Engine {
 		// the nearest of our cities with room for them. (Which city to join,
 		// and when, is an AI heuristic, not a Civ3 rule.) If none has room, it
 		// waits a turn, and looks again for a city site or a city to join.
+		// The Standard AI's does as Civ3's (see JoinCityAsCiv3).
 		private C7GameData.UnitAI.MoveResult JoinCity(MapUnit unit, Player player) {
+			if (EndsAsCiv3(player)) {
+				return JoinCityAsCiv3(unit, player);
+			}
 			City here = unit.location.cityAtTile;
 			if (here != null && here.owner == player && HasRoomToJoin(here, PopulationOf(unit), player) && !TideAI.DrownsWithin(here.location, TideAI.DoomedTileTurns)) {
 				AddPopulation(here, unit);
@@ -609,6 +622,71 @@ namespace C7Engine {
 				return C7GameData.UnitAI.Result.InProgress;
 			}
 			return moveResult;
+		}
+
+		// Switch no-civ3-settler-end: a settler with nowhere to go walks to
+		// the nearest city with room, and waits if there is none.
+		public const string EndOff = "no-civ3-settler-end";
+
+		private static bool EndsAsCiv3(Player player) => Civ3TransportAI.TakesSettlers(player) && !AiExperiments.Has(player, EndOff);
+
+		// The turn the settler last looked for somewhere to settle, and its
+		// way home.
+		private int soughtOnTurn = -1;
+		private TilePath homePath;
+
+		// What Civ3's settler with nowhere to go does (0x4619a0): in one of
+		// our cities it joins that city, or disbands if the city is at its
+		// size cap or starving. Elsewhere it goes home, and disbands if it
+		// can't. It looks for somewhere to settle again each turn.
+		private C7GameData.UnitAI.MoveResult JoinCityAsCiv3(MapUnit unit, Player player) {
+			int turn = EngineStorage.gameData.turn;
+			if (soughtOnTurn != turn) {
+				soughtOnTurn = turn;
+				PlanAsCiv3(unit, player, data);
+				if (data.goal != SettlerAIData.SettlerGoal.JOIN_CITY) {
+					return C7GameData.UnitAI.Result.InProgress;
+				}
+			}
+			if (unit.location.cityAtTile is City here && here.owner == player) {
+				if (here.CanBeJoined()) {
+					AddPopulation(here, unit);
+					return C7GameData.UnitAI.Result.Done;
+				}
+			} else if (GoHome(unit, player) is C7GameData.UnitAI.MoveResult home) {
+				return home;
+			}
+			log.Information($"Settler {unit.id} of {player.civilization.name} has nowhere to go and disbands");
+			return C7GameData.UnitAI.MoveResult.MoveRequested(Disband(unit));
+		}
+
+		private static async Task<bool> Disband(MapUnit unit) {
+			await unit.Disband();
+			return false;
+		}
+
+		// Takes a step towards the nearest of our cities with someone to
+		// defend it, or if it can get to none of those, the nearest (Civ3
+		// 0x468120). Null if it can get to none.
+		private C7GameData.UnitAI.MoveResult? GoHome(MapUnit unit, Player player) {
+			if (homePath == null || homePath.destination?.cityAtTile?.owner != player) {
+				List<Tile> cities = player.cities.OrderBy(c => Civ3WarAI.IsGuarded(c.location) ? 0 : 1)
+					.ThenBy(c => c.location.DistanceTo(unit.location)).Select(c => c.location).ToList();
+				if (cities.Count == 0 || PathingAlgorithmChooser.GetAlgorithm(unit).FindFirstReachable(unit.location, cities, unit, out TilePath path) < 0) {
+					homePath = null;
+					return null;
+				}
+				homePath = path;
+				log.Information($"Settler {unit.id} goes home to {path.destination.cityAtTile}");
+			}
+			C7GameData.UnitAI.MoveResult moved = this.TryToMoveAlongPath(unit, ref homePath);
+			if (moved.Result == C7GameData.UnitAI.Result.Error) {
+				// Someone is in the way: it looks for another next turn.
+				homePath = null;
+				unit.movementPoints.onConsumeAll();
+				return C7GameData.UnitAI.Result.InProgress;
+			}
+			return moved;
 		}
 
 		// Whether the AI will add the settler's people to the city.

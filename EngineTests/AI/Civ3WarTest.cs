@@ -147,6 +147,121 @@ public sealed class Civ3WarTest : IClassFixture<SaveGameFixture>, IDisposable {
 		Assert.NotSame(home.location, catapult.location);
 	}
 
+	private void NextTurn(params MapUnit[] units) {
+		++gameData.turn;
+		foreach (MapUnit u in units) {
+			u.OnBeginTurn();
+			u.movementPoints.reset(u.MaxMovementPoints());
+			u.Wake();
+		}
+	}
+
+	// A swordsman of ours a turn into its march on a guarded city, and an
+	// empty city that has come up beside it since.
+	private (MapUnit, City) OnTheMarch(string within = null) {
+		City home = BuildCity(us);
+		City target = BuildCity(them, home.location, 8);
+		for (int i = 0; i < 3; ++i) {
+			Spawn(us, "Spearman", home.location);
+			Spawn(them, "Musketman", target.location);
+		}
+		DeclareWar(us, them, false, gameData.turn);
+		MapUnit unit = Spawn(us, "Swordsman", home.location);
+		Play(unit);
+		Assert.NotSame(home.location, unit.location);
+		Assert.NotSame(home, unit.location.cityAtTile);
+
+		Tile beside = unit.location.neighbors.Values.First(t => IsFree(t) && t.IsAllowCities()
+			&& t.DistanceTo(target.location) >= unit.location.DistanceTo(target.location));
+		City empty = CityInteractions.BuildCity(beside, them, "Empty");
+		if (within != null) {
+			Spawn(them, within, beside);
+		}
+		return (unit, empty);
+	}
+
+	// Civ3 0x4699b3: every unit's turn starts by forgetting its way.
+	[Fact]
+	public void AUnitOnTheMarchTurnsAsideForAnEmptyCity() {
+		(MapUnit unit, City empty) = OnTheMarch();
+		NextTurn(unit);
+		Play(unit);
+		Assert.True(empty.owner == us || !gameData.cities.Contains(empty), $"it went on to {unit.location}");
+	}
+
+	[Theory]
+	[InlineData("Worker")]
+	[InlineData("Catapult")]
+	public void ACityWithOnlyThoseWhoCantDefendItIsEmpty(string within) {
+		(MapUnit unit, City empty) = OnTheMarch(within);
+		Assert.False(Civ3WarAI.IsGuarded(empty.location));
+		NextTurn(unit);
+		Play(unit);
+		Assert.True(empty.owner == us || !gameData.cities.Contains(empty), $"it went on to {unit.location}");
+		Spawn(us, "Spearman", us.cities[0].location);
+		Assert.True(Civ3WarAI.IsGuarded(us.cities[0].location));
+	}
+
+	// Civ3 0x4619a0: with nowhere left to settle, or twice the cities it can
+	// run well.
+	private MapUnit SpareSettler(Tile tile) {
+		MapUnit settler = Spawn(us, "Settler", tile);
+		while (us.cities.Count < 2 * us.GetAdjustedOptimalCityNumber(gameData)) {
+			us.cities.Add(new City(tile, us, "Far", ID.None("")));
+		}
+		settler.currentAI = new SettlerAI(SettlerAI.MakeAiData(settler, us));
+		Assert.Equal(C7GameData.AIData.SettlerAIData.SettlerGoal.JOIN_CITY, ((SettlerAI)settler.currentAI).data.goal);
+		return settler;
+	}
+
+	[Fact]
+	public async Task ASpareSettlerJoinsTheCityItIsIn() {
+		City home = BuildCity(us);
+		int people = home.residents.Count;
+		MapUnit settler = SpareSettler(home.location);
+		await settler.currentAI.PlayTurn(us, settler);
+		Assert.DoesNotContain(settler, us.units);
+		Assert.Equal(people + settler.unitType.populationCost, home.residents.Count);
+	}
+
+	[Fact]
+	public async Task ASpareSettlerInAFullCityDisbands() {
+		City home = BuildCity(us);
+		CitizenType idle = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
+		while (home.CanBeJoined()) {
+			home.AddCitizen(new CityResident { citizenType = idle, nationality = us.civilization, city = home });
+		}
+		int people = home.residents.Count;
+		MapUnit settler = SpareSettler(home.location);
+		await settler.currentAI.PlayTurn(us, settler);
+		Assert.DoesNotContain(settler, us.units);
+		Assert.Equal(people, home.residents.Count);
+	}
+
+	[Fact]
+	public async Task ASpareSettlerInTheFieldGoesHomeFirst() {
+		City home = BuildCity(us);
+		Tile field = gameData.map.tiles.Where(t => IsFree(t) && t.continent == home.location.continent && t.DistanceTo(home.location) == 3).First();
+		MapUnit settler = SpareSettler(field);
+		us.cities.RemoveAll(c => c != home && c.location == field);
+		while (us.cities.Count < 2 * us.GetAdjustedOptimalCityNumber(gameData)) {
+			us.cities.Add(new City(home.location, us, "Far", ID.None("")));
+		}
+		int people = home.residents.Count;
+		for (int i = 0; i < 12 && us.units.Contains(settler); ++i) {
+			await settler.currentAI.PlayTurn(us, settler);
+			NextTurn(settler);
+		}
+		Assert.DoesNotContain(settler, us.units);
+		Assert.True(home.residents.Count > people);
+	}
+
+	[Fact]
+	public void OpenLandAnywhereIsLandLeft() {
+		BuildCity(us);
+		Assert.True(SettlerLocationAI.IsLandLeft(us));
+	}
+
 	private void Play(MapUnit unit) {
 		Civ3WarAI ai = new(unit, unit.owner);
 		unit.currentAI = ai;

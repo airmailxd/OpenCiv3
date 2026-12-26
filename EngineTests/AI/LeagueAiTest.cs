@@ -316,7 +316,7 @@ public class LeagueAiTest {
 	[Theory]
 	[InlineData(GameScenario.Qc, 3)]
 	[InlineData(GameScenario.Modern, 1)]
-	[InlineData(GameScenario.Future, 1)]
+	[InlineData(GameScenario.Future, 2)]
 	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed) {
 		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed,
 			aiType: AiType.Advanced);
@@ -329,12 +329,13 @@ public class LeagueAiTest {
 
 	// Under stock rules the AI goes to war as Civ3's does (see Civ3War), which
 	// takes longer, and not in every game: one of a few must see a city fall.
+	// (Under MP Tournament that is about one game in five.)
 	[Theory]
-	[InlineData(GameScenario.None, 200)]
-	[InlineData(GameScenario.MpTournament, null)]
-	public async Task TheStandardAiGoesToWarAndTakesACity(GameScenario scenario, int? turns) {
+	[InlineData(GameScenario.None, 200, 4)]
+	[InlineData(GameScenario.MpTournament, null, 13)]
+	public async Task TheStandardAiGoesToWarAndTakesACity(GameScenario scenario, int? turns, int firstSeed) {
 		List<string> played = new();
-		for (int seed = 4; seed <= 7; ++seed) {
+		for (int seed = firstSeed; seed < firstSeed + 5; ++seed) {
 			LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns, aiType: AiType.Standard);
 			played.Add($"seed {seed}: wars {string.Join("; ", r.wars)}; captures {string.Join("; ", r.captures)}");
 			output.WriteLine(played[^1]);

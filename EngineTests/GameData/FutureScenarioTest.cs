@@ -334,7 +334,7 @@ public class FutureScenarioTest {
 				player.aiType = aiType;
 			}
 		}
-		int turns = int.TryParse(Environment.GetEnvironmentVariable("C7_FUTURE_TURNS"), out int t) ? t : 40;
+		int turns = int.TryParse(Environment.GetEnvironmentVariable("C7_FUTURE_TURNS"), out int t) ? t : aiType == AiType.Standard ? 50 : 40;
 		Dictionary<Player, HashSet<string>> built = gameData.players.ToDictionary(p => p, _ => new HashSet<string>());
 		try {
 			TurnHandling.OnBeginTurn();

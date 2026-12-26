@@ -160,6 +160,17 @@ namespace C7Engine {
 			return AssignTileScores(start, player, candidates);
 		}
 
+		// Whether a city could be founded anywhere on the map, known to the
+		// player or not, and whoever is on the way there. Civ3 looks for this
+		// at the start of each turn (0x447c80, the civ's status flag 4), to
+		// know whether its settlers have anything left to do.
+		internal static bool IsLandLeft(Player player) {
+			Dictionary<Tile, bool> invalidLocations = InvalidLocationMemo();
+			Civ3Sites.Context context = new(player);
+			return EngineStorage.gameData.map.tiles.Any(t => t.IsLand() && !TooCloseToCity(t, invalidLocations) && t.IsAllowCities()
+				&& !IsOwnedByRival(t, player) && Civ3Sites.IsOpenSite(t, context));
+		}
+
 		private static bool NextToHostileTerritory(Tile t, Player player) {
 			foreach (Tile n in t.neighbors.Values) {
 				if (n != Tile.NONE && AIThreat.IsHostileTerritory(player, n)) {

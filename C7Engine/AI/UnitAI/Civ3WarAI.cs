@@ -31,11 +31,18 @@ namespace C7Engine.AI.UnitAI {
 		// executable's constant at 0x6a1a3c).
 		private const int EscortTurns = 4;
 
+		// Switch no-civ3-fresh-paths: a unit keeps to its way for as many
+		// turns as it takes, whatever turns up beside it, and takes a city
+		// with only workers or siege engines in it for a guarded one.
+		public const string FreshPathsOff = "no-civ3-fresh-paths";
+
 		// What a unit has in mind from turn to turn. Kept by unit, as its AI
 		// is dropped when it fortifies.
 		private sealed class Mind {
 			public MapUnit charge;
+			// Its way, for the rest of this turn.
 			public Queue<Tile> path;
+			public int pathTurn;
 			public Tile destination;
 			public bool raider;
 			public bool explores;
@@ -90,6 +97,7 @@ namespace C7Engine.AI.UnitAI {
 		private async Task<bool> Act() {
 			AIFogOfWar.Refresh(player);
 			reach = new Reach(unit, player);
+			ForgetOldPath();
 			float moves = unit.movementPoints.remaining;
 			Tile from = unit.location;
 			if (mind.charge != null && !IsOurs(mind.charge)) {
@@ -127,6 +135,17 @@ namespace C7Engine.AI.UnitAI {
 				Rest();
 			}
 			return true;
+		}
+
+		// Civ3's units think afresh each turn: each one's turn starts by
+		// forgetting its way (0x4699b3), so one marching on a city turns
+		// aside for an empty one it comes past.
+		private void ForgetOldPath() {
+			int turn = EngineStorage.gameData.turn;
+			if (mind.pathTurn != turn && !AiExperiments.Has(player, FreshPathsOff)) {
+				mind.path = null;
+			}
+			mind.pathTurn = turn;
 		}
 
 		private bool IsOurs(MapUnit u) => PlayerAI.IsStillOurs(u, player);
@@ -520,7 +539,15 @@ namespace C7Engine.AI.UnitAI {
 		}
 
 		private bool Defended(Tile tile) {
-			return !AIFogOfWar.SeesUnitsOn(player, tile) || MapUnit.IsMapUnitValid(tile.FindTopDefender(unit));
+			return !AIFogOfWar.SeesUnitsOn(player, tile) || (AiExperiments.Has(player, FreshPathsOff)
+				? MapUnit.IsMapUnitValid(tile.FindTopDefender(unit)) : IsGuarded(tile));
+		}
+
+		// Whether anyone there can defend it by land. Workers, settlers,
+		// siege engines, ships and aircraft can't (Civ3's count_units_at,
+		// 0x5b4350, filter 6: land units with a defence above 0).
+		internal static bool IsGuarded(Tile tile) {
+			return tile.unitsOnTile.Any(u => u.IsLandUnit() && u.hitPointsRemaining > 0 && u.CombatBaseStrength(CombatRole.Defense) > 0);
 		}
 
 		// ---- Attacking ----
@@ -996,8 +1023,8 @@ namespace C7Engine.AI.UnitAI {
 
 		// ---- Moving ----
 
-		// Takes the next step of the way it was on: Civ3's units keep to
-		// their way until they get there.
+		// Takes the next step of the way it chose this turn: Civ3's units keep
+		// to it until they get there or the turn ends (see ForgetOldPath).
 		private async Task<bool> ContinuePath() {
 			if (mind.path == null || mind.path.Count == 0) {
 				mind.path = null;

@@ -510,4 +510,29 @@ Citizens the Civ3 way are worth 9 to 14% more people. With transports waiting in
 
 Real Civ3 civs at Monarch and Emperor had 24 and 29 techs at turn 170, so ours are still slow. No game reached nuclear weapons; only the tests in `NuclearWeaponsTest` show those rules at work.
 
-Not settled: Civ3 wants at least four transports from a city under a condition we couldn't read (0x42e430, a call through the city's function table), so it isn't copied. A settler with nowhere to go joins the nearest city with room, where Civ3's joins the city it is in or disbands. No one boards a ship with nowhere to land them, where Civ3's would board and get off again.
+Not settled: Civ3 wants at least four transports from a city under a condition we couldn't read (0x42e430, a call through the city's function table), so it isn't copied. (A settler with nowhere to go: see the next section.) No one boards a ship with nowhere to land them, where Civ3's would board and get off again.
+
+## Units that walked past empty cities, and settlers with nowhere to go (26 December)
+
+**Units passed empty cities** because they kept to a way of several turns until its end, and looked at nothing on it. Civ3's units also take the next step of their way before they think, but every unit's turn starts by forgetting its way (0x4699b3 in 0x469760), so it lasts a turn at most. Ours now do the same (`Civ3WarAI.ForgetOldPath`): attackers, defenders, siege engines, armies, ships, explorers and barbarians. A city with only workers, settlers, siege engines, ships or aircraft in it also passed for a guarded one; Civ3 counts land units with a defence above 0 (0x5b4350, `Civ3WarAI.IsGuarded`). Off, both: `no-civ3-fresh-paths`.
+
+Civ3's units still pass an empty city in some cases: when it is more than a turn away (three turns for defenders), when a nearly empty city of their own is as near (0x44f660 puts it first), when they hold a post or a city, or are hurt and in a city, or go with a leader or settler.
+
+**A settler with nowhere to go** (0x4619a0, 0x468120), which is one of a civ with twice the cities it can run well, or with no open site left on the whole map, joins the city it is in, or disbands if that city is at its size cap or starving. Outside a city it goes to the nearest of ours with a guard, or else the nearest, and disbands if it can get to none. With open land left that it can't get to, it goes home and waits. It looks again each turn. Off: `no-civ3-settler-end`.
+
+**Trial** (Monarch, all civs, seeds 21 to 24, 170 turns, per civ):
+
+| | cities | citizens | techs | buildings | captured | turns at war |
+|---|---|---|---|---|---|---|
+| Continents, both | 11.4 | 42.3 | 19.7 | 8.6 | 0.15 | 24.6 |
+| only the fresh ways | 11.1 | 42.4 | 20.1 | 11.6 | 0.25 | 21.2 |
+| only the settlers | 10.8 | 39.0 | 19.9 | 8.6 | 0.25 | 25.8 |
+| before | 10.9 | 40.2 | 20.0 | 7.5 | 0.30 | 25.9 |
+| Pangaea, both | 11.4 | 50.5 | 23.9 | 10.7 | 0.20 | 13.1 |
+| only the fresh ways | 11.4 | 52.2 | 24.3 | 13.2 | 0.17 | 8.9 |
+| only the settlers | 10.6 | 43.9 | 22.7 | 8.3 | 0.33 | 24.2 |
+| before | 10.6 | 43.0 | 22.8 | 6.7 | 0.23 | 26.3 |
+
+Four seeds are too few for the differences in captures and wars. AI civs seldom leave a city empty, so in eight more games (seeds 11 to 14) the old way passed one within a turn's reach only 3 times and the new way never; a human who leaves cities empty would meet it more often (not measured).
+
+Not settled: Civ3's settlers choose their site afresh each turn too; ours keep to theirs until it is spoiled.
