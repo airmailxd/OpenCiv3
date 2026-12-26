@@ -168,6 +168,10 @@ namespace C7Engine {
 		// assigns them afresh, managing moods with entertainers if need be.
 		// The citizens keep their nationalities.
 		internal static void ReassignAllCitizens(GameData gameData, City city) {
+			if (Civ3Citizens.On(city.owner)) {
+				Civ3Citizens.Manage(gameData, city, everyone: true);
+				return;
+			}
 			CitizenType defaultCitizen = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
 			List<Civilization> nationalities = city.residents.Select(r => r.nationality ?? city.owner.civilization).ToList();
 			// The resisters are the last citizens, and stay so (see

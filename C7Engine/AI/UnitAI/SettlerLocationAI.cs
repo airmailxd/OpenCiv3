@@ -90,8 +90,11 @@ namespace C7Engine {
 		// too close to a city (until a city is founded or destroyed) and each
 		// tile's yield score (until something its yields depend on changes).
 		// The results are the same as computing everything from scratch.
+		//
+		// The claimant is a transport of ours looking for a site for the
+		// settlers aboard: its own claim doesn't count.
 		public static Dictionary<Tile, float> GetScoredSettlerCandidates(Tile start, Player player, HashSet<Tile> excludedTiles = null,
-				int tideWaves = TideAI.MinSiteWaves) {
+				int tideWaves = TideAI.MinSiteWaves, MapUnit claimant = null) {
 			List<MapUnit> playerSettlers = player.units.FindAll(u => u.unitType.isSettler);
 			Dictionary<Tile, bool> invalidLocations = InvalidLocationMemo();
 			HashSet<Tile> tilesNearSettlerDestinations = null;
@@ -121,7 +124,7 @@ namespace C7Engine {
 				// Skip tiles near where our settlers are already heading, and
 				// excludedTiles (the tiles a settler failed to reach, issue
 				// #213).
-				tilesNearSettlerDestinations ??= civ3 != null ? Civ3SettlerClaims(playerSettlers) : TilesNearSettlerDestinations(playerSettlers, tide);
+				tilesNearSettlerDestinations ??= civ3 != null ? Civ3SettlerClaims(playerSettlers, player, claimant) : TilesNearSettlerDestinations(playerSettlers, tide);
 				if (tilesNearSettlerDestinations.Contains(t) || !t.IsAllowCities() || (excludedTiles != null && excludedTiles.Contains(t))) {
 					continue;
 				}
@@ -834,12 +837,17 @@ namespace C7Engine {
 
 		// The tiles Civ3's AI leaves to the settlers already on their way (see
 		// Civ3Sites.SettlerClaimDistance).
-		private static HashSet<Tile> Civ3SettlerClaims(List<MapUnit> playerSettlers) {
+		private static HashSet<Tile> Civ3SettlerClaims(List<MapUnit> playerSettlers, Player player, MapUnit claimant) {
 			HashSet<Tile> result = new();
 			foreach (MapUnit settler in playerSettlers) {
 				if (settler.currentAI is SettlerAI ai && ai.data.goal == SettlerAIData.SettlerGoal.BUILD_CITY
 						&& ai.data.destination != null && ai.data.destination != Tile.NONE) {
 					result.UnionWith(ai.data.destination.GetTilesWithinRankDistance(Civ3Sites.SettlerClaimDistance - 1));
+				}
+			}
+			foreach (MapUnit ship in player.units) {
+				if (ship != claimant && C7Engine.AI.UnitAI.Civ3TransportAI.SiteOf(ship) is Tile site) {
+					result.UnionWith(site.GetTilesWithinRankDistance(Civ3Sites.SettlerClaimDistance - 1));
 				}
 			}
 			return result;

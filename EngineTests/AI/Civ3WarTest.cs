@@ -362,6 +362,49 @@ public sealed class Civ3WarTest : IClassFixture<SaveGameFixture>, IDisposable {
 		Assert.Null(Civ3TransportAI.ShipFor(Spawn(us, "Infantry", port.location), port));
 	}
 
+	// A settler boards a transport, any soldier the port can spare joins it,
+	// and they land where the city is to be.
+	[Fact]
+	public async Task SettlersSailWithAGuardToTheirSite() {
+		(City port, _, MapUnit ship) = AcrossTheSea();
+		MapUnit settler = Spawn(us, "Settler", port.location), guard = Spawn(us, "Infantry", port.location);
+		Assert.Null(Civ3TransportAI.ShipFor(guard, port));
+		Assert.Equal(ship, Civ3TransportAI.ShipFor(settler, port));
+		settler.BoardTransport(ship);
+		Assert.Equal(ship, Civ3TransportAI.ShipFor(guard, port));
+		guard.BoardTransport(ship);
+
+		Civ3TransportAI.Site site = Civ3TransportAI.FindSite(ship, ship.Passengers());
+		Assert.NotNull(site);
+		Assert.Contains(site.water, site.tile.neighbors.Values);
+		await PlayUnits(site.turns + 3, ship);
+		Assert.Equal(site.tile, settler.location);
+		Assert.Equal(site.tile, guard.location);
+		Assert.False(settler.IsLoaded());
+	}
+
+	[Fact]
+	public async Task SettlersDoNotSailAlone() {
+		(City port, _, MapUnit ship) = AcrossTheSea();
+		MapUnit settler = Spawn(us, "Settler", port.location);
+		settler.BoardTransport(ship);
+		await PlayUnits(3, ship);
+		Assert.False(settler.IsLoaded());
+		Assert.Equal(port.location, settler.location);
+		Assert.Equal(port.location, ship.location);
+	}
+
+	[Fact]
+	public void SettlersFillHalfTheShip() {
+		(City port, _, MapUnit ship) = AcrossTheSea();
+		for (int i = 0; i < ship.Capacity() / 2; ++i) {
+			MapUnit settler = Spawn(us, "Settler", port.location);
+			Assert.Equal(ship, Civ3TransportAI.ShipFor(settler, port));
+			settler.BoardTransport(ship);
+		}
+		Assert.Null(Civ3TransportAI.ShipFor(Spawn(us, "Settler", port.location), port));
+	}
+
 	[Fact]
 	public async Task TroopsComeHomeWhenThereIsNoOneToFight() {
 		(City port, _, MapUnit ship) = AcrossTheSea();

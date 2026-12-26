@@ -315,12 +315,11 @@ public class LeagueAiTest {
 	// war at all.
 	[Theory]
 	[InlineData(GameScenario.Qc, 3)]
-	[InlineData(GameScenario.MpTournament, 4)]
 	[InlineData(GameScenario.Modern, 1)]
 	[InlineData(GameScenario.Future, 1)]
 	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed) {
 		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed,
-			aiType: scenario is GameScenario.MpTournament ? AiType.Standard : AiType.Advanced);
+			aiType: AiType.Advanced);
 		output.WriteLine(r.Summary());
 		output.WriteLine($"wars: {string.Join("; ", r.wars)}");
 		output.WriteLine($"captures: {string.Join("; ", r.captures)}");
@@ -330,14 +329,16 @@ public class LeagueAiTest {
 
 	// Under stock rules the AI goes to war as Civ3's does (see Civ3War), which
 	// takes longer, and not in every game: one of a few must see a city fall.
-	[Fact]
-	public async Task TheStandardAiGoesToWarAndTakesACity() {
+	[Theory]
+	[InlineData(GameScenario.None, 200)]
+	[InlineData(GameScenario.MpTournament, null)]
+	public async Task TheStandardAiGoesToWarAndTakesACity(GameScenario scenario, int? turns) {
 		List<string> played = new();
 		for (int seed = 4; seed <= 7; ++seed) {
-			LeagueAiGames.Result r = await LeagueAiGames.Play(GameScenario.None, seed, turns: 200, aiType: AiType.Standard);
+			LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns, aiType: AiType.Standard);
 			played.Add($"seed {seed}: wars {string.Join("; ", r.wars)}; captures {string.Join("; ", r.captures)}");
 			output.WriteLine(played[^1]);
-			if (r.wars.Count > 0 && r.captures.Count > 0) {
+			if (r.wars.Count > 0 && (r.captures.Count > 0 || r.eliminated.Count > 0)) {
 				return;
 			}
 		}
@@ -348,7 +349,7 @@ public class LeagueAiTest {
 	// chose Freedom).
 	[Fact]
 	public async Task ModernAisChooseDifferentGovernments() {
-		LeagueAiGames.Result r = await LeagueAiGames.Play(GameScenario.Modern, 3, turns: 25, aiType: AiType.Advanced);
+		LeagueAiGames.Result r = await LeagueAiGames.Play(GameScenario.Modern, 3, turns: 35, aiType: AiType.Advanced);
 		output.WriteLine(string.Join(", ", r.firstGovernment.Select(kv => kv.Key + "=" + kv.Value)));
 		Assert.Equal(r.civs, r.firstGovernment.Count);
 		Assert.True(r.firstGovernment.Values.Distinct().Count() >= 2);

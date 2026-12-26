@@ -170,95 +170,13 @@ namespace C7Engine.AI.UnitAI {
 			return enemies;
 		}
 
-		// Barbarians search for targets on every tile around them up to 6
-		// steps away. That is the intended rule, not what the shipped
-		// Conquests 1.22 executable does: "Barbarians can only search for
-		// targets on adjacent tiles or on tiles that are up to 12 steps
-		// directly SE or NW of their position. The intended behavior was for
-		// them to search for targets on all surrounding tiles up to 6 steps
-		// away." (https://github.com/maxpetul/C3X/blob/master/default.c3x_config.ini,
-		// "BARBARIAN DIAGONAL BUG"); "The error is that it's adding the dx
-		// distance to both the unit's x & y coordinates, instead of adding dx
-		// to x and dy to y." (Flintlock, reading ai_move_barbarian,
-		// https://forums.civfanatics.com/threads/c3x-exe-mod-including-bug-fixes-stack-bombard-and-much-more.666881/page-70#post-16434678).
-		// Players saw the bug in C3C: barbarians look "for anything on the
-		// NW/SE axis" "within 12 tiles" (TimBentley,
-		// https://forums.civfanatics.com/threads/barbarian-information.267101/).
-		// Before it, in vanilla 1.29f, "barbarian ai would appear to 'see'
-		// units up to and including six tiles away" in all directions
-		// (BlueSox14,
-		// https://forums.civfanatics.com/threads/hunting-down-the-barbarian-nw-se-axis-bug.674365).
-		// The project owner chose the intended behaviour over the bug (owner's
-		// decision, 2026-10-20), and then asked for the bug's reach as well:
-		// barbarians "should always attack a unit on their top-left or
-		// bottom-right diagonal" (owner's decision, 2026-10-21). We read that
-		// as the union of the two searches: every tile within 6 steps all
-		// round, and the stock game's NW/SE diagonal out to 12 steps, with a
-		// target on the diagonal always considered and taken before any
-		// other. That keeps what players learned to expect of C3C barbarians
-		// (TimBentley, above: "then for anything on the NW/SE axis") without
-		// leaving them blind to a unit one tile off it.
-		internal const int BARBARIAN_TARGET_RANGE = 6;
-		internal const int BARBARIAN_DIAGONAL_RANGE = 12;
-
-		// The stock game's diagonal: the tiles up to 12 steps directly SE and
-		// NW, nearest first, SE before NW ("goes SE before NW", TimBentley,
-		// above). The executable adds the same offset to x and y, which in
-		// Civ3's tile coordinates is the SE (both up) and NW (both down)
-		// diagonal.
-		internal static IEnumerable<Tile> BarbarianDiagonalTiles(Tile here) {
-			for (int d = 1; d <= BARBARIAN_DIAGONAL_RANGE; ++d) {
-				Tile se = here.map.tileAt(here.XCoordinate + d, here.YCoordinate + d);
-				if (se != Tile.NONE) {
-					yield return se;
-				}
-				Tile nw = here.map.tileAt(here.XCoordinate - d, here.YCoordinate - d);
-				if (nw != Tile.NONE) {
-					yield return nw;
-				}
-			}
-		}
-
 		// Returns the known tiles that may hold an enemy unit or city, in a
 		// stable order. Only the tiles enemies are on are worth scoring, so
 		// rather than scanning every known tile we look at where the enemies
-		// are (or, for barbarians, at the few tiles they search).
-		// The tiles a barbarian at the tile searches: every tile within
-		// BARBARIAN_TARGET_RANGE steps, nearest rows first. DistanceTo is
-		// (|dx| + |dy|) / 2 in tile coordinates, the number of steps, so the
-		// tiles in range form a diamond on the coordinate grid.
-		internal static IEnumerable<Tile> BarbarianSearchTiles(Tile here) {
-			int reach = 2 * BARBARIAN_TARGET_RANGE;
-			for (int dy = -reach; dy <= reach; ++dy) {
-				int width = reach - Math.Abs(dy);
-				for (int dx = -width; dx <= width; ++dx) {
-					if (dx == 0 && dy == 0) {
-						continue;
-					}
-					Tile t = here.map.tileAt(here.XCoordinate + dx, here.YCoordinate + dy);
-					if (t != Tile.NONE && t.DistanceTo(here) <= BARBARIAN_TARGET_RANGE) {
-						yield return t;
-					}
-				}
-			}
-		}
-
+		// are.
 		private static List<Tile> GetCandidateTiles(MapUnit unit, Player player, HashSet<Player> enemies) {
 			List<Tile> result = new();
 			HashSet<Tile> seen = new(ReferenceEqualityComparer.Instance);
-			Tile here = unit.location;
-
-			if (player.isBarbarians) {
-				if (here == null || here == Tile.NONE || here.map == null) {
-					return result;
-				}
-				foreach (Tile t in BarbarianDiagonalTiles(here).Concat(BarbarianSearchTiles(here))) {
-					if (player.tileKnowledge.isTileKnown(t) && seen.Add(t)) {
-						result.Add(t);
-					}
-				}
-				return result;
-			}
 
 			foreach (Player enemy in enemies) {
 				foreach (City c in enemy.cities) {
@@ -308,22 +226,7 @@ namespace C7Engine.AI.UnitAI {
 			// is a stable sort, so ties keep the enumeration order.
 			List<Tile> sortedTiles = scoredTiles.OrderByDescending(x => x.score).Select(x => x.tile).ToList();
 			PathingAlgorithm algorithm = PathingAlgorithmChooser.GetAlgorithm(unit);
-			TilePath path;
-			int index;
-			// A barbarian takes a reachable target on its NW/SE diagonal
-			// before any other (owner's decision, 2026-10-21; see
-			// BARBARIAN_TARGET_RANGE).
-			if (player.isBarbarians) {
-				HashSet<Tile> diagonal = new(BarbarianDiagonalTiles(unit.location), ReferenceEqualityComparer.Instance);
-				List<Tile> onDiagonal = sortedTiles.Where(diagonal.Contains).ToList();
-				if (onDiagonal.Count > 0) {
-					index = algorithm.FindFirstReachable(unit.location, onDiagonal, unit, out path);
-					if (index >= 0) {
-						return new CombatAIData { destination = onDiagonal[index], path = path };
-					}
-				}
-			}
-			index = algorithm.FindFirstReachable(unit.location, sortedTiles, unit, out path);
+			int index = algorithm.FindFirstReachable(unit.location, sortedTiles, unit, out TilePath path);
 			if (index < 0) {
 				return null;
 			}
@@ -360,7 +263,7 @@ namespace C7Engine.AI.UnitAI {
 			if (winChance < MIN_CHANCE_TO_ATTACK) {
 				return int.MinValue;
 			}
-			if (MapUnit.IsMapUnitValid(defender) && !player.isBarbarians
+			if (MapUnit.IsMapUnitValid(defender)
 					&& winChance < SURE_CHANCE && !EnoughForceNearby(unit, player, t, hasEnemyCity)) {
 				return int.MinValue;
 			}

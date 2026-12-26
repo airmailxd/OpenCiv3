@@ -128,6 +128,8 @@ public class SaveTests : IClassFixture<SaveGameFixture> {
 			// human's units, as AI bombers do in the WWII scenarios, before
 			// the human is made an AI too.
 			case MsgUnitMoved:
+			// Likewise they may take a city, as Japan takes Guam.
+			case MsgShowMilitaryAdvisorPopup:
 				return;
 			default:
 				throw new Exception($"Unexpected message to the UI: {msg}");

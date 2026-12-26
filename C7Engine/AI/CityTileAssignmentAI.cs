@@ -84,6 +84,10 @@ namespace C7Engine.AI {
 			if (context != null && context.city != city) {
 				throw new ArgumentException($"Assignment context is for {context.city}, not {city}");
 			}
+			if (Civ3Citizens.On(city.owner)) {
+				Civ3Citizens.Manage(gameData, city, everyone: manageMoods);
+				return;
+			}
 
 			int foodYield = context?.CurrentFoodYield() ?? city.CurrentFoodYield();
 
@@ -169,6 +173,9 @@ namespace C7Engine.AI {
 			List<CitizenType> specialists = city.owner.GetKnownSpecialists(gameData);
 			if (specialists.Count == 0) {
 				return false;
+			}
+			if (Civ3Citizens.On(city.owner)) {
+				return Civ3Citizens.Manage(gameData, city, everyone: true);
 			}
 			CitizenType entertainer = specialists.MaxBy(x => x.Luxuries);
 			// The resisters are the last citizens (see City.StartResistance).

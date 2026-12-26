@@ -115,7 +115,6 @@ public class EternalWarScenarioTest {
 		Assert.Equal("Knight", gameData.barbarianInfo.basicBarbarian.name);
 		Assert.Equal("Knight", gameData.barbarianInfo.advancedBarbarian.name);
 		Assert.Null(gameData.barbarianInfo.barbarianSeaUnitProto);
-		Assert.True(gameData.barbarianInfo.middleAgesUprisingHappened);
 	}
 
 	[Fact]

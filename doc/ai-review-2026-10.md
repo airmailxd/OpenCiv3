@@ -45,8 +45,7 @@ These figures compare the final code against Development, across the same 8 seed
 
 ## Still open
 
-- No seaborne or amphibious campaigns, so wars across water can't be fought. They now end in white peace instead.
-- Bombers don't support attacks; warships don't blockade or bombard enemy ports; there is no pillaging rule anywhere; nukes have no rule for when to escalate; units aren't upgraded by priority; healthy units never retreat from a stack that overwhelms them.
+- (The sea, air, pillaging and nuclear gaps first listed here are closed for the Standard AI; see the later sections.)
 - Research has a single goal (Monarchy) and then always picks the cheapest tech.
 - The choice between mine and irrigation ignores what the city needs (`terraforms.lua`).
 - The `StrategicAI` priority layer has no effect beyond the mass wake.
@@ -306,7 +305,7 @@ The Standard AI's soldiers now cross the sea by Civ3's rules (`Civ3TransportAI`;
 - **Plotting.** A war on a civ overseas now starts with the first attack, as on land, if a transport can get there. Otherwise it is still declared at once.
 
 Not Civ3's: settlers still sail as in `FerryAI`, idle transports still explore, and nobody boards a ship with nowhere to land. Armies and siege engines don't sail.
-
+Settlers sailed as in `FerryAI` and idle transports explored until 26 December (see the last section). Not Civ3's: nobody boards a ship with nowhere to land. Armies and siege engines don't sail.
 **Trial.** 4 Archipelago games of 200 turns, every civ an AI, same seeds, per civ: attacks 14.9 without and 20.8 with, units lost 10.9 and 16.9, cities taken 0.45 and 0.55, score 1265 and 1237. Four games are too few to tell the last two apart. 34 landings in these and 4 Continents games.
 
 ### The older rulings give way (2026-12-25)
@@ -482,3 +481,33 @@ With only the exploring switched, civs know 8% more tiles at turn 60 (507 / 467,
 In the four games to turn 540 with it all on, civs flew on average 24 to 151 bombing runs a game, but no airlift, drop or fortress was seen; those only show in `Civ3ForcesTest`. Civs could build helicopters and airports and chose bombers and armour instead. Civ3's own saves (COTM, 154 AI civs) look much the same: none of the 40 with the most techs has a helicopter or paratrooper, and 7 of the 154 have an airport, 15 in all. We build fewer airports than that: about one in all four games.
 
 Taking a city under stock rules is tested over up to four games of 200 turns (`TheStandardAiGoesToWarAndTakesACity`): Civ3's way of war doesn't take one in every game.
+
+## The last four gaps: citizens, nukes, settlers at sea and barbarians (26 December)
+
+All from the code of C3C 1.22, for the Standard AI unless it says otherwise.
+
+- **Citizens** (`Civ3Citizens`; 0x437000, 0x42d1e0). A tile is worth 16 a shield, 4 a food in a city that can grow, and 1 a commerce; a city short of food values food first; one that grows wants 2 food a turn over. The governor's emphasis multiplies these by 4. It is the human's city governor too, so it also places the citizens of human cities. Off: `no-civ3-citizens`.
+- **Nukes** (`NuclearAI.Civ3TargetValue`; 0x44e8e0, 0x462940, 0x462a20). Civ3's AI doesn't strike first: it nukes only a civ it is at war with, or plots against, that has used nuclear weapons on it or on anyone, or that it hates as much as it can hate anyone. It spares a city with a bystander in the blast. Tactical nukes without a target board a nuclear submarine, which lies within range of the best target. Off: `no-civ3-nukes`.
+- **Settlers at sea** (`SettlerAI.PlanAsCiv3`, `Civ3TransportAI`; 0x4619a0, 0x44ee40, 0x45c380). A settler goes to the best site within a few turns, or else to a transport, or else to the nearest site on its landmass. Settlers fill at most half a ship, which sails only with a soldier aboard as well, for the best site by its sea within a turn, or else eight, or else anywhere, and lands them right on it. One empty transport waits in port on each landmass; others explore and fight while the civ has no warship. Off: `no-civ3-settlers-at-sea`.
+- **Barbarians** (`BarbarianInteractions`, `Civ3WarAI_Barbarians`; 0x56c5a0, 0x56ba60, 0x56bda0, 0x56a220), for every game. See compendium 07, section 11. No switch.
+
+The code has idle units stroll only if `NoAIPatrol` is 0, and it is 1 unless the player's `conquests.ini` says otherwise (0x578be5), so ours no longer stroll.
+
+**Trial** (Monarch, all civs, the same four seeds for each row, 170 turns, per civ; "before" is `7f0ebd9d6`):
+
+| | cities | citizens | techs | buildings | tiles known |
+|---|---|---|---|---|---|
+| Continents, all of it | 11.3 | 47.5 | 19.4 | 12.3 | 792 |
+| without the citizens | 11.1 | 41.6 | 19.7 | 9.9 | 767 |
+| without the settlers at sea | 11.1 | 43.6 | 20.0 | 9.2 | 1012 |
+| before | 11.0 | 42.3 | 20.0 | 7.8 | 1029 |
+| Archipelago, all of it | 11.0 | 36.7 | 17.4 | 12.3 | 734 |
+| without the citizens | 10.9 | 33.6 | 17.6 | 9.3 | 730 |
+| without the settlers at sea | 11.4 | 40.0 | 18.9 | 11.8 | 1023 |
+| before | 11.5 | 37.1 | 18.9 | 10.5 | 960 |
+
+Citizens the Civ3 way are worth 9 to 14% more people. With transports waiting in port the civs know about a quarter less of the map, and on Archipelago are a tech or so behind; Civ3's do wait there, so it stays. Four seeds are too few for the smaller differences.
+
+Real Civ3 civs at Monarch and Emperor had 24 and 29 techs at turn 170, so ours are still slow. No game reached nuclear weapons; only the tests in `NuclearWeaponsTest` show those rules at work.
+
+Not settled: Civ3 wants at least four transports from a city under a condition we couldn't read (0x42e430, a call through the city's function table), so it isn't copied. A settler with nowhere to go joins the nearest city with room, where Civ3's joins the city it is in or disbands. No one boards a ship with nowhere to land them, where Civ3's would board and get off again.

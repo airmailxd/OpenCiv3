@@ -19,22 +19,41 @@ namespace C7Engine.AI.UnitAI {
 	// counts as twice as far), and puts them ashore on the free tile nearest
 	// that city. Units that may attack from a ship can land in a fight.
 	//
-	// The engine's own: settlers sail as in FerryAI, idle transports explore,
-	// and no one boards a ship that has nowhere to land them, where Civ3
-	// would have them board and get off again.
+	// Settlers board first, half as many as the ship holds, and then any
+	// soldier the port can spare. With a settler and a soldier aboard the ship
+	// looks for the best city site by its sea, among those within a turn, or
+	// else within eight, or else anywhere, and puts them ashore right on it
+	// (see SettlerAI for how settlers get to the port). Empty ones wait in
+	// port, one to a landmass, and a civ with no warship fights with those
+	// left over.
+	//
+	// The engine's own: no one boards a ship that has nowhere to land them,
+	// where Civ3 would have them board and get off again.
 	public class Civ3TransportAI : C7GameData.UnitAI {
 		private static readonly ILogger log = Log.ForContext<Civ3TransportAI>();
 
 		// Turns it off, for trials against it.
 		public const string Off = "no-civ3-landings";
 
+		// Turns the settlers' part of it off: they sail as in FerryAI, and
+		// idle transports explore.
+		public const string SettlersOff = "no-civ3-settlers-at-sea";
+
 		internal static bool On(Player player) => Civ3War.On(player) && !AiExperiments.Has(player, Off);
+
+		internal static bool TakesSettlers(Player player) => On(player) && !AiExperiments.Has(player, SettlersOff);
 
 		// Landmasses with fewer tiles count as twice as far (Civ3's 0x15).
 		private const int TinyLandmass = 21;
 
 		private TilePath path;
 		private string plan = "waiting";
+
+		// Plays the ship while it stands in for a warship.
+		private Civ3WarAI warship;
+
+		// Where it takes its settlers.
+		private Tile site;
 
 		internal sealed class Landing {
 			public City target;
@@ -46,6 +65,9 @@ namespace C7Engine.AI.UnitAI {
 			public int turn = -1;
 			public Tile from;
 			public Landing landing;
+			public int siteTurn = -1;
+			public Tile siteFrom;
+			public bool hasSite;
 		}
 
 		private static readonly ConditionalWeakTable<MapUnit, Outlook> outlooks = new();
@@ -53,7 +75,7 @@ namespace C7Engine.AI.UnitAI {
 		// Takes on one of our transports that has soldiers aboard, or could
 		// take some to an enemy. Null otherwise.
 		internal static Civ3TransportAI MaybeMake(MapUnit ship, Player player) {
-			return On(player) && IsTroopship(ship) && HasWork(ship) ? new Civ3TransportAI() : null;
+			return On(player) && IsTroopship(ship) && (TakesSettlers(player) || HasWork(ship)) ? new Civ3TransportAI() : null;
 		}
 
 		private static bool IsTroopship(MapUnit unit) => SeaRoutes.IsTransport(unit) && !unit.IsLoaded();
@@ -88,7 +110,17 @@ namespace C7Engine.AI.UnitAI {
 					continue;
 				}
 				List<MapUnit> aboard = ship.Passengers();
-				if (aboard.Any(u => u.unitType.isSettler)) {
+				int settlers = aboard.Count(u => u.unitType.isSettler);
+				if (unit.unitType.isSettler) {
+					if (TakesSettlers(unit.owner) && settlers < ship.Capacity() / 2 && HasSiteFor(ship, unit)) {
+						return ship;
+					}
+					continue;
+				}
+				if (settlers > 0) {
+					if (TakesSettlers(unit.owner) && IsSoldier(unit)) {
+						return ship;
+					}
 					continue;
 				}
 				if (!StockWarPlotting.IsOffensive(unit) && !unit.IsArmy()
@@ -100,6 +132,70 @@ namespace C7Engine.AI.UnitAI {
 				}
 			}
 			return null;
+		}
+
+		private static bool IsSoldier(MapUnit unit) => StockWarPlotting.IsOffensive(unit) || StockWarPlotting.IsDefensive(unit);
+
+		// Whether the ship has anywhere to take the settler, worked out once
+		// a turn.
+		private static bool HasSiteFor(MapUnit ship, MapUnit settler) {
+			Outlook outlook = outlooks.GetOrCreateValue(ship);
+			int turn = EngineStorage.gameData.turn;
+			if (outlook.siteTurn != turn || outlook.siteFrom != ship.location) {
+				outlook.siteTurn = turn;
+				outlook.siteFrom = ship.location;
+				outlook.hasSite = FindSite(ship, new() { settler }) != null;
+			}
+			return outlook.hasSite;
+		}
+
+		internal sealed class Site {
+			public Tile tile, water;
+			public int turns;
+		}
+
+		// The tile the ship makes for with settlers aboard, if it does, which
+		// other settlers leave alone (see Civ3Sites.SettlerClaimDistance).
+		internal static Tile SiteOf(MapUnit ship) {
+			return ship.currentAI is Civ3TransportAI { site: Tile site } && ship.Passengers().Any(u => u.unitType.isSettler) ? site : null;
+		}
+
+		// The best place by the ship's sea for a city: of those it reaches
+		// this turn, or else in 8 turns, or else at all. Null if none.
+		internal static Site FindSite(MapUnit ship, List<MapUnit> aboard) {
+			Player player = ship.owner;
+			Dictionary<Tile, int> sail = SeaRoutes.SailingDistances(ship);
+			Site[] best = new Site[3];
+			int[] most = new int[3];
+			foreach ((Tile t, float score) in SettlerLocationAI.GetScoredSettlerCandidates(ship.location, player, claimant: ship)) {
+				if (SiteAt(t, ship, aboard, sail) is not Site found) {
+					continue;
+				}
+				for (int stage = found.turns <= 1 ? 0 : found.turns <= 8 ? 1 : 2; stage < 3; ++stage) {
+					if (score > most[stage]) {
+						most[stage] = (int)score;
+						best[stage] = found;
+					}
+				}
+			}
+			return best[0] ?? best[1] ?? best[2];
+		}
+
+		// How the ship puts settlers ashore on the tile, or null if it can't.
+		private static Site SiteAt(Tile t, MapUnit ship, List<MapUnit> aboard, Dictionary<Tile, int> sail) {
+			Tile water = null;
+			foreach (Tile n in t.neighbors.Values) {
+				if (n != Tile.NONE && n.IsWater() && sail.TryGetValue(n, out int distance) && (water == null || distance < sail[water])) {
+					water = n;
+				}
+			}
+			if (water == null || t.IsImpassable() || t.unitsOnTile.Any(u => u.owner != ship.owner && u.IsSeenBy(ship.owner))
+					|| !aboard.Any(u => u.unitType.isSettler && u.unitType.CanMoveBetween(u.location, t))) {
+				return null;
+			}
+			int moves = Math.Max(1, ship.MaxMovementPoints());
+			int beyond = sail[water] - (int)ship.movementPoints.remaining;
+			return new Site { tile = t, water = water, turns = beyond <= 0 ? 1 : 1 + (beyond + moves - 1) / moves };
 		}
 
 		// Where the ship would land what it carries (or would carry), or null.
@@ -169,7 +265,8 @@ namespace C7Engine.AI.UnitAI {
 
 		C7GameData.UnitAI.MoveResult C7GameData.UnitAI.PlayTurnImpl(Player player, MapUnit ship) {
 			List<MapUnit> aboard = ship.Passengers();
-			if (aboard.Count == 0 && !CanInvade(ship)) {
+			bool settles = TakesSettlers(player);
+			if (aboard.Count == 0 && !settles && !CanInvade(ship)) {
 				return C7GameData.UnitAI.Result.Done;
 			}
 			City port = ship.location.cityAtTile is City c && c.owner == player ? c : null;
@@ -179,12 +276,41 @@ namespace C7Engine.AI.UnitAI {
 				return Wait(ship);
 			}
 			if (aboard.Count == 0) {
-				return AwaitTroops(ship, player, port);
+				return settles ? AwaitAnyone(ship, player, port) : AwaitTroops(ship, player, port);
+			}
+			if (settles && port != null && aboard.Any(u => u.unitType.isSettler) && !aboard.Any(IsSoldier)) {
+				// Settlers don't sail alone.
+				PutOff(ship, aboard.Where(u => u.unitType.isSettler));
+				aboard = ship.Passengers();
+				if (aboard.Count == 0) {
+					plan = "waiting for a guard for its settlers";
+					return Wait(ship);
+				}
 			}
 			// Those who boarded this turn, or are hurt and in port, hold it up.
 			if (port != null && aboard.Any(u => !u.movementPoints.canMove || u.hasAttackedThisTurn)) {
 				plan = "loading";
 				return Wait(ship);
+			}
+			if (settles && aboard.Any(u => u.unitType.isSettler)) {
+				if (ChooseSite(ship, player, aboard) is Site goal && (!hurt || goal.turns <= 1)) {
+					site = goal.tile;
+					plan = $"to settle {site}";
+					if (ship.location == goal.water || (ship.location.IsWater() && ship.location.neighbors.Values.Contains(site))) {
+						return C7GameData.UnitAI.MoveResult.MoveRequested(PutAshore(player, ship, site, site.ToString()));
+					}
+					return Sail(ship, goal.water);
+				}
+				site = null;
+				if (port == null) {
+					plan = "taking its settlers home";
+					return SailHome(ship, player);
+				}
+				PutOff(ship, aboard.Where(u => u.unitType.isSettler));
+				aboard = ship.Passengers();
+				if (aboard.Count == 0) {
+					return Wait(ship);
+				}
 			}
 			Landing landing = FindLanding(ship);
 			if (landing == null) {
@@ -192,17 +318,84 @@ namespace C7Engine.AI.UnitAI {
 				if (port == null) {
 					return SailHome(ship, player);
 				}
-				foreach (MapUnit u in aboard) {
-					u.UnboardTransport(ship);
-					u.currentAI = null;
-				}
+				PutOff(ship, aboard);
 				return Wait(ship);
 			}
 			plan = $"to land by {landing.target.name}";
 			if (ship.location == landing.water) {
-				return C7GameData.UnitAI.MoveResult.MoveRequested(PutAshore(player, ship, landing));
+				return C7GameData.UnitAI.MoveResult.MoveRequested(PutAshore(player, ship, landing.shore, landing.target.name));
 			}
 			return Sail(ship, landing.water);
+		}
+
+		// The site it was making for while that is still open, and otherwise
+		// the best now.
+		private Site ChooseSite(MapUnit ship, Player player, List<MapUnit> aboard) {
+			if (site != null && SettlerLocationAI.IsStillValidSite(site, player)
+					&& SiteAt(site, ship, aboard, SeaRoutes.SailingDistances(ship)) is Site same) {
+				return same;
+			}
+			site = null;
+			return FindSite(ship, aboard);
+		}
+
+		private static void PutOff(MapUnit ship, IEnumerable<MapUnit> units) {
+			foreach (MapUnit u in units.ToList()) {
+				u.UnboardTransport(ship);
+				u.Wake();
+				u.currentAI = null;
+			}
+		}
+
+		// An empty transport stays in port on a landmass with no other, or
+		// goes to one. Those left over fight as warships while the civ has
+		// none, and otherwise wait in any port with no transport.
+		private C7GameData.UnitAI.MoveResult AwaitAnyone(MapUnit ship, Player player, City port) {
+			plan = "waiting for passengers";
+			site = null;
+			bool transportIn(City c) => c.location.unitsOnTile.Any(u => u != ship && u.owner == player && SeaRoutes.IsTransport(u));
+			HashSet<int> served = player.cities.Where(transportIn).Select(c => c.location.continent).ToHashSet();
+			if (port != null && !served.Contains(port.location.continent)) {
+				return Wait(ship);
+			}
+			Dictionary<Tile, int> sail = SeaRoutes.SailingDistances(ship);
+			if (Berth(ship, player, sail, c => !served.Contains(c.location.continent)) is City lone) {
+				return Sail(ship, lone.location);
+			}
+			if (ship.unitType.attack > 0 && ship.unitType.defense > 0 && Civ3WarAI.ShipsOn(player) && !HasWarships(player)) {
+				plan = "standing in for a warship";
+				return C7GameData.UnitAI.MoveResult.MoveRequested(Fight(ship, player));
+			}
+			if (port != null && !transportIn(port)) {
+				return Wait(ship);
+			}
+			City berth = Berth(ship, player, sail, c => c != port && !transportIn(c));
+			return berth != null ? Sail(ship, berth.location) : port != null ? Wait(ship) : SailHome(ship, player);
+		}
+
+		private static bool HasWarships(Player player) {
+			return player.units.Any(Civ3WarAI.PlaysShip) || player.cities.Any(c => c.itemBeingProduced is UnitPrototype type && !SeaRoutes.IsTransport(type)
+				&& type.flags.Contains(C7GameData.Save.SaveUnitPrototype.Flag.AINavalPower));
+		}
+
+		private async Task<bool> Fight(MapUnit ship, Player player) {
+			Tile from = ship.location;
+			float moves = ship.movementPoints.remaining;
+			warship ??= new Civ3WarAI(ship, player);
+			bool alive = await warship.PlayTurnImpl(player, ship).PendingMove;
+			if (alive && PlayerAI.IsStillOurs(ship, player) && ship.location == from && ship.movementPoints.remaining == moves) {
+				ship.SkipTurn();
+			}
+			return alive && PlayerAI.IsStillOurs(ship, player);
+		}
+
+		// The nearest such port, and rather on a landmass with many of our
+		// cities, and the capital's.
+		private static City Berth(MapUnit ship, Player player, Dictionary<Tile, int> sail, Func<City, bool> suits) {
+			int capital = player.cities.Find(c => c.IsCapital())?.location.continent ?? -1;
+			int worth(City c) => (sail[c.location] + 100 / player.cities.Count(o => o.location.continent == c.location.continent))
+				* (c.location.continent != capital ? 2 : 1);
+			return player.cities.Where(c => sail.ContainsKey(c.location) && suits(c)).MinBy(worth);
 		}
 
 		// An empty transport waits in a port with no other: the nearest, and
@@ -214,10 +407,7 @@ namespace C7Engine.AI.UnitAI {
 				return Wait(ship);
 			}
 			Dictionary<Tile, int> sail = SeaRoutes.SailingDistances(ship);
-			int capital = player.cities.Find(c => c.IsCapital())?.location.continent ?? -1;
-			int worth(City c) => (sail[c.location] + 100 / player.cities.Count(o => o.location.continent == c.location.continent))
-				* (c.location.continent != capital ? 2 : 1);
-			City berth = player.cities.Where(c => c != port && sail.ContainsKey(c.location) && others(c) == 0).MinBy(worth);
+			City berth = Berth(ship, player, sail, c => c != port && others(c) == 0);
 			return berth != null ? Sail(ship, berth.location) : port != null ? Wait(ship) : SailHome(ship, player);
 		}
 
@@ -244,22 +434,22 @@ namespace C7Engine.AI.UnitAI {
 			return moved;
 		}
 
-		private static async Task<bool> PutAshore(Player player, MapUnit ship, Landing landing) {
-			TileDirection direction = ship.location.DirectionTo(landing.shore);
+		private static async Task<bool> PutAshore(Player player, MapUnit ship, Tile shore, string where) {
+			TileDirection direction = ship.location.DirectionTo(shore);
 			// Those that may fight their way ashore go first, then the
-			// attackers.
-			foreach (MapUnit u in ship.Passengers().OrderByDescending(u => u.unitType.isAmphibious).ThenByDescending(StockWarPlotting.IsOffensive).ToList()) {
+			// attackers, and settlers last.
+			foreach (MapUnit u in ship.Passengers().OrderBy(u => u.unitType.isSettler).ThenByDescending(u => u.unitType.isAmphibious).ThenByDescending(StockWarPlotting.IsOffensive).ToList()) {
 				if (!PlayerAI.IsStillOurs(u, player) || !u.movementPoints.canMove) {
 					continue;
 				}
-				bool foe = landing.shore.HasCity() && landing.shore.cityAtTile.owner != player || landing.shore.unitsOnTile.Any(o => o.owner != player && o.IsSeenBy(player));
+				bool foe = shore.HasCity() && shore.cityAtTile.owner != player || shore.unitsOnTile.Any(o => o.owner != player && o.IsSeenBy(player));
 				if (foe && !u.unitType.isAmphibious) {
 					continue;
 				}
-				if (landing.shore.cityAtTile is City city && Civ3War.Plots(player, city.owner)) {
+				if (shore.cityAtTile is City city && Civ3War.Plots(player, city.owner)) {
 					Civ3War.Declare(player, city.owner);
 				}
-				if (!u.CanEnter(landing.shore)) {
+				if (!u.CanEnter(shore)) {
 					continue;
 				}
 				u.Wake();
@@ -268,7 +458,7 @@ namespace C7Engine.AI.UnitAI {
 					u.currentAI = null;
 				}
 			}
-			log.Information("{Ship} landed at {Shore} by {City}, with {Left} still aboard", ship, landing.shore, landing.target.name, ship.PassengerCount());
+			log.Information("{Ship} landed at {Shore} by {City}, with {Left} still aboard", ship, shore, where, ship.PassengerCount());
 			if (PlayerAI.IsStillOurs(ship, player)) {
 				ship.SkipTurn();
 				return true;

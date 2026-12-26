@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using C7Engine.AI;
+using C7Engine.AI.UnitAI;
 using C7Engine.Pathing;
 using C7GameData;
 using C7GameData.AIData;
@@ -34,6 +35,8 @@ namespace C7Engine {
 				//If it's the starting settler, have it settle in place.  Otherwise, use an AI to find a location.
 				settlerAiData.destination = unit.location;
 				log.Information("No cities yet!  Set AI for unit to settler AI with destination of " + settlerAiData.destination);
+			} else if (Civ3TransportAI.TakesSettlers(player)) {
+				PlanAsCiv3(unit, player, settlerAiData);
 			} else {
 				settlerAiData.destination = SettlerLocationAI.FindSettlerLocation(unit.location, player);
 				// As in FindNewDestination, under Rising Tide.
@@ -54,6 +57,96 @@ namespace C7Engine {
 				// TODO: return the ranked list, so we can check paths here and avoid duplicate calculations.
 			}
 			return settlerAiData;
+		}
+
+		// Where Civ3's settlers go (0x4619a0): to the best site within a few
+		// turns; or else aboard a transport that will take them, here or in
+		// the nearest port of ours on the landmass; or else to the nearest
+		// site on the landmass; or else nowhere, until a transport comes. A
+		// civ with nowhere to settle, or twice the cities it can run well,
+		// has them join a city.
+		private static void PlanAsCiv3(MapUnit unit, Player player, SettlerAIData data) {
+			data.port = null;
+			data.ferry = null;
+			data.landing = null;
+			data.pathToDestination = null;
+			data.destination = null;
+			Dictionary<Tile, float> scores = player.cities.Count >= 2 * Math.Max(1, player.GetAdjustedOptimalCityNumber(EngineStorage.gameData)) ? new()
+				: SettlerLocationAI.GetScoredSettlerCandidates(unit.location, player, data.unreachableDestinations);
+			if (scores.Count == 0) {
+				data.goal = SettlerAIData.SettlerGoal.JOIN_CITY;
+				log.Information($"Settler {unit.id} of {player.civilization.name} has nowhere to settle and joins a city");
+				return;
+			}
+			PathingAlgorithm algorithm = PathingAlgorithmChooser.GetAlgorithm(unit);
+			Dictionary<Tile, float> ashore = scores.Where(s => s.Key.continent == unit.location.continent).ToDictionary(s => s.Key, s => s.Value);
+			Tile site = Civ3Sites.ChooseNear(unit.location, player, ashore);
+			if (site == null) {
+				List<Tile> ports = player.cities.Where(c => c.location.continent == unit.location.continent && Civ3TransportAI.ShipFor(unit, c) != null)
+					.Select(c => c.location).OrderBy(t => t.DistanceTo(unit.location)).ToList();
+				if (ports.Contains(unit.location)) {
+					data.goal = SettlerAIData.SettlerGoal.SAIL;
+					data.destination = unit.location;
+					return;
+				}
+				if (ports.Count > 0 && algorithm.FindFirstReachable(unit.location, ports, unit, out TilePath toPort) >= 0) {
+					data.goal = SettlerAIData.SettlerGoal.SAIL;
+					data.destination = toPort.destination;
+					data.pathToDestination = toPort;
+					log.Information($"Settler {unit.id} makes for the transport at {data.destination}");
+					return;
+				}
+				site = ashore.Count > 0 ? Civ3Sites.Choose(unit.location, player, ashore) : null;
+			}
+			if (site == null) {
+				data.goal = SettlerAIData.SettlerGoal.SAIL;
+				log.Information($"Settler {unit.id} waits for a transport");
+				return;
+			}
+			data.goal = SettlerAIData.SettlerGoal.BUILD_CITY;
+			data.destination = site;
+			data.pathToDestination = algorithm.PathFrom(unit.location, site, unit);
+			log.Information($"Settler {unit.id} goes to found a city at {site}");
+		}
+
+		// Boards a transport, or goes where there is one, or waits.
+		private C7GameData.UnitAI.MoveResult GoToSea(MapUnit unit, Player player) {
+			City port = data.destination?.cityAtTile;
+			if (port == null || port.owner != player || Civ3TransportAI.ShipFor(unit, port) == null) {
+				PlanAsCiv3(unit, player, data);
+				if (data.goal != SettlerAIData.SettlerGoal.SAIL) {
+					return C7GameData.UnitAI.Result.InProgress;
+				}
+				port = data.destination?.cityAtTile;
+			}
+			if (port != null && unit.location == port.location && Civ3TransportAI.ShipFor(unit, port) is MapUnit ship) {
+				// Its escort boards by itself, as any soldier there does.
+				if (data.escort?.currentAI is EscortAI escort) {
+					escort.data.unitToEscort = null;
+					data.escort.currentAI = null;
+					data.escort.Wake();
+				}
+				data.escort = null;
+				unit.Wake();
+				unit.BoardTransport(ship);
+				log.Information($"Settler {unit.id} boards {ship}");
+				unit.movementPoints.onConsumeAll();
+				return C7GameData.UnitAI.Result.InProgress;
+			}
+			if (port == null) {
+				unit.movementPoints.onConsumeAll();
+				return C7GameData.UnitAI.Result.InProgress;
+			}
+			if (WaitForEscort(unit, player) is C7GameData.UnitAI.MoveResult waits) {
+				return waits;
+			}
+			C7GameData.UnitAI.MoveResult moved = this.TryToMoveAlongPath(unit, ref data.pathToDestination);
+			if (moved.Result == C7GameData.UnitAI.Result.Error) {
+				data.destination = null;
+				unit.movementPoints.onConsumeAll();
+				return C7GameData.UnitAI.Result.InProgress;
+			}
+			return moved;
 		}
 
 		// Walks to the destination, or goes by sea when that is quicker by
@@ -108,7 +201,7 @@ namespace C7Engine {
 		C7GameData.UnitAI.MoveResult UnitAI.PlayTurnImpl(Player player, MapUnit unit) {
 			// Aboard a ferry, which does the moving. Whether the site is still
 			// open is looked at again ashore.
-			if (unit.IsLoaded() && data.port != null) {
+			if (unit.IsLoaded() && (data.port != null || data.goal == SettlerAIData.SettlerGoal.SAIL)) {
 				unit.movementPoints.onConsumeAll();
 				return C7GameData.UnitAI.Result.InProgress;
 			}
@@ -198,6 +291,8 @@ namespace C7Engine {
 					}
 				case SettlerAIData.SettlerGoal.JOIN_CITY:
 					return JoinCity(unit, player);
+				case SettlerAIData.SettlerGoal.SAIL:
+					return GoToSea(unit, player);
 			}
 
 			return C7GameData.UnitAI.Result.Done;
@@ -570,6 +665,11 @@ namespace C7Engine {
 				ferryAi.data.settler = null;
 			}
 			data.ferry = null;
+			if (Civ3TransportAI.TakesSettlers(player)) {
+				PlanAsCiv3(unit, player, data);
+				unit.movementPoints.onConsumeAll();
+				return C7GameData.UnitAI.Result.InProgress;
+			}
 
 			Tile newDestination = SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations);
 			// Under Rising Tide, with no site that lasts as long as we'd

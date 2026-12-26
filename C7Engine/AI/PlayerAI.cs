@@ -168,6 +168,10 @@ namespace C7Engine {
 		// grow again (it built an aqueduct), a city with no food to spare
 		// places them again for food.
 		private static void ReassignCitizensForGrowth(Player player, GameData gameData) {
+			if (Civ3Citizens.On(player)) {
+				// They are all placed afresh at the end of every turn.
+				return;
+			}
 			foreach (City city in player.cities) {
 				int surplus = city.FoodGrowthPerTurn();
 				bool canGrow = city.CanGrowPopulationByOne(gameData);

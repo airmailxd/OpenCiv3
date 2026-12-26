@@ -12,12 +12,8 @@ namespace C7Engine {
 	using System;
 	using System.Threading.Tasks;
 
-	// TODO: The AI state (plans, strategy, ..) should be stored somewhere in game state.
-	// For now, we have a stateless random AI.
-
+	// What each barbarian does is Civ3's: see Civ3WarAI_Barbarians.cs.
 	public static class BarbarianAI {
-
-		private static ILogger log = Log.ForContext<TurnHandling>();
 
 		public static async Task PlayTurn(Player player, GameData gameData) {
 			if (!player.isBarbarians) {
@@ -26,10 +22,6 @@ namespace C7Engine {
 
 			if (gameData.barbarianInfo.barbarianActivity == BarbarianActivity.None)
 				return;
-
-			var strategy = SelectStrategy(gameData.barbarianInfo.barbarianActivity);
-
-			// TODO: Band units into tribes, decide at the tribe level --> work together
 
 			// Units that spawned since the last update don't contribute to the
 			// active tiles yet.
@@ -43,7 +35,9 @@ namespace C7Engine {
 				if (!PlayerAI.IsStillOurs(unit, player)) {
 					continue;
 				}
-				await strategy.PlayUnitTurn(player, unit);
+				unit.Wake();
+				C7GameData.UnitAI ai = new Civ3WarAI(unit, player);
+				await ai.PlayTurn(player, unit);
 
 				// Moving already updates our knowledge (and the active tiles)
 				// for each tile entered, so the active tiles only need to be
@@ -54,24 +48,6 @@ namespace C7Engine {
 				if (player.tileKnowledge.knownTiles.Count != knownBefore) {
 					player.tileKnowledge.RecomputeActiveTiles();
 				}
-			}
-		}
-
-		private static IBarbarianStrategy SelectStrategy(BarbarianActivity barbarianActivity) {
-			switch (barbarianActivity) {
-				case BarbarianActivity.None:
-					throw new Exception("Cannot select an AI strategy for BarbarianActivity 'None'.");
-				case BarbarianActivity.Sedentary:
-					return new SedentaryStrategy();
-				case BarbarianActivity.Roaming:
-					return new RoamingStrategy();
-				case BarbarianActivity.Restless:
-					return new RestlessStrategy();
-				case BarbarianActivity.Raging:
-					return new RagingStrategy();
-				default:
-					log.Warning("Unknown BarbarianActivity. Defaulting to Sedentary.");
-					return new SedentaryStrategy();
 			}
 		}
 	}

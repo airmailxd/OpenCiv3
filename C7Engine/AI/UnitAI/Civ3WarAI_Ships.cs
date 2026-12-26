@@ -10,8 +10,8 @@ namespace C7Engine.AI.UnitAI {
 	// What Civ3's AI has its warships do (Unit_ai_move_naval_power_unit,
 	// 0x45a2e0): go with a transport or a carrier, attack what they can beat
 	// nearby, heal, bombard, close in on a city our army is at, explore, go
-	// after enemy ships anywhere on the sea, and otherwise cruise off our
-	// coast or lie in port. One ship holds each strait (see Civ3Chokepoints).
+	// after enemy ships anywhere on the sea, and otherwise lie off our
+	// coast or in port. One ship holds each strait (see Civ3Chokepoints).
 	public partial class Civ3WarAI {
 		// Turns it off, for trials against it.
 		public const string ShipsOff = "no-civ3-navy";
@@ -79,7 +79,7 @@ namespace C7Engine.AI.UnitAI {
 			if (ShipToHunt(sea) is Tile far && await Go(far)) {
 				return true;
 			}
-			return await Cruise(sea) || await MakeForPort(sea);
+			return Drift(sea) || await MakeForPort(sea);
 		}
 
 		// ---- With other ships ----
@@ -310,21 +310,11 @@ namespace C7Engine.AI.UnitAI {
 			return true;
 		}
 
-		// Every other turn an idle ship sails on a tile, never straight
-		// back nor far from our cities.
-		private async Task<bool> Cruise(int sea) {
-			if ((((unit.id.ToString()[^1] & 1) + EngineStorage.gameData.turn) & 1) != 0) {
-				return OurCityHere != null && Rest();
-			}
-			List<Tile> steps = unit.location.neighbors.Values.Where(t => IsOn(sea, t) && t != unit.previousLocation && unit.CanEnterPeacefully(t)
-				&& reach.TurnsTo(t, 1) >= 0 && player.cities.Any(c => c.location.DistanceTo(t) < 10)).ToList();
-			if (steps.Count == 0 || !await Go(steps[GameData.rng.Next(steps.Count)])) {
-				return false;
-			}
-			if (IsOurs(unit)) {
-				unit.SkipTurn();
-			}
-			return true;
+		// An idle ship stays where it is, unless it is far from our cities
+		// (see Idle).
+		private bool Drift(int sea) {
+			return unit.location.neighbors.Values.Any(t => IsOn(sea, t) && t != unit.previousLocation && unit.CanEnterPeacefully(t)
+				&& reach.TurnsTo(t, 1) >= 0 && player.cities.Any(c => c.location.DistanceTo(t) < 10)) && Rest();
 		}
 
 		private async Task<bool> MakeForPort(int sea) {

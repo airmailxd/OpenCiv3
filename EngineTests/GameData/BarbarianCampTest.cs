@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using C7Engine;
 using C7GameData;
 using EngineTests.Utils;
@@ -7,156 +8,181 @@ using Xunit;
 
 namespace EngineTests.GameData;
 
+// Barbarian camps, and what the barbarians do, by Civ3's rules (see
+// BarbarianInteractions and Civ3WarAI_Barbarians.cs).
 public class BarbarianCampTest : IClassFixture<SaveGameFixture> {
-	private readonly SaveGameFixture fixture;
+	private readonly C7GameData.GameData gameData;
+	private readonly Player barbarians;
+	private readonly List<Player> civs;
 
 	public BarbarianCampTest(SaveGameFixture fixture) {
-		this.fixture = fixture;
+		gameData = fixture.saveGame.ToGameData(fixture.behaviors);
+		EngineStorage.InitializeGameDataForTests(gameData);
+		gameData.barbarianInfo.barbarianActivity = BarbarianActivity.Raging;
+		barbarians = gameData.players.Single(p => p.isBarbarians);
+		civs = gameData.players.Where(p => !p.IsIndependent && !p.defeated && p.isIncludedInGame).ToList();
+	}
+
+	// Placeholder cities, which count but stand nowhere.
+	private void GiveCities(int count) {
+		foreach (Player civ in civs) {
+			while (civ.cities.Count < count) {
+				civ.cities.Add(new City(Tile.NONE, civ, "Test", gameData.ids.CreateID("city")));
+			}
+		}
+	}
+
+	private void Settle() {
+		foreach (Player civ in civs) {
+			CityInteractions.BuildCity(civ.units.First(u => u.unitType.isSettler).location, civ, civ.GetNextCityName());
+		}
+		GiveCities(2);
+	}
+
+	private Tile AddCamp() {
+		Tile site = gameData.map.tiles.First(t => BarbarianInteractions.IsCampSite(gameData, t));
+		BarbarianInteractions.AddCamp(gameData, site);
+		return site;
 	}
 
 	// A new map has no camps: Civ3's have none at the start (not one in
-	// hundreds of its maps, see MapGenParityTest), as camps only appear once
-	// every civ has settled and there are two cities per civ.
+	// hundreds of its maps, see MapGenParityTest).
 	[Fact]
 	public void TheMapStartsWithoutCamps() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
 		Assert.Empty(gameData.map.barbarianCamps);
 		Assert.DoesNotContain(gameData.map.tiles, t => t.hasBarbarianCamp);
 	}
 
 	[Fact]
-	public void EveryCampStartsWithABasicBarbarianDefender() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
-		foreach (Tile site in BarbarianInteractions.PossibleNewCampSites(gameData).Take(3)) {
-			BarbarianInteractions.AddCamp(gameData, site);
-		}
-		Assert.NotEmpty(gameData.map.barbarianCamps);
-
-		foreach (Tile camp in gameData.map.barbarianCamps) {
-			MapUnit defender = Assert.Single(camp.unitsOnTile);
-			Assert.True(defender.owner.isBarbarians);
-			Assert.Equal(gameData.barbarianInfo.basicBarbarian, defender.unitType);
-			Assert.Equal(gameData.barbarianInfo.maxHitpoints, defender.hitPointsRemaining);
-		}
-	}
-
-	// "The game starts spawning advanced instead of regular barbs when there
-	// are at least four cities per player on the map." (Flintlock, reading
-	// the 1.22 code, C3X thread post-16644538)
-	[Fact]
-	public void AdvancedBarbariansWaitForFourCitiesPerCiv() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
-		List<Player> civs = gameData.players.Where(p => !p.isBarbarians && !p.defeated && p.isIncludedInGame).ToList();
-		GiveEveryCivCities(gameData, 3);
-		Assert.False(BarbarianInteractions.AdvancedBarbariansAvailable(gameData));
-
-		// The count is over the whole map, so one civ's extra cities make up
-		// for another's.
-		GiveCities(gameData, civs[0], 3 + civs.Count);
-		Assert.True(BarbarianInteractions.AdvancedBarbariansAvailable(gameData));
+	public void ANewCampHasTwoBasicBarbarians() {
+		Settle();
+		Tile camp = AddCamp();
+		Assert.True(camp.hasBarbarianCamp);
+		Assert.Contains(camp, gameData.map.barbarianCamps);
+		Assert.Equal(BarbarianInteractions.NewCampUnits, camp.unitsOnTile.Count);
+		Assert.All(camp.unitsOnTile, u => {
+			Assert.True(u.owner.isBarbarians);
+			Assert.Equal(gameData.barbarianInfo.basicBarbarian, u.unitType);
+			Assert.Equal(gameData.barbarianInfo.maxHitpoints, u.hitPointsRemaining);
+		});
 	}
 
 	[Fact]
-	public void AdvancedBarbariansReplaceBasicOnes() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
-		Tile inland = gameData.map.tiles.First(t => t.IsLand() && !t.NeighborsWater());
-		for (int i = 0; i < 50; ++i) {
-			Assert.Equal(gameData.barbarianInfo.basicBarbarian,
-				BarbarianInteractions.SelectBarbarianUnitType(gameData.barbarianInfo, inland, advancedAllowed: false));
-			Assert.Equal(gameData.barbarianInfo.advancedBarbarian,
-				BarbarianInteractions.SelectBarbarianUnitType(gameData.barbarianInfo, inland, advancedAllowed: true));
-		}
+	public void CampsKeepAwayFromCivsSoldiersAndOneAnother() {
+		Settle();
+		Tile site = gameData.map.tiles.First(t => BarbarianInteractions.IsCampSite(gameData, t)
+			&& t.neighbors.Values.Any(n => n.IsLand() && n.unitsOnTile.Count == 0));
+		Tile next = site.neighbors.Values.First(n => n.IsLand() && n.unitsOnTile.Count == 0);
+
+		// A worker nearby doesn't keep them away, though it sees the place.
+		MapUnit worker = gameData.SpawnUnit(civs[0], gameData.unitPrototypes.First(p => p.name == "Worker"), next);
+		Assert.True(BarbarianInteractions.IsCampSite(gameData, site));
+		gameData.RemoveUnit(worker);
+		MapUnit warrior = gameData.SpawnUnit(civs[0], gameData.unitPrototypes.First(p => p.name == "Warrior"), next);
+		Assert.False(BarbarianInteractions.IsCampSite(gameData, site));
+		gameData.RemoveUnit(warrior);
+
+		next.owningCity = civs[0].cities[0];
+		Assert.False(BarbarianInteractions.IsCampSite(gameData, site));
+		next.owningCity = null;
+
+		BarbarianInteractions.AddCamp(gameData, site);
+		Assert.All(site.GetTilesWithinTileSquare(2), t => Assert.False(BarbarianInteractions.IsCampSite(gameData, t)));
 	}
 
 	[Fact]
-	public void CampsStopSpawningOnceFull() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
-		gameData.barbarianInfo.barbarianActivity = BarbarianActivity.Raging;
-		GiveEveryCivCities(gameData, 2);
-		// Few enough camps that filling them stays under the barbarians'
-		// unit limit.
-		while (gameData.map.barbarianCamps.Count * BarbarianInteractions.MaxUnitsPerCamp > BarbarianInteractions.MaxBarbarianUnits(gameData)) {
-			Tile camp = gameData.map.barbarianCamps[^1];
-			foreach (MapUnit unit in camp.unitsOnTile.ToList()) {
-				gameData.RemoveUnit(unit);
-			}
-			camp.hasBarbarianCamp = false;
-			gameData.map.barbarianCamps.Remove(camp);
+	public void NothingHappensUntilThereAreTwoCitiesPerCiv() {
+		GiveCities(1);
+		Assert.False(BarbarianInteractions.CampsAreActive(gameData));
+		for (int turn = 0; turn < 50; ++turn) {
+			BarbarianInteractions.DoTurn(gameData);
 		}
+		Assert.Empty(gameData.map.barbarianCamps);
+		GiveCities(2);
+		Assert.True(BarbarianInteractions.CampsAreActive(gameData));
+	}
 
-		for (int turn = 0; turn < 500; ++turn) {
-			BarbarianInteractions.SpawnBarbarians(gameData);
+	[Theory]
+	[InlineData(BarbarianActivity.None)]
+	[InlineData(BarbarianActivity.Sedentary)]
+	public void NothingHappensWithoutActiveBarbarians(BarbarianActivity activity) {
+		Settle();
+		gameData.barbarianInfo.barbarianActivity = activity;
+		for (int turn = 0; turn < 50; ++turn) {
+			BarbarianInteractions.DoTurn(gameData);
 		}
-
-		foreach (Tile camp in gameData.map.barbarianCamps) {
-			Assert.Equal(BarbarianInteractions.MaxUnitsPerCamp, camp.unitsOnTile.Count);
-		}
+		Assert.Empty(gameData.map.barbarianCamps);
+		Assert.Equal(0, BarbarianInteractions.UprisingUnitsPerCamp(activity));
 	}
 
 	[Fact]
-	public void CampsDontSpawnUntilACivHasASecondCity() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
-		gameData.barbarianInfo.barbarianActivity = BarbarianActivity.Raging;
-		GiveEveryCivCities(gameData, 1);
-
-		for (int turn = 0; turn < 500; ++turn) {
-			Assert.Equal(0, BarbarianInteractions.SpawnBarbarians(gameData));
+	public void CampsAppearUpToOnePerCiv() {
+		Settle();
+		for (int turn = 0; turn < 300; ++turn) {
+			BarbarianInteractions.DoTurn(gameData);
 		}
+		Assert.InRange(gameData.map.barbarianCamps.Count, 1, civs.Count);
 	}
 
-	[Fact]
-	public void SpawnRateScalesWithTheCivsThatHaveASecondCity() {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
-		List<Player> civs = gameData.players.Where(p => !p.isBarbarians && !p.defeated && p.isIncludedInGame).ToList();
-		Assert.True(civs.Count >= 2);
-
-		Assert.Equal(0f, BarbarianInteractions.SettledCivShare(gameData));
-		GiveCities(gameData, civs[0], 2);
-		Assert.Equal(1f / civs.Count, BarbarianInteractions.SettledCivShare(gameData), 4);
-		GiveEveryCivCities(gameData, 2);
-		Assert.Equal(1f, BarbarianInteractions.SettledCivShare(gameData));
-	}
-
-	// The barbarians field at most 2, 3 or 4 units per player on Roaming,
-	// Restless and Raging (CFC 267101).
 	[Theory]
 	[InlineData(BarbarianActivity.Roaming, 2)]
-	[InlineData(BarbarianActivity.Restless, 3)]
-	[InlineData(BarbarianActivity.Raging, 4)]
-	public void CampsStopSpawningAtTheBarbarianUnitLimit(BarbarianActivity activity, int perPlayer) {
-		C7GameData.GameData gameData = fixture.saveGame.ToGameData(fixture.behaviors);
+	[InlineData(BarbarianActivity.Restless, 4)]
+	[InlineData(BarbarianActivity.Raging, 6)]
+	public void CampsSendOutBarbariansUpToTheLimit(BarbarianActivity activity, int perCiv) {
+		Settle();
 		gameData.barbarianInfo.barbarianActivity = activity;
-		GiveEveryCivCities(gameData, 2);
-		int limit = perPlayer * BarbarianInteractions.NumPlayers(gameData);
-		Assert.Equal(limit, BarbarianInteractions.MaxBarbarianUnits(gameData));
-		Player barbarians = gameData.players.Single(p => p.isBarbarians);
-
-		// Plenty of camps, so the camps' own room isn't what stops them.
-		List<Tile> sites = BarbarianInteractions.PossibleNewCampSites(gameData);
-		for (int i = 0; i < sites.Count && gameData.map.barbarianCamps.Count * BarbarianInteractions.MaxUnitsPerCamp <= limit + 3; ++i) {
-			if (sites[i].neighbors.Values.All(n => !n.hasBarbarianCamp)) {
-				BarbarianInteractions.AddCamp(gameData, sites[i]);
-			}
-		}
-		Assert.True(gameData.map.barbarianCamps.Count * BarbarianInteractions.MaxUnitsPerCamp > limit);
-
+		AddCamp();
 		for (int turn = 0; turn < 2000; ++turn) {
 			BarbarianInteractions.SpawnBarbarians(gameData);
 		}
-		Assert.Equal(limit, barbarians.units.Count);
+		Assert.Equal(perCiv * civs.Count, barbarians.units.Count);
+		Assert.All(barbarians.units, u => Assert.Equal(gameData.barbarianInfo.basicBarbarian, u.unitType));
 	}
 
-	// Gives each civ placeholder cities, up to the count, which is all the
-	// spawn rate looks at.
-	private static void GiveEveryCivCities(C7GameData.GameData gameData, int count) {
-		foreach (Player player in gameData.players.Where(p => !p.isBarbarians)) {
-			GiveCities(gameData, player, count);
+	[Fact]
+	public void WithMoreThanFourCitiesPerCivTheAdvancedOnesCome() {
+		Settle();
+		GiveCities(4);
+		Assert.False(BarbarianInteractions.AdvancedBarbariansAvailable(gameData));
+		GiveCities(5);
+		Assert.True(BarbarianInteractions.AdvancedBarbariansAvailable(gameData));
+		AddCamp();
+		for (int turn = 0; turn < 500; ++turn) {
+			BarbarianInteractions.SpawnBarbarians(gameData);
 		}
+		Assert.Contains(barbarians.units, u => u.unitType == gameData.barbarianInfo.advancedBarbarian);
+		Assert.True(barbarians.units.Count(u => u.IsWaterUnit()) <= BarbarianInteractions.MaxShips(gameData));
 	}
 
-	private static void GiveCities(C7GameData.GameData gameData, Player player, int count) {
-		while (player.cities.Count < count) {
-			player.cities.Add(new City(Tile.NONE, player, "Test", gameData.ids.CreateID("city")));
-		}
+	private static Task Play(MapUnit unit) {
+		unit.Wake();
+		C7GameData.UnitAI ai = new C7Engine.AI.UnitAI.Civ3WarAI(unit, unit.owner);
+		return ai.PlayTurn(unit.owner, unit);
+	}
+
+	// The last barbarian stays in the camp; others march on a civ's unit
+	// six tiles away or nearer, and stay put with nobody there.
+	[Fact]
+	public async Task AllButTheLastMarchOnWhoeverIsNear() {
+		Settle();
+		static bool Open(Tile t) => t != Tile.NONE && t.IsLand() && !t.IsImpassable() && !t.HasCity() && t.unitsOnTile.Count == 0;
+		(Tile camp, Tile far) = (from t in gameData.map.tiles
+								 where BarbarianInteractions.IsCampSite(gameData, t)
+								 let next = t.neighbors.Values.Where(Open).SelectMany(n => n.neighbors.Values).Where(Open)
+									 .SelectMany(n => n.neighbors.Values).FirstOrDefault(n => Open(n) && n.DistanceTo(t) == 3 && n.continent == t.continent)
+								 where next != null
+								 orderby gameData.map.tiles.Where(n => n.HasCity() || n.unitsOnTile.Count > 0).Select(n => n.DistanceTo(t)).DefaultIfEmpty(99).Min() descending
+								 select (t, next)).First();
+		BarbarianInteractions.AddCamp(gameData, camp);
+		MapUnit one = camp.unitsOnTile[0], other = camp.unitsOnTile[1];
+		await Play(one);
+		Assert.Equal(camp, one.location);
+
+		gameData.SpawnUnit(civs[0], gameData.unitPrototypes.First(p => p.name == "Spearman"), far);
+		await Play(one);
+		Assert.NotEqual(camp, one.location);
+		Assert.True(one.location.DistanceTo(far) < 3);
+		await Play(other);
+		Assert.Equal(camp, other.location);
 	}
 }

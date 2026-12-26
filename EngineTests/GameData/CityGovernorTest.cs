@@ -58,6 +58,38 @@ public class CityGovernorTest : IClassFixture<SaveGameFixture>, System.IDisposab
 
 	private static int Entertainers(City city) => city.residents.Count(r => !r.citizenType.IsDefaultCitizen && r.citizenType.Luxuries > 0);
 
+	// Civ3's weights (see Civ3Citizens): shields count four times as much as
+	// food in a city that grows, and less than food under "emphasize food".
+	[Fact]
+	public void CitizensWorkByTheGovernorsWeights() {
+		(_, City city) = MakeCity();
+		(int food, int shields) Work(bool food, bool production) {
+			city.governor.emphasizeFood = food;
+			city.governor.emphasizeProduction = production;
+			Civ3Citizens.Manage(gameData, city, everyone: true);
+			Assert.Equal(city.residents.Count, city.residents.Select(r => r.tileWorked).Where(t => t != Tile.NONE).Distinct().Count());
+			return (city.residents.Sum(r => r.tileWorked.FoodYield(city).yield), city.residents.Sum(r => r.tileWorked.ProductionYield(city).yield));
+		}
+		(int food, int shields) fed = Work(true, false), working = Work(false, true);
+		Assert.True(fed.food >= working.food, $"{fed} {working}");
+		Assert.True(working.shields >= fed.shields, $"{fed} {working}");
+		// No free tile would have served better than one that is worked: a
+		// second look changes nothing.
+		Assert.False(Civ3Citizens.Manage(gameData, city, everyone: true));
+	}
+
+	[Fact]
+	public void ThoseWithNoTileToWorkBecomeSpecialists() {
+		(Player player, City city) = MakeCity();
+		CitizenType laborer = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
+		while (city.residents.Count <= 21) {
+			city.AddCitizen(new CityResident { city = city, nationality = player.civilization, citizenType = laborer });
+		}
+		Civ3Citizens.Manage(gameData, city, everyone: true);
+		Assert.All(city.residents, r => Assert.NotEqual(r.citizenType.IsDefaultCitizen, r.tileWorked == Tile.NONE));
+		Assert.Contains(city.residents, r => !r.citizenType.IsDefaultCitizen);
+	}
+
 	[Fact]
 	public void GovernorKeepsWarWearyCityOutOfDisorder() {
 		(Player player, City city) = MakeCity();

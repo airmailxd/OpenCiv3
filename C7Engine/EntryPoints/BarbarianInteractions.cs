@@ -6,11 +6,6 @@ using C7GameData;
 namespace C7Engine;
 
 public class BarbarianInteractions {
-	// Barbarians with nothing to do stay in their camp, so stop spawning at a
-	// camp once it holds this many units, rather than piling them up forever.
-	// TODO: Make configurable
-	internal const int MaxUnitsPerCamp = 3;
-
 	// The gold a civ earns for dispersing a barbarian camp.
 	// TODO: make this configurable
 	public const int CampDispersalGold = 25;
@@ -79,90 +74,171 @@ public class BarbarianInteractions {
 		}
 	}
 
-	// The barbarians' part of the end of a turn: new camps, then units
-	// from the camps.
+	// Civ3's rules for camps and the barbarians that come out of them, read
+	// from the Conquests 1.22 executable: 0x56c5a0 each turn, 0x56ba60 for a
+	// new camp and 0x56bda0 for an uprising. By activity level (1 Roaming, 2
+	// Restless, 3 Raging), with civs the number still in the game:
+	//   - Nothing happens on Sedentary, nor until the map has two cities per
+	//     civ.
+	//   - A camp sends out a land unit with a chance of 1 in 8, while the
+	//     barbarians have fewer than 2 * level * civs.
+	//   - Once the map has more than four cities per civ that is their
+	//     advanced unit, and a camp by the sea launches a ship with the same
+	//     chance, while they have fewer than level * civs / 2.
+	//   - Then, while there are fewer camps than civs, a new one appears (see
+	//     TryToAddCamp).
+	// This agrees with what players had found by testing (TimBentley,
+	// https://forums.civfanatics.com/threads/barbarian-information.267101/),
+	// but for the most barbarians on Restless and Raging, 3 and 4 per civ by
+	// that account.
+	private const int SpawnOdds = 8;
+	private const int CitiesPerCivForCamps = 2;
+	private const int CitiesPerCivForAdvancedBarbarians = 4;
+
+	// Barbarian ships and a landmass's camps need this much sea and land.
+	private const int SmallestSea = 21;
+	private const int SmallestLandmass = 75;
+
+	// How many barbarians a new camp has.
+	internal const int NewCampUnits = 2;
+
+	// The barbarians' part of the end of a turn.
 	public static void DoTurn(GameData gameData) {
-		MaybeStartUprisings(gameData);
-		MaybeAddCamp(gameData);
+		if (!CampsAreActive(gameData)) {
+			return;
+		}
 		SpawnBarbarians(gameData);
+		if (gameData.map.barbarianCamps.Count < NumPlayers(gameData)) {
+			TryToAddCamp(gameData);
+		}
 	}
 
-	// Barbarian uprisings: once, when the second civ reaches the Middle
-	// Ages, and again when the second reaches the Industrial Age.
-	//   "When the second civ leaves the ancient era there is a massive
-	//   barbarian uprising" (Scyphax,
-	//   https://forums.civfanatics.com/threads/dealing-with-the-massive-barbarian-uprising.42404/)
-	//   "Barbarian uprisings occur when 2 civs have hit the middle ages."
-	//   (Arrian) "if you still have uncolonized tiles by the time 2 civs
-	//   reach the industrial era... you will have a barb uprising too."
-	//   (Konquest02, https://apolyton.net/forum/miscellaneous/archives/civ3-strategy-archive/72550-barbarians-wtf-my-first-civ-iii-experience)
-	// The units come out of the camps: "On uprising, each camp existing at
-	// that time gets a number of units extra. The number depends on the
-	// selected level." (Lt. 'Killer' M.) "These units always seem to be
-	// horsemen" (ProPain), i.e. the advanced barbarian unit
-	// (https://forums.civfanatics.com/threads/barbarian-camps.42410/,
-	// and "the hordes appear in those camps when 2 civs have entered the
-	// middle age", Amask, https://forums.civfanatics.com/threads/barbarian-hordes.44003/).
-	// Camps only stand on unclaimed land, so an Industrial Age uprising
-	// comes to nothing once the land is settled, as Konquest02 says. Civ3
-	// announces it with "We have heard reports of a massive barbarian
-	// uprising near $CITY0!" (script.txt, SUMMARY_BARBARIAN_EXPLOSION_CITY).
-	// UNVERIFIED (no Civ3 source found): how many units each camp gets at
-	// each level. Players report 10 to 30+ horsemen in all, e.g. "4 packs
-	// of 8 horsemen", so these are guesses in that range. Also unverified
-	// is whether the Modern Era brings one too; it doesn't here.
-	public static int UprisingUnitsPerCamp(BarbarianActivity activity) {
-		return activity switch {
-			BarbarianActivity.Sedentary => 2,
-			BarbarianActivity.Roaming => 4,
-			BarbarianActivity.Restless => 6,
-			BarbarianActivity.Raging => 8,
-			_ => 0,
-		};
+	private static int Level(GameData gameData) => (int)gameData.barbarianInfo.barbarianActivity;
+
+	// The civs still in the game, barbarians aside.
+	public static int NumPlayers(GameData gameData) {
+		return gameData.players.Count(p => !p.IsIndependent && !p.defeated && p.isIncludedInGame);
 	}
 
-	// How many civs must reach an era to set off its uprising.
-	public const int CivsInEraForUprising = 2;
+	private static int Cities(GameData gameData) => gameData.players.Sum(p => p.cities.Count);
 
-	// The number of civs still in the game that have reached the era.
-	public static int CivsInEra(GameData gameData, int eraIndex) {
-		int count = 0;
-		foreach (Player player in gameData.players) {
-			if (!player.IsIndependent && !player.defeated && player.isIncludedInGame && player.EraIndex() >= eraIndex) {
-				++count;
+	public static bool CampsAreActive(GameData gameData) {
+		return Level(gameData) > 0 && Cities(gameData) >= CitiesPerCivForCamps * NumPlayers(gameData);
+	}
+
+	// Whether barbarians field their advanced unit yet.
+	public static bool AdvancedBarbariansAvailable(GameData gameData) {
+		return Cities(gameData) > CitiesPerCivForAdvancedBarbarians * NumPlayers(gameData);
+	}
+
+	public static int MaxLandUnits(GameData gameData) => 2 * Level(gameData) * NumPlayers(gameData);
+
+	public static int MaxShips(GameData gameData) => Level(gameData) * NumPlayers(gameData) / 2;
+
+	// Sends barbarians out of the camps. Returns how many.
+	public static int SpawnBarbarians(GameData gameData) {
+		Player barbarians = gameData.players.Find(p => p.isBarbarians);
+		if (barbarians == null || !CampsAreActive(gameData)) {
+			return 0;
+		}
+		BarbarianInfo info = gameData.barbarianInfo;
+		bool advanced = AdvancedBarbariansAvailable(gameData);
+		UnitPrototype land = (advanced ? info.advancedBarbarian : null) ?? info.basicBarbarian;
+		int spawned = 0;
+		foreach (Tile camp in gameData.map.barbarianCamps.ToList()) {
+			if (land != null && barbarians.units.Count(u => u.IsLandUnit()) < MaxLandUnits(gameData) && GameData.rng.Next(SpawnOdds) == 0) {
+				gameData.SpawnUnit(barbarians, land, camp);
+				++spawned;
+			}
+			if (advanced && info.barbarianSeaUnitProto != null && barbarians.units.Count(u => u.IsWaterUnit()) < MaxShips(gameData)
+					&& GameData.rng.Next(SpawnOdds) == 0 && LaunchShip(gameData, barbarians, camp)) {
+				++spawned;
 			}
 		}
-		return count;
-	}
-
-	// Sets off the Middle Ages and Industrial Age uprisings once each, when
-	// the second civ reaches the era. Returns the number of units spawned.
-	public static int MaybeStartUprisings(GameData gameData) {
-		BarbarianInfo info = gameData.barbarianInfo;
-		int spawned = 0;
-
-		bool middleAges = CivsInEra(gameData, EraUtils.GetEraIndex(EraUtils.MIDDLE_AGES_CVLPD)) >= CivsInEraForUprising;
-		if (info.middleAgesUprisingHappened == null) {
-			// Not checked before: an era already reached counts as done.
-			info.middleAgesUprisingHappened = middleAges;
-		} else if (middleAges && info.middleAgesUprisingHappened == false) {
-			info.middleAgesUprisingHappened = true;
-			spawned += StartUprising(gameData);
-		}
-
-		bool industrialAge = CivsInEra(gameData, EraUtils.GetEraIndex(EraUtils.INDUSTRIAL_AGE_CVLPD)) >= CivsInEraForUprising;
-		if (info.industrialAgeUprisingHappened == null) {
-			info.industrialAgeUprisingHappened = industrialAge;
-		} else if (industrialAge && info.industrialAgeUprisingHappened == false) {
-			info.industrialAgeUprisingHappened = true;
-			spawned += StartUprising(gameData);
-		}
-
 		return spawned;
 	}
 
-	// Every camp gets a band of advanced barbarians (normally horsemen), and
-	// each civ with a city nearest one of the camps hears of it.
+	private static bool LaunchShip(GameData gameData, Player barbarians, Tile camp) {
+		UnitPrototype ship = gameData.barbarianInfo.barbarianSeaUnitProto;
+		Tile berth = ship == null ? null : camp.FindInRing(1, t => t.IsWater() && gameData.map.ContinentSize(t.continent) >= SmallestSea
+			&& t.unitsOnTile.TrueForAll(u => u.owner == barbarians));
+		if (berth == null) {
+			return false;
+		}
+		gameData.SpawnUnit(barbarians, ship, berth);
+		return true;
+	}
+
+	// Looks at one tile in sixteen, at random, for a site for a camp, and
+	// places it on the first that will do. Returns its tile, or null. So a
+	// camp that is dispersed soon stands somewhere else: "the survivors will
+	// move to a new site in explored or unexplored territory and begin
+	// raiding from there" (Conquests Civilopedia, GCON_Barbarians).
+	public static Tile TryToAddCamp(GameData gameData) {
+		List<Tile> tiles = gameData.map.tiles;
+		for (int i = tiles.Count / 16; i > 0; --i) {
+			Tile tile = tiles[GameData.rng.Next(tiles.Count)];
+			if (IsCampSite(gameData, tile)) {
+				AddCamp(gameData, tile);
+				return tile;
+			}
+		}
+		return null;
+	}
+
+	// Whether a new camp may stand on the tile (0x56ba60 and 0x602cb0): empty
+	// land of a landmass with a city on it, away from every civ's borders and
+	// other camps, farther on larger maps, with no civ's soldiers within two
+	// tiles. That a civ can see the tile doesn't matter.
+	// UNVERIFIED: that it can't be on mountains or volcanoes; the executable
+	// tests a flag of the tile we haven't identified.
+	public static bool IsCampSite(GameData gameData, Tile tile) {
+		GameMap map = gameData.map;
+		if (!tile.IsLand() || tile.hasBarbarianCamp || tile.hasGoodyHut || tile.HasCity() || tile.HasColony() || tile.unitsOnTile.Count > 0
+				|| tile.YCoordinate == 0 || tile.YCoordinate == map.numTilesTall - 1
+				|| tile.overlayTerrainType.Key is "volcano" or "mountains" || map.ContinentSize(tile.continent) < SmallestLandmass) {
+			return false;
+		}
+		int size = (map.numTilesWide + map.numTilesTall) / 2;
+		if (tile.GetTilesWithinTileSquare(Math.Min(4, size / 100) + 1).Any(t => t.OwningPlayer() != null)
+				|| tile.GetTilesWithinTileSquare(Math.Min(4, size / 25) + 2).Any(t => t.hasBarbarianCamp)
+				|| tile.GetTilesWithinTileSquare(2).Any(t => t.unitsOnTile.Any(u => !u.owner.isBarbarians && u.unitType.attack + u.unitType.defense > 0))) {
+			return false;
+		}
+		return gameData.cities.Any(c => c.location.continent == tile.continent);
+	}
+
+	public static void AddCamp(GameData gameData, Tile tile) {
+		tile.hasBarbarianCamp = true;
+		gameData.map.barbarianCamps.Add(tile);
+		Player barbarians = gameData.players.Find(p => p.isBarbarians);
+		if (barbarians != null && gameData.barbarianInfo.basicBarbarian != null) {
+			for (int i = 0; i < NewCampUnits; ++i) {
+				gameData.SpawnUnit(barbarians, gameData.barbarianInfo.basicBarbarian, tile);
+			}
+		}
+	}
+
+	// The barbarians each camp gets in an uprising: 8, 16 or 24, as players
+	// report ("each encampment will put out 24 horsemen on 'raging.'",
+	// https://codehappy.net/apolyton/threads/57058-1.htm).
+	public static int UprisingUnitsPerCamp(BarbarianActivity activity) => Math.Max(0, 8 * (int)activity);
+
+	// Barbarian uprisings: when a civ enters an era that makes it one of
+	// exactly two there (0x56a220), "at the time the 2nd civ advances to a new
+	// age, per Soren" (Jaybe, in the thread above). Returns the number of
+	// barbarians.
+	public static int OnNewEra(GameData gameData, Player player) {
+		if (gameData.turn <= 0 || player.IsIndependent) {
+			return 0;
+		}
+		int there = gameData.players.Count(p => !p.IsIndependent && !p.defeated && p.isIncludedInGame && p.eraCivilopediaName == player.eraCivilopediaName);
+		return there == 2 ? StartUprising(gameData) : 0;
+	}
+
+	// New camps appear, up to one per civ, and then every camp gets a band of
+	// advanced barbarians (normally horsemen) and by the sea a ship. Each civ
+	// with a city nearest one of the camps hears of it.
 	public static int StartUprising(GameData gameData) {
 		Player barbarians = gameData.players.Find(p => p.isBarbarians);
 		BarbarianInfo info = gameData.barbarianInfo;
@@ -170,6 +246,9 @@ public class BarbarianInteractions {
 		UnitPrototype unitType = info.advancedBarbarian ?? info.basicBarbarian;
 		if (barbarians == null || perCamp <= 0 || unitType == null) {
 			return 0;
+		}
+		for (int i = NumPlayers(gameData) - gameData.map.barbarianCamps.Count; i > 0; --i) {
+			TryToAddCamp(gameData);
 		}
 
 		int spawned = 0;
@@ -179,339 +258,22 @@ public class BarbarianInteractions {
 				gameData.SpawnUnit(barbarians, unitType, camp);
 				++spawned;
 			}
-
-			City nearest = null;
-			foreach (Player player in gameData.players) {
-				if (player.IsIndependent) {
-					continue;
-				}
-				foreach (City city in player.cities) {
-					if (nearest == null || city.location.DistanceTo(camp) < nearest.location.DistanceTo(camp)) {
-						nearest = city;
-					}
-				}
+			if (LaunchShip(gameData, barbarians, camp)) {
+				++spawned;
 			}
+			City nearest = gameData.cities.Where(c => !c.owner.IsIndependent).MinBy(c => c.location.DistanceTo(camp));
 			if (nearest != null) {
 				toldOf.TryAdd(nearest.owner, nearest);
 			}
 		}
 
+		// Civ3's news: "We have heard reports of a massive barbarian uprising
+		// near $CITY0!" (script.txt, SUMMARY_BARBARIAN_EXPLOSION_CITY).
 		foreach ((Player player, City city) in toldOf) {
 			if (player.IsToldNews) {
 				new MsgShowMilitaryAdvisorPopup(player, $"We have heard reports of a massive barbarian uprising near {city.name}!", happy: false).send();
 			}
 		}
 		return spawned;
-	}
-
-	// New barbarian camps appear during the game, and dispersed ones are
-	// replaced, wherever no civ can see:
-	//   "They always appear in the place which no unit can see at the
-	//   moment but it can be in explored terrain as well. They also
-	//   regenerate, that means when somebody disperses a camp, another one
-	//   is created (assuming there is available place in the fog of war)."
-	//   (Gen, https://forums.civfanatics.com/threads/barbarian-camps.42410/)
-	// The Civ3 Civilopedia (GCON_Barbarians) agrees: after a camp is
-	// destroyed "the survivors will move to a new site in explored or
-	// unexplored territory and begin raiding from there". Camps can't stand
-	// inside a civ's borders (see DisperseCampsWithinBorders), so they only
-	// appear on unowned land.
-	// UNVERIFIED (no Civ3 source found): how often a camp appears at each
-	// barbarian activity level. These per-turn chances are guesses, rolled
-	// once a turn, with the camp spacing rules of map generation limiting
-	// how many there can be. Also unverified is ProPain's observation in the
-	// same thread that only military units keep camps away; here any unit
-	// or city's sight does.
-	public static double NewCampChance(BarbarianActivity activity) {
-		return activity switch {
-			BarbarianActivity.Sedentary => 0.02,
-			BarbarianActivity.Roaming => 0.04,
-			BarbarianActivity.Restless => 0.06,
-			BarbarianActivity.Raging => 0.08,
-			_ => 0,
-		};
-	}
-
-	// Limits on camps and barbarians, from community testing (TimBentley,
-	// https://forums.civfanatics.com/threads/barbarian-information.267101/):
-	//   "No barb camps will appear until everyone has settled and there are
-	//   at least (2*NumPlayers) cities." "The maximum number of camps is the
-	//   number of players". The maximum number of barbarians is "2, 3, or 4"
-	//   "(for roaming, restless, and raging) * NumPlayers."
-	// NumPlayers is taken as the civs still in the game, barbarians aside.
-	// UNVERIFIED: the post gives no unit limit for Sedentary barbarians, so
-	// they have none here.
-	public static int NumPlayers(GameData gameData) {
-		int count = 0;
-		foreach (Player player in gameData.players) {
-			if (!player.IsIndependent && !player.defeated && player.isIncludedInGame) {
-				++count;
-			}
-		}
-		return count;
-	}
-
-	// The most camps there may be: one per player.
-	public static int MaxCamps(GameData gameData) {
-		return NumPlayers(gameData);
-	}
-
-	// Whether new camps may appear yet: once every civ has a city, and there
-	// are at least two cities per player.
-	public static bool CampsMayAppear(GameData gameData) {
-		int cities = 0;
-		foreach (Player player in gameData.players) {
-			if (player.IsIndependent || player.defeated || !player.isIncludedInGame) {
-				continue;
-			}
-			if (player.cities.Count == 0) {
-				return false;
-			}
-			cities += player.cities.Count;
-		}
-		return cities >= 2 * NumPlayers(gameData);
-	}
-
-	// The most barbarian units camps may spawn up to, or -1 for no limit.
-	public static int MaxBarbarianUnits(GameData gameData) {
-		int perPlayer = gameData.barbarianInfo.barbarianActivity switch {
-			BarbarianActivity.Roaming => 2,
-			BarbarianActivity.Restless => 3,
-			BarbarianActivity.Raging => 4,
-			_ => -1,
-		};
-		return perPlayer < 0 ? -1 : perPlayer * NumPlayers(gameData);
-	}
-
-	// Rolls for a new barbarian camp and places it if the roll succeeds and
-	// there is a suitable tile, while there are fewer camps than the limit
-	// and enough cities (see MaxCamps and CampsMayAppear). Returns the new
-	// camp's tile, or null.
-	public static Tile MaybeAddCamp(GameData gameData) {
-		double chance = NewCampChance(gameData.barbarianInfo.barbarianActivity);
-		if (chance <= 0 || GameData.rng.NextDouble() >= chance) {
-			return null;
-		}
-		if (gameData.map.barbarianCamps.Count >= MaxCamps(gameData) || !CampsMayAppear(gameData)) {
-			return null;
-		}
-		List<Tile> sites = PossibleNewCampSites(gameData);
-		if (sites.Count == 0) {
-			return null;
-		}
-		Tile site = sites[GameData.rng.Next(sites.Count)];
-		AddCamp(gameData, site);
-		return site;
-	}
-
-	// A camp a unit has destroyed moves elsewhere: "By destroying a tribal
-	// village you can stop the raids from that village. But the survivors
-	// will move to a new site in explored or unexplored territory and begin
-	// raiding from there." (Conquests Civilopedia, GCON_Barbarians). The new
-	// camp goes on a random site where one may appear (see
-	// PossibleNewCampSites), within the limit on camps. Camps dispersed by
-	// borders or a new city don't move. Returns the new camp's tile, or null.
-	// UNVERIFIED: whether the move waits for the conditions for new camps
-	// (CampsMayAppear); here it doesn't, as the tribe already had a camp.
-	public static Tile RelocateCamp(GameData gameData) {
-		BarbarianActivity activity = gameData.barbarianInfo.barbarianActivity;
-		if (activity is BarbarianActivity.None or BarbarianActivity.Sedentary) {
-			return null;
-		}
-		if (gameData.map.barbarianCamps.Count >= MaxCamps(gameData)) {
-			return null;
-		}
-		List<Tile> sites = PossibleNewCampSites(gameData);
-		if (sites.Count == 0) {
-			return null;
-		}
-		Tile site = sites[GameData.rng.Next(sites.Count)];
-		AddCamp(gameData, site);
-		return site;
-	}
-
-	// Places a camp on the tile, guarded like the camps placed with the map
-	// by a basic barbarian unit.
-	public static void AddCamp(GameData gameData, Tile tile) {
-		tile.hasBarbarianCamp = true;
-		gameData.map.barbarianCamps.Add(tile);
-		Player barbarians = gameData.players.Find(p => p.isBarbarians);
-		if (barbarians != null && gameData.barbarianInfo.basicBarbarian != null) {
-			gameData.SpawnUnit(barbarians, gameData.barbarianInfo.basicBarbarian, tile);
-		}
-	}
-
-	// The tiles a new camp may appear on: unowned land, empty of units,
-	// cities and goody huts, that no civ can see, which meet the terrain and
-	// spacing rules of the camps placed with the map.
-	public static List<Tile> PossibleNewCampSites(GameData gameData) {
-		List<Player> civs = gameData.players.Where(p => !p.IsIndependent && !p.defeated).ToList();
-		foreach (Player civ in civs) {
-			civ.tileKnowledge.RecomputeActiveTiles();
-		}
-
-		// The continents' sizes aren't kept with a saved game, so count them.
-		Dictionary<int, int> continentSizes = new();
-		foreach (Tile t in gameData.map.tiles) {
-			continentSizes.TryGetValue(t.continent, out int size);
-			continentSizes[t.continent] = size + 1;
-		}
-
-		int spacing = gameData.rules?.MaxRankOfBarbarianCampTiles ?? 0;
-		List<Tile> result = new();
-		foreach (Tile t in gameData.map.tiles) {
-			if (!t.IsLand() || t.hasBarbarianCamp || t.hasGoodyHut || t.cityAtTile != null
-				|| t.owningCity != null || t.unitsOnTile.Count > 0) {
-				continue;
-			}
-			if (civs.Exists(civ => civ.tileKnowledge.isActiveTile(t))) {
-				continue;
-			}
-			if (MapGenerator.IsCampSiteSuitable(t, c => continentSizes.GetValueOrDefault(c), spacing)) {
-				result.Add(t);
-			}
-		}
-		return result;
-	}
-
-	public static int SpawnBarbarians(GameData gameData) {
-		Player barbPlayer = gameData.players.Find(player => player.isBarbarians);
-		var activity = gameData.barbarianInfo.barbarianActivity;
-
-		if (activity == BarbarianActivity.None)
-			return 0;
-
-		// Each camp has a chance to spawn a unit each turn, set by the
-		// barbarian activity level, and held back while civs are still
-		// founding their second city.
-		var spawnRate = DetermineSpawnRate(activity) * SettledCivShare(gameData);
-		if (spawnRate <= 0) {
-			return 0;
-		}
-		int barbariansSpawned = 0;
-		bool advancedAllowed = AdvancedBarbariansAvailable(gameData);
-		// No more come out of the camps once the barbarians have as many
-		// units as the limit (see MaxBarbarianUnits).
-		int maxUnits = MaxBarbarianUnits(gameData);
-		int units = barbPlayer?.units.Count ?? 0;
-		foreach (Tile camp in gameData.map.barbarianCamps.ToList()) {
-			if (maxUnits >= 0 && units >= maxUnits) {
-				break;
-			}
-			if (camp.unitsOnTile.Count >= MaxUnitsPerCamp) {
-				continue;
-			}
-			if (GameData.rng.NextDouble() >= spawnRate) {
-				continue;
-			}
-
-			UnitPrototype unitType = SelectBarbarianUnitType(gameData.barbarianInfo, camp, advancedAllowed);
-			Tile tile = SelectSpawnTile(barbPlayer, camp, unitType);
-			if (tile != null) {
-				gameData.SpawnUnit(barbPlayer, unitType, tile);
-				++barbariansSpawned;
-				++units;
-			}
-		}
-
-		return barbariansSpawned;
-	}
-
-	// The share of civs still in the game that have at least two cities.
-	// Barbarians spawn at their full rate once every civ has, and not at all
-	// until one has, so they don't overrun civs that are just starting out.
-	public static float SettledCivShare(GameData gameData) {
-		int civs = 0, settled = 0;
-		foreach (Player player in gameData.players) {
-			if (player.IsIndependent || player.defeated || !player.isIncludedInGame) {
-				continue;
-			}
-			++civs;
-			if (player.cities.Count >= 2) {
-				++settled;
-			}
-		}
-		return civs == 0 ? 1 : (float)settled / civs;
-	}
-
-	/// <summary>
-	/// Apply barbarian activity level to barbarian unit spawn rate. Currently NOT based on Civ3 values.
-	/// TODO: Make configurable
-	/// TODO: Determine what these values are in Civ3 (could be a constant across all) 
-	/// </summary>
-	private static float DetermineSpawnRate(BarbarianActivity activity) {
-		switch (activity) {
-			case BarbarianActivity.None:
-				return 0;
-			case BarbarianActivity.Sedentary:
-				return 0.03f;
-			case BarbarianActivity.Roaming:
-				return 0.05f;
-			case BarbarianActivity.Restless:
-				return 0.08f;
-			case BarbarianActivity.Raging:
-				return 0.12f;
-			default:
-				throw new ArgumentOutOfRangeException(nameof(activity), activity, null);
-		}
-
-	}
-
-	// Barbarians field their advanced unit (normally horsemen) instead of
-	// the basic one once the map has four cities per civ. Flintlock, reading
-	// the 1.22 code (https://forums.civfanatics.com/threads/c3x-exe-mod-including-bug-fixes-stack-bombard-and-much-more.666881/post-16644538):
-	// "The game starts spawning advanced instead of regular barbs when there
-	// are at least four cities per player on the map." That replaces the
-	// earlier community rule, "once two civs know horseback riding, Barb
-	// camps can spawn horsemen" (Padma,
-	// https://forums.civfanatics.com/threads/barbarian-horsemen.50956/).
-	public const int CitiesPerCivForAdvancedBarbarians = 4;
-
-	// Whether barbarians field their advanced unit yet. The players counted
-	// are the civs still in the game; barbarian cities count among the
-	// cities.
-	public static bool AdvancedBarbariansAvailable(GameData gameData) {
-		int civs = 0;
-		int cities = 0;
-		foreach (Player player in gameData.players) {
-			cities += player.cities.Count;
-			if (!player.IsIndependent && !player.defeated && player.isIncludedInGame) {
-				++civs;
-			}
-		}
-		return cities >= CitiesPerCivForAdvancedBarbarians * civs;
-	}
-
-	// The unit a camp spawns: a sea unit now and then from a coastal camp,
-	// otherwise the basic barbarian, or the advanced one once it is
-	// available ("advanced instead of regular barbs", above). Civ3 uses only
-	// the RULE's basic and advanced barbarian and barbarian sea unit
-	// (https://forums.civfanatics.com/threads/barbarians-best-way-to-upgrade.47200/).
-	public static UnitPrototype SelectBarbarianUnitType(BarbarianInfo barbInfo, Tile tile, bool advancedAllowed = true) {
-		// Coastal camps have a 20% chance of spawning a sea unit, if the
-		// rules give barbarians one
-		if (barbInfo.barbarianSeaUnitProto != null && tile.NeighborsWater() && GameData.rng.Next(100) < 20) {
-			return barbInfo.barbarianSeaUnitProto;
-		}
-		return advancedAllowed && barbInfo.advancedBarbarian != null ? barbInfo.advancedBarbarian : barbInfo.basicBarbarian;
-	}
-
-	public static Tile SelectSpawnTile(Player player, Tile camp, UnitPrototype unitType) {
-		// Spawn land units at the camp
-		if (unitType.IsLandUnit())
-			return camp;
-
-		// Spawn sea units on a coast tile, but not in a lake or on a tile occupied by another player
-		bool CanSpawnSeaUnits(Tile t) =>
-			t.IsCoast() && !t.isFreshWater && t.unitsOnTile.TrueForAll(u => u.owner == player);
-
-		if (unitType.IsSeaUnit()) {
-			// Check first two ranks around camp for a suitable tile, or bail with a null 
-			return camp.FindInRing(1, CanSpawnSeaUnits)
-				?? camp.FindInRing(2, CanSpawnSeaUnits);
-		}
-
-		// Default to camp 
-		return camp;
 	}
 }

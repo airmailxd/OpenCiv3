@@ -203,6 +203,14 @@ namespace C7Engine.AI {
 		// Civ3 counts the turns to walk there as well (4, or 3 outside our
 		// land), and measures the nearest by them; this goes by distance.
 		public static Tile Choose(Tile start, Player player, Dictionary<Tile, float> scores) {
+			// Sites on our own landmass come first; those overseas are for
+			// when it is full.
+			return ChooseNear(start, player, scores) ?? scores.Keys.OrderBy(t => t.continent == start.continent ? 0 : 1)
+				.ThenBy(t => start.DistanceTo(t)).ThenByDescending(t => scores[t]).FirstOrDefault() ?? Tile.NONE;
+		}
+
+		// The best site near enough to walk to at once, or null.
+		public static Tile ChooseNear(Tile start, Player player, Dictionary<Tile, float> scores) {
 			int reach = start.OwningPlayer() == player ? 4 : 3;
 			Tile best = null;
 			foreach (Tile t in start.GetTilesWithinTileSquare(reach)) {
@@ -210,13 +218,7 @@ namespace C7Engine.AI {
 					best = t;
 				}
 			}
-			if (best != null) {
-				return best;
-			}
-			// Sites on our own landmass come first; those overseas are for
-			// when it is full.
-			return scores.Keys.OrderBy(t => t.continent == start.continent ? 0 : 1)
-				.ThenBy(t => start.DistanceTo(t)).ThenByDescending(t => scores[t]).FirstOrDefault() ?? Tile.NONE;
+			return best;
 		}
 	}
 }

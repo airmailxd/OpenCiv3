@@ -20,7 +20,11 @@ namespace C7GameData.AIData {
 	public class SettlerAIData : UnitAIData {
 		public enum SettlerGoal {
 			BUILD_CITY,
-			JOIN_CITY
+			JOIN_CITY,
+			// The Standard AI's: to the port at the destination, to board a
+			// transport there (see Civ3TransportAI). Without a destination it
+			// waits for one.
+			SAIL
 		}
 		public SettlerGoal goal;
 		public Tile destination;

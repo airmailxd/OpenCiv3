@@ -198,9 +198,6 @@ public partial class GameSetup {
 		save.BarbarianInfo.basicBarbarianUnit = EternalWarBarbarian;
 		save.BarbarianInfo.advancedBarbarianUnit = EternalWarBarbarian;
 		save.BarbarianInfo.barbarianSeaUnit = null;
-		// Every civ starts in the Middle Ages, which would set off its
-		// uprising on the first turn.
-		save.BarbarianInfo.middleAgesUprisingHappened = true;
 	}
 
 	// The economic buildings' rework (see above). Any the rules lack are left

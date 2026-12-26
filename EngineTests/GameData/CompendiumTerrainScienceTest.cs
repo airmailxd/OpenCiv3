@@ -171,32 +171,13 @@ public class CompendiumTerrainScienceTest : IClassFixture<SaveGameFixture> {
 		Assert.Equal(culture, city.GetCulture());
 	}
 
-	// A camp a unit destroys moves to a new site.
-	[Fact]
-	public void ADestroyedCampMovesToANewSite() {
-		gameData.barbarianInfo.barbarianActivity = BarbarianActivity.Roaming;
-		gameData.map.barbarianCamps.ToList().ForEach(t => BarbarianInteractions.DisperseCamp(gameData, t, us));
-		Tile camp = BarbarianInteractions.PossibleNewCampSites(gameData).First();
-		camp.hasBarbarianCamp = true;
-		gameData.map.barbarianCamps.Add(camp);
-		Assert.NotEmpty(BarbarianInteractions.PossibleNewCampSites(gameData));
-
-		MapUnit warrior = gameData.SpawnUnit(us, Prototype("Warrior"), camp);
-		warrior.OnEnterTile(camp, true);
-
-		Assert.False(camp.hasBarbarianCamp);
-		Tile moved = Assert.Single(gameData.map.barbarianCamps);
-		Assert.NotSame(camp, moved);
-		Assert.True(moved.hasBarbarianCamp);
-	}
-
 	// Barbarians search every tile within 6 steps all round, the intended
 	// rule rather than the shipped NW/SE diagonal bug (owner's decision,
 	// 2026-10-20).
 	[Fact]
 	public void BarbariansSearchEveryTileWithinSixSteps() {
 		Tile here = gameData.map.tileAt(30, 30);
-		System.Collections.Generic.HashSet<Tile> searched = C7Engine.AI.UnitAI.CombatAI.BarbarianSearchTiles(here).ToHashSet();
+		System.Collections.Generic.HashSet<Tile> searched = C7Engine.AI.UnitAI.Civ3WarAI.BarbarianSearchTiles(here).ToHashSet();
 		// A 13 by 13 square of steps, less the barbarian's own tile.
 		Assert.Equal(13 * 13 - 1, searched.Count);
 		Assert.DoesNotContain(here, searched);
@@ -220,7 +201,7 @@ public class CompendiumTerrainScienceTest : IClassFixture<SaveGameFixture> {
 	[Fact]
 	public void BarbariansAlsoSearchTheirNwSeDiagonalAndPreferIt() {
 		Tile here = gameData.map.tileAt(30, 30);
-		System.Collections.Generic.List<Tile> diagonal = C7Engine.AI.UnitAI.CombatAI.BarbarianDiagonalTiles(here).ToList();
+		System.Collections.Generic.List<Tile> diagonal = C7Engine.AI.UnitAI.Civ3WarAI.BarbarianDiagonalTiles(here).ToList();
 		Assert.Equal(24, diagonal.Count);
 		Assert.Equal(gameData.map.tileAt(31, 31), diagonal[0]);
 		Assert.Equal(gameData.map.tileAt(29, 29), diagonal[1]);
@@ -252,13 +233,13 @@ public class CompendiumTerrainScienceTest : IClassFixture<SaveGameFixture> {
 			// Nine steps out on the diagonal, beyond the 6 all round, is
 			// still a target.
 			gameData.SpawnUnit(us, Prototype("Warrior"), farDiagonal);
-			Assert.Equal(farDiagonal, C7Engine.AI.UnitAI.CombatAI.MakeAiData(horse, barbarians)?.destination);
+			Assert.Equal(farDiagonal, C7Engine.AI.UnitAI.Civ3WarAI.QuarryOf(horse));
 
 			// A unit three steps east scores better (it's nearer) than one
 			// four steps down the diagonal, yet the diagonal comes first.
 			gameData.SpawnUnit(us, Prototype("Warrior"), east);
 			gameData.SpawnUnit(us, Prototype("Warrior"), nearDiagonal);
-			Assert.Equal(nearDiagonal, C7Engine.AI.UnitAI.CombatAI.MakeAiData(horse, barbarians)?.destination);
+			Assert.Equal(nearDiagonal, C7Engine.AI.UnitAI.Civ3WarAI.QuarryOf(horse));
 
 			// With the diagonal empty, the all-round search finds the east one.
 			foreach (Tile t in new[] { nearDiagonal, farDiagonal }) {
@@ -266,7 +247,7 @@ public class CompendiumTerrainScienceTest : IClassFixture<SaveGameFixture> {
 					gameData.RemoveUnit(u);
 				}
 			}
-			Assert.Equal(east, C7Engine.AI.UnitAI.CombatAI.MakeAiData(horse, barbarians)?.destination);
+			Assert.Equal(east, C7Engine.AI.UnitAI.Civ3WarAI.QuarryOf(horse));
 		} finally {
 			EngineStorage.aiFogOfWar = fog;
 		}

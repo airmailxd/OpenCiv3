@@ -323,6 +323,39 @@ public class NuclearWeaponsTest : IClassFixture<SaveGameFixture>, System.IDispos
 		Assert.Null(NuclearAI.ChooseTarget(us, nuke));
 	}
 
+	// The Standard AI, as Civ3's (0x44e8e0), only nukes those who have used
+	// nuclear weapons, and spares bystanders.
+	[Fact]
+	public void TheStandardAiDoesNotNukeFirst() {
+		us.isHuman = false;
+		us.aiType = AiType.Standard;
+		City target = FoundCity(them, 16);
+		MapUnit nuke = ReadyNuke("Tactical Nuke", LandTileAtDistance(target.location, 3), target.location);
+		us.DeclareWarOn(them, gameData.turn);
+		Assert.Equal(0, NuclearAI.Civ3TargetValue(us, target));
+		Assert.Null(NuclearAI.ChooseTarget(us, nuke));
+
+		us.playerRelationships[them.id].nuclearAtrocityCount = 1;
+		Assert.True(NuclearAI.Civ3TargetValue(us, target) > 0);
+		Assert.Equal(target.location, NuclearAI.ChooseTarget(us, nuke));
+
+		Player other = ThirdCiv();
+		us.EnsureRelationshipExists(other);
+		Spawn(other, "Warrior", target.location.neighbors.Values.First(t => t.IsLand() && !t.HasCity()));
+		Assert.Null(NuclearAI.ChooseTarget(us, nuke));
+	}
+
+	[Fact]
+	public async Task AnIdleTacticalNukeBoardsASubmarine() {
+		us.isHuman = false;
+		us.aiType = AiType.Standard;
+		Tile site = gameData.map.tiles.First(t => t.IsLand() && t.IsAllowCities() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.NeighborsWater());
+		City port = FoundCity(us, 1, site);
+		MapUnit sub = Spawn(us, "Nuclear Submarine", port.location), nuke = Spawn(us, "Tactical Nuke", port.location);
+		Assert.False(await NuclearAI.TryStrike(us, nuke));
+		Assert.True(nuke.IsLoadedIn(sub));
+	}
+
 	private Player ThirdCiv() {
 		return gameData.players.First(p => !p.isBarbarians && p != us && p != them);
 	}

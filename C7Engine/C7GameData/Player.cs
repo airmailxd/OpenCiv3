@@ -2236,6 +2236,7 @@ namespace C7GameData {
 						new MsgEnteredNewEra(this, previousEra, eraCivilopediaName).send();
 					}
 					GrantScientificEraTech(gameData);
+					BarbarianInteractions.OnNewEra(gameData, this);
 				}
 			}
 			AnnounceGovernments(gameData, tech);

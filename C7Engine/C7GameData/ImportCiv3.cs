@@ -3087,7 +3087,6 @@ namespace C7GameData {
 				save.Rules.ScoutUnitType = theBiq.Prto[rule.Scout].Name;
 			}
 			save.Rules.MaxRankOfWorkableTiles = 2;
-			save.Rules.MaxRankOfBarbarianCampTiles = 2;
 			save.Rules.DefaultDealDuration = 20;
 			save.Rules.ShieldCostPerGold = rule.ShieldsCostPerGold;
 			// Not in the BIQ. Civ3 gives a city a quarter of the shields of a

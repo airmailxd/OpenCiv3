@@ -1183,7 +1183,7 @@ namespace C7GameData {
 				newResident.city = this;
 				newResident.citizenType = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
 				AddCitizen(newResident);
-				C7Engine.AI.CityTileAssignmentAI.AssignNewCitizenToTile(gameData, newResident, manageMoods: governor.manageMoods);
+				C7Engine.AI.CityTileAssignmentAI.AssignNewCitizenToTile(gameData, newResident, manageMoods: governor.manageMoods || C7Engine.AI.Civ3Style.On(owner));
 				grew = true;
 			}
 

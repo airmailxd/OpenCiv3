@@ -96,12 +96,14 @@ namespace C7Engine.AI.UnitAI {
 				mind.charge = null;
 			}
 			bool acted;
-			if (mind.explores && await KeepExploring()) {
+			if (player.isBarbarians) {
+				acted = await PlayBarbarian();
+			} else if (mind.explores && await KeepExploring()) {
 				acted = true;
 			} else if (!IsOurs(unit)) {
 				return false;
 			} else if (KindOf(unit) == Kind.Ship) {
-				acted = await PlayShip();
+				acted = PlaysMissileSub(unit) ? await PlayMissileSub() : await PlayShip();
 			} else if (KindOf(unit) == Kind.Leader) {
 				acted = await PlayLeader();
 			} else if (KindOf(unit) == Kind.Explorer) {
@@ -200,7 +202,7 @@ namespace C7Engine.AI.UnitAI {
 			if (await WalkToShip(int.MaxValue)) {
 				return true;
 			}
-			return await Patrol() || await FallBack();
+			return Idle() || await FallBack();
 		}
 
 		// ---- Defenders ----
@@ -927,24 +929,13 @@ namespace C7Engine.AI.UnitAI {
 			return true;
 		}
 
-		// Idle units stroll about our land every other turn, never straight
-		// back.
-		private async Task<bool> Patrol() {
-			GameData gameData = EngineStorage.gameData;
-			if ((((unit.id.ToString()[^1] & 1) + gameData.turn) & 1) != 0) {
-				return false;
-			}
-			List<Tile> steps = unit.location.neighbors.Values.Where(t => t != Tile.NONE && t.continent == unit.location.continent && t.IsLand()
-				&& (t.OwningPlayer() == player || t.hasGoodyHut) && t != unit.previousLocation && unit.CanEnterPeacefully(t) && reach.TurnsTo(t, 1) >= 0).ToList();
-			if (steps.Count == 0) {
-				return false;
-			}
-			Tile step = steps.Find(t => t.hasGoodyHut) ?? steps[GameData.rng.Next(steps.Count)];
-			bool moved = await Go(step);
-			if (IsOurs(unit)) {
-				unit.SkipTurn();
-			}
-			return moved;
+		// An idle attacker stays where it is on our land; elsewhere it falls
+		// back. (Civ3's would stroll about, every other turn, but for the
+		// setting NoAIPatrol, which is on unless conquests.ini turns it off:
+		// 0x578be5.)
+		private bool Idle() {
+			return unit.location.neighbors.Values.Any(t => t != Tile.NONE && t.continent == unit.location.continent && t.IsLand()
+				&& (t.OwningPlayer() == player || t.hasGoodyHut) && t != unit.previousLocation && unit.CanEnterPeacefully(t) && reach.TurnsTo(t, 1) >= 0) && Rest();
 		}
 
 		// Goes where it can heal, or stays if it heals here (Civ3
@@ -1088,6 +1079,9 @@ namespace C7Engine.AI.UnitAI {
 			}
 
 			private int Turns(double cost) => Math.Max(1, (int)Math.Ceiling(cost / perTurn - 1e-4));
+
+			// The moves it takes to get to a tile TurnsTo has found a way to.
+			public double Cost(Tile tile) => found[tile].cost;
 
 			// -1 if it can't get there, or not in that many turns.
 			public int TurnsTo(Tile tile, int most = int.MaxValue) {

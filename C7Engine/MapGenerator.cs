@@ -373,36 +373,6 @@ namespace C7Engine {
 			}
 		}
 
-		// The terrain and spacing rules for a barbarian camp that appears
-		// during the game (see BarbarianInteractions.MaybeAddCamp).
-		public static bool IsCampSiteSuitable(Tile t, Func<int, int> continentSize, int maxRankOfCampTiles) {
-			// No barbarian camps on water, volcanos, or mountains.
-			if (!t.IsLand() || t == Tile.NONE || t.overlayTerrainType.Key == "volcano" || t.overlayTerrainType.Key == "mountains") {
-				return false;
-			}
-
-			// No barbarian camps on luxury or strategic resources (we're ok
-			// with barb camps on things like cows or gold).
-			if (t.Resource != null && t.Resource != Resource.NONE &&
-				(t.Resource.Category == ResourceCategory.STRATEGIC || t.Resource.Category == ResourceCategory.LUXURY)) {
-				return false;
-			}
-
-			// No barbarian camps on super tiny islands.
-			if (continentSize(t.continent) < 15) {
-				return false;
-			}
-
-			// No barbarian camps within the big fat cross of another camp.
-			foreach (Tile n in t.GetTilesWithinRankDistance(maxRankOfCampTiles)) {
-				if (n.hasBarbarianCamp) {
-					return false;
-				}
-			}
-
-			return true;
-		}
-
 		// The fewest moves between two scattered city sites, however
 		// crowded the land; closer still for the sites whose radii may be
 		// shared.

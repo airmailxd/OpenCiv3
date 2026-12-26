@@ -274,7 +274,8 @@ public class ModernScenarioTest : System.IDisposable {
 			output.WriteLine($"turn {gameData.turn} {civ.civilization.name}: {civ.government.name} cities={civ.cities.Count} "
 				+ $"citizens={civ.cities.Sum(c => c.residents.Count)} units={civ.units.Count} techs={civ.knownTechs.Count} "
 				+ $"buildings={string.Join(", ", civ.cities.SelectMany(c => c.constructed_buildings).Select(cb => cb.building.name))}");
-			Assert.Contains(civ.government.name, four);
+			// One may be between two governments just then.
+			Assert.True(civ.government.name == "!Switch Governments!" || four.Contains(civ.government.name), civ.government.name);
 			Assert.True(civ.cities.Count >= 2, $"{civ.civilization.name} has {civ.cities.Count} cities");
 			Assert.True(civ.cities.Sum(c => c.residents.Count) > civ.cities.Count, $"{civ.civilization.name}'s cities haven't grown");
 			Assert.True(civ.units.Count(u => !u.unitType.isSettler && !u.unitType.isWorker && u.unitType.attack + u.unitType.defense > 0) > 0,

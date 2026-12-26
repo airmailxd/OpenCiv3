@@ -274,7 +274,7 @@ namespace C7Engine.AI {
 		// with one of Civ3's fighting strategies. Kings, settlers, workers and
 		// scouts have their own ways.
 		internal static bool Plays(MapUnit unit) {
-			if (UnitAI.Civ3WarAI.PlaysShip(unit) || UnitAI.Civ3WarAI.PlaysLeader(unit) || UnitAI.Civ3WarAI.PlaysExplorer(unit)) {
+			if (UnitAI.Civ3WarAI.PlaysShip(unit) || UnitAI.Civ3WarAI.PlaysMissileSub(unit) || UnitAI.Civ3WarAI.PlaysLeader(unit) || UnitAI.Civ3WarAI.PlaysExplorer(unit)) {
 				return true;
 			}
 			if (!unit.IsLandUnit() || unit.unitType.isKing || unit.IsLeader() || unit.unitType.isSettler || unit.unitType.isWorker
@@ -305,6 +305,10 @@ namespace C7Engine.AI {
 		// Civ3 plays the units in the order they were built. Here those that
 		// go with others play after them, so as not to fall a turn behind.
 		internal static int Order(MapUnit unit) {
+			if (UnitAI.Civ3TransportAI.TakesSettlers(unit.owner) && SeaRoutes.IsTransport(unit)) {
+				// Once everyone has had the chance to board.
+				return 2;
+			}
 			return StockWarPlotting.IsDefensive(unit) ? 1 : 0;
 		}
 	}
