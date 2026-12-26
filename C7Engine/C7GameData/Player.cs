@@ -146,6 +146,14 @@ namespace C7GameData {
 		// AdvancedPolicy), or null for the game-wide one.
 		public AdvancedPolicy advancedPolicy;
 		public bool hasPlayedThisTurn = false;
+		// With simultaneous turns: whether the player has ended this turn but
+		// what that does (see TurnHandling.OnEndTurn) waits for the round to
+		// go on, so that they can still take the end back (see
+		// MsgTakeBackEndTurn).
+		public bool endOfTurnPending = false;
+		// Whether their time ran out rather than them ending the turn, which
+		// can't be taken back.
+		public bool ranOutOfTime = false;
 		public bool skipFirstTurn = false;
 
 		// The name of the person playing, for human players in a hotseat game.

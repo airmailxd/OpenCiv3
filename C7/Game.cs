@@ -1038,7 +1038,7 @@ public partial class Game : Node {
 			log.Information("{Waiting}", text);
 		}
 		if (absent.Count > 0 && LanSession.Host != null) {
-			ShowLanBanner(text, "Continue without them", LanSession.Host.ContinueWithoutAbsentPlayers);
+			ShowLanBanner(text, [("Continue without them", null, LanSession.Host.ContinueWithoutAbsentPlayers), .. TakeBackButton()]);
 		} else if (absent.Count > 0 && IsServerGameOwner(clock)) {
 			List<ID> ids = absent.Select(p => p.id).ToList();
 			ShowLanBanner(text, [
@@ -1046,11 +1046,47 @@ public partial class Game : Node {
 					() => ChooseStandIn(ids, StandIn.Computer)),
 				("Switch to hotseat", "You play their turns here, as in a hotseat game, until they reconnect.",
 					() => ChooseStandIn(ids, StandIn.Hotseat)),
+				.. TakeBackButton(),
 			]);
 		} else {
-			ShowLanBanner(text);
+			ShowLanBanner(text, TakeBackButton());
 		}
 		lanWaitingOnOthers = true;
+	}
+
+	// The turn whose end was taken back, which doesn't end by itself when
+	// nothing is left to do (see EndTurnIfNothingToDo).
+	private int takenBackTurn = -1;
+
+	// Our player who has ended their turn and may still play on, or null:
+	// the one at the screen, if several of ours play at this machine and
+	// they can.
+	private Player PlayerToTakeBack() {
+		if (!SimultaneousLanTurns) {
+			return null;
+		}
+		GameData gameData = EngineStorage.gameData;
+		return gameData.players.Where(p => LanSession.IsLocalPlayer(p) && TurnHandling.CanTakeBackEndTurn(gameData, p.id))
+			.OrderByDescending(p => p.id == controller?.id).FirstOrDefault();
+	}
+
+	// The waiting banner's button for that, if there is one.
+	private List<(string text, string tooltip, Action onPressed)> TakeBackButton() {
+		return PlayerToTakeBack()?.id is ID id
+			? [("Take back end turn", "Play on: look around, move, and change production, research and rates, then end your turn again.",
+				() => TakeBackEndTurn(id))]
+			: [];
+	}
+
+	// Asks the host to let the player play on. Their turn begins again once
+	// its game shows that they may (see ContinueSimultaneousTurns); if the
+	// round went on meanwhile, it stays ended.
+	private void TakeBackEndTurn(ID playerID) {
+		int turn = EngineStorage.gameData.turn;
+		log.Information("{Player} takes back the end of turn {Turn}", playerID, turn);
+		takenBackTurn = turn;
+		turnEnds.Forget(playerID);
+		new MsgTakeBackEndTurn { turn = turn, playerID = playerID }.send();
 	}
 
 	// Whether we set up the server game we're in, so choose who plays an
@@ -2580,6 +2616,7 @@ public partial class Game : Node {
 	private void EndTurnIfNothingToDo(double delta) {
 		bool idle = endTurnWhenIdle
 			&& !Preferences.AlwaysWaitAtEndOfTurn
+			&& takenBackTurn != EngineStorage.gameData.turn
 			&& CurrentState == GameState.PlayerTurn
 			&& hotseatHandoff == null
 			&& !LanSession.IsSpectator

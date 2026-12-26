@@ -573,6 +573,7 @@ public partial class LanLobby : Control {
 
 	public override void _Process(double delta) {
 		LanSession.Host?.Poll();
+		RedrawPlayersOnceClosed();
 
 		LanClient client = LanSession.Client;
 		if (serverLobby != null) {

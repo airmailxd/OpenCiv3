@@ -1125,6 +1125,11 @@ namespace C7Engine {
 		// once that turn is over is ignored, rather than ending the next.
 		public int? turn;
 
+		// Whether the host ends it for them, as their time ran out, so they
+		// can't take it back. Never from another machine.
+		[JsonIgnore]
+		public bool outOfTime;
+
 		// Only the player whose turn it is can end it, once. While the other
 		// players take their turns it is nobody's to end.
 		protected override bool IsAllowed() {
@@ -1145,7 +1150,14 @@ namespace C7Engine {
 			}
 			TurnHandling.aiPlayedPausedTurn = null;
 
-			TurnHandling.OnEndTurn(controller);
+			// With simultaneous turns, that waits until the round goes on, as
+			// the player may take the end back until then.
+			if (EngineStorage.gameData.simultaneousTurns) {
+				controller.endOfTurnPending = true;
+				controller.ranOutOfTime = outOfTime;
+			} else {
+				TurnHandling.OnEndTurn(controller);
+			}
 
 			// Reorder the unit list so that non-busy units will be selected
 			// first.
@@ -1176,6 +1188,30 @@ namespace C7Engine {
 			// this player.
 			EngineStorage.processingSenderID = null;
 			await TurnHandling.AdvanceTurn();
+		}
+	}
+
+	// With simultaneous turns, a player who has ended their turn plays on
+	// after all, while the round still waits for someone else (see
+	// TurnHandling.CanTakeBackEndTurn).
+	public class MsgTakeBackEndTurn : MessageToEngine {
+		// Not a game action (see IsGameAction).
+		public override bool IsGameAction => false;
+
+		// The turn whose end is taken back: one that arrives once that turn
+		// is over is ignored.
+		public int turn;
+
+		protected override bool IsAllowed() {
+			return Sender != null && turn == EngineStorage.gameData.turn
+				&& TurnHandling.CanTakeBackEndTurn(EngineStorage.gameData, playerID);
+		}
+
+		protected override void ProcessAllowed() {
+			GameData gameData = EngineStorage.gameData;
+			Sender.hasPlayedThisTurn = false;
+			Sender.endOfTurnPending = false;
+			EngineStorage.activePlayerID = TurnHandling.PlayersToMove(gameData)[0].id;
 		}
 	}
 

@@ -1420,7 +1420,7 @@ public class LanHost : IDisposable {
 		turnTimedOut = true;
 		foreach (ID id in timed) {
 			log.Information("{Player} ran out of time, ending their turn", gameData.GetPlayer(id));
-			EngineStorage.ReceiveFromRemote(new MsgEndTurn { playerID = id, turn = gameData.turn });
+			EngineStorage.ReceiveFromRemote(new MsgEndTurn { playerID = id, turn = gameData.turn, outOfTime = true });
 		}
 	}
 

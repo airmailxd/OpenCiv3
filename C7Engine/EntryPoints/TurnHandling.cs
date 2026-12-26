@@ -239,6 +239,7 @@ namespace C7Engine {
 				InitTurnData();
 				foreach (Player player in gameData.players) {
 					player.hasPlayedThisTurn = false;
+					player.ranOutOfTime = false;
 				}
 				RisingTide.BeginTurn(gameData);
 				CityStates.BeginTurn(gameData);
@@ -267,6 +268,14 @@ namespace C7Engine {
 						StartHumanTurn(human, gameData);
 					}
 					return true;
+				}
+			}
+
+			// Nobody can take the end of their turn back any more.
+			foreach (Player player in PlayersInTurnOrder(gameData)) {
+				if (player.endOfTurnPending) {
+					player.endOfTurnPending = false;
+					OnEndTurn(player);
 				}
 			}
 
@@ -415,6 +424,16 @@ namespace C7Engine {
 				return playerID == EngineStorage.activePlayerID && gameData.GetPlayer(playerID)?.hasPlayedThisTurn == false;
 			}
 			return PlayersToMove(gameData).Any(p => p.id == playerID);
+		}
+
+		// Whether the player has ended this turn and may take that back, to
+		// play on: with simultaneous turns, while the round still waits for
+		// another human. Not once their time has run out. Played in turn, the
+		// next player's turn has begun by then.
+		public static bool CanTakeBackEndTurn(GameData gameData, ID playerID) {
+			return gameData.simultaneousTurns && !gameData.gameOver && !TurnInProgress && !Staging.InProgress(gameData)
+				&& gameData.GetPlayer(playerID) is Player { isHuman: true, defeated: false, hasPlayedThisTurn: true, endOfTurnPending: true, ranOutOfTime: false }
+				&& PlayersToMove(gameData).Count > 0;
 		}
 
 		// Order players: Humans -> AI -> Barbarian AI. The sort is stable, so

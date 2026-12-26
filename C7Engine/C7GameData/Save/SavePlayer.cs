@@ -19,6 +19,9 @@ namespace C7GameData.Save {
 		// the computer does, human stays true, which Player.isHuman isn't.
 		public StandIn? standIn;
 		public bool hasPlayedCurrentTurn = false;
+		// See Player.endOfTurnPending; null for false, so it's left out of the
+		// save.
+		public bool? endOfTurnPending;
 		public bool defeated = false;
 		public bool isIncludedInGame = true;
 		public bool canBePicked = true;
@@ -194,6 +197,7 @@ namespace C7GameData.Save {
 				canBePicked = canBePicked,
 				alliance = alliance is not null ? alliances.First(a => a.name == alliance) : null,
 				hasPlayedThisTurn = hasPlayedCurrentTurn,
+				endOfTurnPending = endOfTurnPending ?? false,
 				skipFirstTurn = skipFirstTurn,
 				name = name,
 				passwordHash = passwordHash ?? "",
@@ -333,6 +337,7 @@ namespace C7GameData.Save {
 			standIn = player.standIn == StandIn.None ? null : player.standIn;
 			aiType = player.aiType == AiType.Standard ? null : player.aiType;
 			hasPlayedCurrentTurn = player.hasPlayedThisTurn;
+			endOfTurnPending = player.endOfTurnPending ? true : null;
 			skipFirstTurn = player.skipFirstTurn;
 			name = player.name;
 			passwordHash = player.passwordHash;
