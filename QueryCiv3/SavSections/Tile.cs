@@ -58,6 +58,8 @@ namespace QueryCiv3.Sav {
 		public bool StartLocation { get => Util.GetFlag(Flags2[10], 3); }
 		public bool SnowCapped { get => Util.GetFlag(Flags2[10], 4); }
 		public bool PineForest { get => Util.GetFlag(Flags2[10], 5); }
+		// An isthmus or strait, for the AI to hold (Civ3 0x5e2420).
+		public bool Chokepoint { get => Util.GetFlag(Flags2[10], 7); }
 
 		private fixed byte HeaderText3[4];
 		public int Length3;

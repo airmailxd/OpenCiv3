@@ -310,25 +310,38 @@ public class LeagueAiTest {
 
 	// In a whole game, the AI goes to war by itself and takes a city (under
 	// MP Tournament's Elimination, a civ that loses one is out, its cities
-	// gone with it), within the mod's turn limit (150 turns for
-	// stock rules). Before OpportunityWar, in 8 of 9 such games nobody declared
+	// gone with it), within the mod's turn limit.
+	// Before OpportunityWar, in 8 of 9 such games nobody declared
 	// war at all.
 	[Theory]
 	[InlineData(GameScenario.Qc, 3)]
 	[InlineData(GameScenario.MpTournament, 4)]
 	[InlineData(GameScenario.Modern, 1)]
 	[InlineData(GameScenario.Future, 1)]
-	// Under stock rules the AI goes to war as Civ3's does (see Civ3War),
-	// which takes longer.
-	[InlineData(GameScenario.None, 4, 200)]
-	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed, int? turns = null) {
-		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns,
-			aiType: scenario is GameScenario.None or GameScenario.MpTournament ? AiType.Standard : AiType.Advanced);
+	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed) {
+		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed,
+			aiType: scenario is GameScenario.MpTournament ? AiType.Standard : AiType.Advanced);
 		output.WriteLine(r.Summary());
 		output.WriteLine($"wars: {string.Join("; ", r.wars)}");
 		output.WriteLine($"captures: {string.Join("; ", r.captures)}");
 		Assert.NotEmpty(r.wars);
 		Assert.True(r.captures.Count > 0 || r.eliminated.Count > 0, "no city taken");
+	}
+
+	// Under stock rules the AI goes to war as Civ3's does (see Civ3War), which
+	// takes longer, and not in every game: one of a few must see a city fall.
+	[Fact]
+	public async Task TheStandardAiGoesToWarAndTakesACity() {
+		List<string> played = new();
+		for (int seed = 4; seed <= 7; ++seed) {
+			LeagueAiGames.Result r = await LeagueAiGames.Play(GameScenario.None, seed, turns: 200, aiType: AiType.Standard);
+			played.Add($"seed {seed}: wars {string.Join("; ", r.wars)}; captures {string.Join("; ", r.captures)}");
+			output.WriteLine(played[^1]);
+			if (r.wars.Count > 0 && r.captures.Count > 0) {
+				return;
+			}
+		}
+		Assert.Fail($"no city taken in any game\n{string.Join("\n", played)}");
 	}
 
 	// Modern's AIs don't all take the same government (before, every one

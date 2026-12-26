@@ -20,14 +20,15 @@ namespace C7Engine {
 	//    city has citizens are done;
 	//  - joins up other resources, our other cities and other civs' capitals;
 	//  - helps a city with fewer than three workers;
-	//  - founds a colony, builds a radar tower, roads whatever is left;
+	//  - founds a colony, builds a radar tower, fortifies the chokepoints our
+	//    defenders hold (see Civ3Chokepoints), roads whatever is left;
 	//  - and with nothing to do at all joins its city, or is disbanded.
 	//
-	// Two things are different. Where Civ3 compares the lengths of the ways
+	// It never builds airfields or outposts, nor does this.
+	//
+	// One thing is different: where Civ3 compares the lengths of the ways
 	// to several tiles, this compares the distances, as the crow flies, and
-	// takes the first it can reach. And Civ3's fortresses are left out: they
-	// go on tiles marked with a flag of the map's (bit 23) that isn't
-	// understood.
+	// takes the first it can reach.
 	public partial class WorkerAI {
 		// Turns it off, for trials against it.
 		public const string Civ3WorkersOff = "no-civ3-workers";
@@ -316,6 +317,11 @@ namespace C7Engine {
 			}
 			if (Civ3CleanUp(look) is WorkerAIData mopUp) {
 				return mopUp;
+			}
+
+			if (Civ3Fortify(look) is WorkerAIData fortify) {
+				Civ3Assign(unit, null);
+				return fortify;
 			}
 
 			// A road or railroad anywhere in our land.
@@ -673,6 +679,25 @@ namespace C7Engine {
 				.Select(t => (tile: t, worth: Civ3TowerWorth(look, t, true)))
 				.OrderByDescending(x => x.worth).ThenBy(x => x.tile.DistanceTo(here)).Select(x => x.tile).ToList();
 			return Civ3GoTo(look, sites, out _, t => look.CanBuild(t, Tile.TileOverlays.RADAR_TOWER));
+		}
+
+		// A fortress, or a barricade on one, on a chokepoint in our land that a
+		// defender of ours holds.
+		private static WorkerAIData Civ3Fortify(Civ3Look look) {
+			if (!Civ3Chokepoints.On(look.player)) {
+				return null;
+			}
+			Tile here = look.unit.location;
+			Terraform Works(Tile t) => look.CanBuild(t, Tile.TileOverlays.BARRICADE) ?? look.CanBuild(t, Tile.TileOverlays.FORTRESS);
+			List<Tile> sites = Civ3Chokepoints.Of(look.gameData.map, here.continent)
+				.Where(t => t.OwningPlayer() == look.player && AI.UnitAI.Civ3WarAI.Defenders(look.player, t) > 0 && (t == here || look.WorkersAt(t) < 2) && Works(t) != null)
+				.OrderBy(t => t == here ? 0 : (t.DistanceTo(here) + 1) * (look.WorkersAt(t) + 1)).ToList();
+			return Civ3GoTo(look, sites, out _, Works);
+		}
+
+		// For tests: what the worker would build on the chokepoint it is on.
+		internal static Terraform Civ3FortOn(MapUnit unit) {
+			return Civ3Fortify(new Civ3Look(unit, unit.owner)) is WorkerAIData plan && plan.destination == unit.location ? plan.workerMove : null;
 		}
 
 		private UnitAI.MoveResult PlayCiv3(Player player, MapUnit unit) {

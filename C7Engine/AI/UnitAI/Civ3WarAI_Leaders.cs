@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using C7Engine.AI;
@@ -131,32 +132,56 @@ namespace C7Engine.AI.UnitAI {
 			mind.path = null;
 			unit.Wake();
 			unit.Airlift(city.location);
+			AiExperiments.onFlight?.Invoke(player, AiExperiments.Flight.Airlift);
 			return true;
 		}
 
-		// Paratroopers land where it does most good (Civ3's
+		// Where a drop from the air does most good (Civ3's
 		// Unit_ai_eval_airdrop_target, 0x44d840): near the city we are after
 		// on that landmass, with free tiles about, or on improvements worth
-		// tearing up.
-		private bool Paradrop() {
-			if (!AirliftsOn(player) || !AirdropAI.CanAirdrop(unit.unitType) || !unit.CanAirdropFrom()) {
-				return false;
-			}
+		// tearing up. Or null.
+		internal Tile BestDrop(Func<Tile, bool> mayFlyTo) {
 			Tile best = null;
 			int bestValue = 0;
 			foreach (Tile t in unit.location.GetTilesWithinRankDistance(unit.OperationalRange())) {
-				if (t.unitsOnTile.Any(u => u.owner != player) || (t.HasCity() && t.cityAtTile.owner != player) || !unit.CanAirdropTo(t)) {
+				if (t.unitsOnTile.Any(u => u.owner != player) || (t.HasCity() && t.cityAtTile.owner != player) || !unit.CanAirdropTo(t) || !mayFlyTo(t)) {
 					continue;
 				}
 				int value = PillageValue(t);
 				if (Civ3War.TargetCity(player, t.continent) is City target) {
-					value += 0x400 / System.Math.Max(1, t.DistanceTo(target.location))
+					value += 0x400 / Math.Max(1, t.DistanceTo(target.location))
 						+ t.neighbors.Values.Count(n => n != Tile.NONE && n.unitsOnTile.Count == 0);
 				}
 				if (value > bestValue) {
 					(best, bestValue) = (t, value);
 				}
 			}
+			return best;
+		}
+
+		// A soldier in a city boards the fullest helicopter there with room
+		// for it (0x44f200).
+		private bool BoardHelicopterHere() {
+			if (OurCityHere == null || Hurt || !Civ3AirAI.On(player)) {
+				return false;
+			}
+			MapUnit helicopter = unit.location.unitsOnTile.Where(u => u.owner == player && Civ3AirAI.IsHelicopter(u)
+				&& u.hitPointsRemaining >= u.maxHitPoints && u.CanLoad(unit)).MaxBy(u => u.PassengerCount());
+			if (helicopter == null) {
+				return false;
+			}
+			mind.charge = null;
+			mind.path = null;
+			unit.Wake();
+			unit.BoardTransport(helicopter);
+			return unit.IsLoaded();
+		}
+
+		private bool Paradrop() {
+			if (!AirliftsOn(player) || !AirdropAI.CanAirdrop(unit.unitType) || !unit.CanAirdropFrom()) {
+				return false;
+			}
+			Tile best = BestDrop(_ => true);
 			if (best == null) {
 				return false;
 			}
@@ -164,6 +189,7 @@ namespace C7Engine.AI.UnitAI {
 			mind.path = null;
 			unit.Wake();
 			unit.Airdrop(best);
+			AiExperiments.onFlight?.Invoke(player, AiExperiments.Flight.Drop);
 			AirdropAI.onAirdrop?.Invoke(unit, best);
 			return true;
 		}

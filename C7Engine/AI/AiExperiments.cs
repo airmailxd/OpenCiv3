@@ -46,6 +46,10 @@ namespace C7Engine.AI {
 		}
 		// And the AI's hurried production: the city and the gold it paid.
 		internal static Action<City, int> onHurry;
+		// What the Standard AI's units do by air: a bombing run, an airlift or
+		// a drop.
+		internal enum Flight { Bombing, Airlift, Drop }
+		internal static Action<Player, Flight> onFlight;
 		// And culture flips: the city (already the new owner's), the civ
 		// it left, and the chance it flipped with.
 		internal static Action<City, Player, CultureFlip.Chance> onCultureFlip;

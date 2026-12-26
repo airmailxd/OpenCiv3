@@ -15,8 +15,7 @@ namespace C7Engine.AI.UnitAI {
 	// warships. Each routine is a list of
 	// things to do, of which the unit does the first it can. See Civ3War for
 	// what the units share, and doc/ai-review-2026-10.md for what is left
-	// out: airlifts and drops (AirliftAI, AirdropAI), and outposts, airfields,
-	// radar towers and barricades, which the engine's AI doesn't build.
+	// out. The posts outside cities are in Civ3WarAI_Posts.cs.
 	public partial class Civ3WarAI : C7GameData.UnitAI {
 		private static readonly ILogger log = Log.ForContext<Civ3WarAI>();
 
@@ -39,6 +38,7 @@ namespace C7Engine.AI.UnitAI {
 			public Queue<Tile> path;
 			public Tile destination;
 			public bool raider;
+			public bool explores;
 		}
 
 		private static readonly ConditionalWeakTable<MapUnit, Mind> minds = new();
@@ -54,11 +54,12 @@ namespace C7Engine.AI.UnitAI {
 			mind = minds.GetOrCreateValue(unit);
 		}
 
-		private enum Kind { Attacker, Defender, Siege, Army, Ship, Leader }
+		private enum Kind { Attacker, Defender, Siege, Army, Ship, Leader, Explorer }
 
 		private static Kind KindOf(MapUnit u) {
 			return u.IsWaterUnit() ? Kind.Ship
 				: u.IsLeader() ? Kind.Leader
+				: PlaysExplorer(u) ? Kind.Explorer
 				: u.IsArmy() ? Kind.Army
 				: PlayerAI.IsArtillery(u) ? Kind.Siege
 				: StockWarPlotting.IsOffensive(u) ? Kind.Attacker : Kind.Defender;
@@ -67,7 +68,7 @@ namespace C7Engine.AI.UnitAI {
 		// Whether a fortified unit has nothing to think about: it holds a
 		// city that needs it.
 		internal static bool StaysPut(MapUnit unit, Player player) {
-			return KindOf(unit) is not (Kind.Ship or Kind.Leader or Kind.Army) && unit.location.cityAtTile is City city && city.owner == player && HoldsCity(unit, player, city);
+			return KindOf(unit) is not (Kind.Ship or Kind.Leader or Kind.Army or Kind.Explorer) && unit.location.cityAtTile is City city && city.owner == player && HoldsCity(unit, player, city);
 		}
 
 		public C7GameData.UnitAI.MoveResult PlayTurnImpl(Player player, MapUnit unit) {
@@ -80,7 +81,7 @@ namespace C7Engine.AI.UnitAI {
 		}
 
 		public string SummarizePlan() {
-			return "Civ3WarAI: " + (mind.raider ? "raiding" : mind.charge != null ? $"with {mind.charge}" : mind.destination != null ? $"to {mind.destination}" : "at ease");
+			return "Civ3WarAI: " + (mind.explores ? $"exploring, to {mind.destination}" : mind.raider ? "raiding" : mind.charge != null ? $"with {mind.charge}" : mind.destination != null ? $"to {mind.destination}" : "at ease");
 		}
 
 		public void UpdateOnDeath() { }
@@ -95,10 +96,16 @@ namespace C7Engine.AI.UnitAI {
 				mind.charge = null;
 			}
 			bool acted;
-			if (KindOf(unit) == Kind.Ship) {
+			if (mind.explores && await KeepExploring()) {
+				acted = true;
+			} else if (!IsOurs(unit)) {
+				return false;
+			} else if (KindOf(unit) == Kind.Ship) {
 				acted = await PlayShip();
 			} else if (KindOf(unit) == Kind.Leader) {
 				acted = await PlayLeader();
+			} else if (KindOf(unit) == Kind.Explorer) {
+				acted = await PlayExplorer();
 			} else if (unit.hasAttackedThisTurn && !unit.CanAttackAgainThisTurn()) {
 				mind.path = null;
 				acted = await FallBack();
@@ -144,13 +151,16 @@ namespace C7Engine.AI.UnitAI {
 			if (await Escort(u => u.IsLeader()) || (!player.cities.Any(c => c.location.continent == land) && await Escort(u => u.unitType.isSettler))) {
 				return true;
 			}
+			if (HoldsPost(defender: false)) {
+				return Rest();
+			}
 			if (JoinArmyHere() || BoardShipHere()) {
 				return true;
 			}
 			if (OurCityHere != null && Hurt) {
 				return Rest();
 			}
-			if (AirliftToTheFront() || Paradrop()) {
+			if (AirliftToTheFront() || Paradrop() || BoardHelicopterHere()) {
 				return true;
 			}
 			if (await FillEmptyCity(1)) {
@@ -208,13 +218,16 @@ namespace C7Engine.AI.UnitAI {
 			if (await Escort(u => u.IsLeader()) || await Escort(u => u.IsArmy() && u.PassengerCount() > 0 && !Slower(unit, u)) || await Escort(u => u.unitType.isSettler)) {
 				return true;
 			}
+			if (HoldsPost(defender: true)) {
+				return Rest();
+			}
 			if (BoardShipHere()) {
 				return true;
 			}
 			if (city != null && Hurt) {
 				return Rest();
 			}
-			if (AirliftToDefend()) {
+			if (AirliftToDefend() || BoardHelicopterHere()) {
 				return true;
 			}
 			if (await FillEmptyCity(3) || await Escort(MarchesOut)) {
@@ -237,6 +250,9 @@ namespace C7Engine.AI.UnitAI {
 			City needy = Nearest(player.cities.Where(c => c.location.continent == land && c != city
 				&& Defenders(player, c.location, unit) < Civ3Production.WantedDefenders(c, player)), c => c.location);
 			if (needy != null && await Go(needy.location)) {
+				return true;
+			}
+			if (await GoToPost() || (ExplorersOn(player) && await Explore(target))) {
 				return true;
 			}
 			if (await Escort(u => !u.IsArmy() && StockWarPlotting.IsOffensive(u) && !Slower(unit, u))) {
@@ -895,8 +911,11 @@ namespace C7Engine.AI.UnitAI {
 				return false;
 			}
 			int most = IsInAnyWar(player, EngineStorage.gameData.players) || Civ3War.PlotsOnAnyone(player) ? 1 : 2;
-			if (player.units.Count(u => u.currentAI is ExplorerAI && u.IsLandUnit() && u.location?.continent == unit.location.continent) >= most) {
+			if (FellowExplorers() >= most) {
 				return false;
+			}
+			if (ExplorersOn(player)) {
+				return await StartExploring();
 			}
 			if (ExplorerAI.MaybeMakeAiData(unit, player) is not ExplorerAIData data) {
 				return false;
@@ -1055,6 +1074,7 @@ namespace C7Engine.AI.UnitAI {
 			private readonly bool sails;
 			private readonly Dictionary<Tile, (double cost, Tile from)> found = new();
 			private readonly HashSet<Tile> settled = new();
+			private readonly List<Tile> order = new();
 			private readonly PriorityQueue<Tile, double> open = new();
 
 			public Reach(MapUnit unit, Player player) {
@@ -1083,6 +1103,21 @@ namespace C7Engine.AI.UnitAI {
 				return settled.Contains(tile) && Turns(found[tile].cost) <= most ? Turns(found[tile].cost) : -1;
 			}
 
+			// The nearest tile it can get to that will do.
+			public Tile First(Func<Tile, bool> will) {
+				for (int i = 0; ; ++i) {
+					while (i >= order.Count) {
+						if (open.Count == 0) {
+							return null;
+						}
+						Expand();
+					}
+					if (will(order[i])) {
+						return order[i];
+					}
+				}
+			}
+
 			public List<Tile> PathTo(Tile tile) {
 				if (TurnsTo(tile) < 0) {
 					return null;
@@ -1103,7 +1138,11 @@ namespace C7Engine.AI.UnitAI {
 
 			private void Expand() {
 				Tile tile = open.Dequeue();
-				if (!settled.Add(tile) || (tile != unit.location && !unit.CanEnterPeacefully(tile))) {
+				if (!settled.Add(tile)) {
+					return;
+				}
+				order.Add(tile);
+				if (tile != unit.location && !unit.CanEnterPeacefully(tile)) {
 					return;
 				}
 				double cost = found[tile].cost;

@@ -270,11 +270,11 @@ namespace C7Engine.AI {
 			return sum > 0 ? Math.Max(1, sum) : 0;
 		}
 
-		// Whether the unit is one Civ3WarAI plays: a warship, a leader, or a land unit
+		// Whether the unit is one Civ3WarAI plays: a warship, a leader, an explorer, or a land unit
 		// with one of Civ3's fighting strategies. Kings, settlers, workers and
 		// scouts have their own ways.
 		internal static bool Plays(MapUnit unit) {
-			if (UnitAI.Civ3WarAI.PlaysShip(unit) || UnitAI.Civ3WarAI.PlaysLeader(unit)) {
+			if (UnitAI.Civ3WarAI.PlaysShip(unit) || UnitAI.Civ3WarAI.PlaysLeader(unit) || UnitAI.Civ3WarAI.PlaysExplorer(unit)) {
 				return true;
 			}
 			if (!unit.IsLandUnit() || unit.unitType.isKing || unit.IsLeader() || unit.unitType.isSettler || unit.unitType.isWorker

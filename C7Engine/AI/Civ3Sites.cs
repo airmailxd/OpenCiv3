@@ -126,6 +126,9 @@ namespace C7Engine.AI {
 			if (site.NeighborsOcean()) {
 				score += 8;
 			}
+			if (Civ3Chokepoints.On(context.player) && Civ3Chokepoints.Is(site.map, site)) {
+				score += 4;
+			}
 
 			City nearest = null;
 			int distance = int.MaxValue;

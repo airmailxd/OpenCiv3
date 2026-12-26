@@ -285,6 +285,10 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 			// Warships (see NavalAI) at the end, and ships the civ sank in
 			// battle.
 			"warships", "shipKills",
+			// By air: bombing runs, airlifts and drops. And at the end fortresses
+			// in the civ's land and chokepoints it has a unit on, and
+			// the tiles it knows.
+			"bombings", "airlifts", "drops", "forts", "guardedPasses", "knownTiles",
 			// Cities the civ gained and lost by culture flips (also
 			// counted in captured and lost), and its cities at the end
 			// with another city within 2 tiles.
@@ -1296,6 +1300,8 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 		};
 		Dictionary<Player, int> rushes = civs.ToDictionary(p => p, _ => 0);
 		Dictionary<Player, int> rushGold = civs.ToDictionary(p => p, _ => 0);
+		Dictionary<(Player, AiExperiments.Flight), int> flights = new();
+		AiExperiments.onFlight = (p, kind) => flights[(p, kind)] = flights.GetValueOrDefault((p, kind)) + 1;
 		AiExperiments.onHurry = (city, gold) => {
 			if (rushes.ContainsKey(city.owner)) {
 				++rushes[city.owner];
@@ -1532,6 +1538,7 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 			C7Engine.AI.AiExperiments.onTechSold = null;
 			AiExperiments.onCombat = null;
 			AiExperiments.onHurry = null;
+			AiExperiments.onFlight = null;
 			AiExperiments.onTechsBought = null;
 			AiExperiments.onCultureFlip = null;
 			AiExperiments.onUnitTaken = null;
@@ -1612,6 +1619,12 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 			m.values[i++] = rops[p];
 			m.values[i++] = p.units.Count(u => C7Engine.AI.UnitAI.NavalAI.IsWarship(u) || u.unitType.flags.Contains(C7GameData.Save.SaveUnitPrototype.Flag.AINavalPower));
 			m.values[i++] = shipKills[p];
+			foreach (AiExperiments.Flight kind in new[] { AiExperiments.Flight.Bombing, AiExperiments.Flight.Airlift, AiExperiments.Flight.Drop }) {
+				m.values[i++] = flights.GetValueOrDefault((p, kind));
+			}
+			m.values[i++] = gameData.map.tiles.Count(t => t.OwningPlayer() == p && t.HasFortress());
+			m.values[i++] = gameData.map.tiles.Count(t => !t.HasCity() && t.unitsOnTile.Any(u => u.owner == p) && Civ3Chokepoints.Is(gameData.map, t));
+			m.values[i++] = p.tileKnowledge.knownTiles.Count;
 			m.values[i++] = flipsIn[p];
 			m.values[i++] = flipsOut[p];
 			m.values[i++] = p.cities.Count(c => gameData.cities.Any(o => o != c && o.location.DistanceTo(c.location) <= 2));

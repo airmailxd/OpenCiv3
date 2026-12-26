@@ -196,12 +196,23 @@ namespace C7Engine {
 			Dictionary<City, CityUpgradeInfo> upgradeInfo = new();
 			foreach (MapUnit unit in player.units.ToList()) {
 				UnitPrototype upgrade = GetAvailableUpgrade(unit, upgradeInfo);
-				if (upgrade != null && player.gold - unit.UpgradeCost(upgrade) >= GOLD_RESERVE) {
+				if (upgrade != null && !KeepsForGoldenAge(unit) && player.gold - unit.UpgradeCost(upgrade) >= GOLD_RESERVE) {
 					// We just worked out the upgrade, so don't have Upgrade()
 					// look it up (and the city's resources) again.
 					unit.UpgradeTo(upgrade);
 				}
 			}
+		}
+
+		// Turns the rule below off, for trials against it.
+		internal const string GoldenAgeUnitsOff = "no-civ3-golden-units";
+
+		// Civ3's AI doesn't upgrade a unit whose victory would start the
+		// civ's golden age before it has had one, unless it is a defender
+		// (0x4692f0).
+		internal static bool KeepsForGoldenAge(MapUnit unit) {
+			return unit.unitType.startsGoldenAge && !unit.owner.hadGoldenAge && !unit.unitType.flags.Contains(C7GameData.Save.SaveUnitPrototype.Flag.AIDefense)
+				&& Civ3Style.On(unit.owner) && !AiExperiments.Has(unit.owner, GoldenAgeUnitsOff);
 		}
 
 		// What a city offers for upgrading units, gathered once per city.
@@ -602,7 +613,8 @@ namespace C7Engine {
 		// among other units.
 		private static int CountExplorers(Player player, bool landUnits) {
 			int result = 0;
-			if (possibleExplorers.TryGetValue(player, out HashSet<MapUnit> explorers)) {
+			// Units that play Civ3's way explore without an ExplorerAI.
+			if (!Civ3War.On(player) && possibleExplorers.TryGetValue(player, out HashSet<MapUnit> explorers)) {
 				foreach (MapUnit u in explorers) {
 					// A unit that died or changed hands is no longer one of
 					// our units.
@@ -615,7 +627,7 @@ namespace C7Engine {
 			}
 
 			foreach (MapUnit u in player.units) {
-				if (u.currentAI is ExplorerAI && u.IsLandUnit() == landUnits) {
+				if (Civ3WarAI.IsExploring(u) && u.IsLandUnit() == landUnits) {
 					++result;
 				}
 			}

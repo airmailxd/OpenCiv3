@@ -16,9 +16,13 @@ namespace C7Engine.AI.UnitAI {
 	// to the base nearest any enemy. Fighters gather where foreign bombers
 	// can reach, one in each city on watch, and the others bomb.
 	//
-	// Bases are cities with defenders enough and carriers. Airfields are
-	// left out, as the engine's AI builds none, and so are helicopters
-	// (0x45bf00).
+	// Bases are cities with defenders enough and carriers. Civ3's AI builds
+	// no airfields and bases nothing at them.
+	//
+	// A helicopter (Unit_ai_move_air_transport, 0x45bf00) drops whoever is
+	// aboard near the city we are after on a landmass in range, and otherwise
+	// goes to the city from which it could, with most soldiers in it. The
+	// soldiers board by themselves (Civ3WarAI.BoardHelicopterHere).
 	internal static class Civ3AirAI {
 		// Turns it off, for trials against it.
 		public const string Off = "no-civ3-air";
@@ -40,7 +44,10 @@ namespace C7Engine.AI.UnitAI {
 					unit.Rebase(home);
 				}
 			} else if (unit.hitPointsRemaining < unit.maxHitPoints) {
+				Unload(unit);
 				unit.Fortify();
+			} else if (IsHelicopter(unit)) {
+				PlayHelicopter(player, unit);
 			} else if (Is(unit, SaveUnitPrototype.Flag.AIAirDefense) && unit.unitType.actions.Contains(UnitAction.Intercept)) {
 				await PlayFighter(player, unit);
 			} else {
@@ -124,14 +131,25 @@ namespace C7Engine.AI.UnitAI {
 				: bases.Where(t => Others(unit, t, SaveUnitPrototype.Flag.AIAirBombard) <= CrowdedBase).MinBy(t => enemies.Min(e => e.DistanceTo(t)));
 		}
 
+		private static List<MapUnit> Interceptors(Player player) {
+			return EngineStorage.gameData.players.Where(p => p != player && !p.defeated && AtWar(player, p))
+				.SelectMany(p => p.units).Where(u => u.IsAirUnit() && u.isOnAirSuperiority && AIFogOfWar.SeesUnitsOn(player, u.location)).ToList();
+		}
+
+		// The enemy fighters and missile batteries that guard the tile (Civ3
+		// 0x44d240).
+		private static int Guards(Tile t, List<MapUnit> interceptors) {
+			return interceptors.Count(u => u.location.DistanceTo(t) <= u.InterceptionRadius())
+				+ (t.cityAtTile is City c && c.constructed_buildings.Any(b => b.building.airPower > 0) ? 1 : 0);
+		}
+
 		// The tile in range most worth bombing, for each interceptor and
 		// missile battery that guards it and one.
 		internal static Tile BestTarget(Player player, MapUnit unit) {
 			if (!unit.CanFlyMission(UnitAction.Bombing) || !unit.CanAttackAgainThisTurn() || !IsInAnyWar(player, EngineStorage.gameData.players)) {
 				return null;
 			}
-			List<MapUnit> interceptors = EngineStorage.gameData.players.Where(p => p != player && !p.defeated && AtWar(player, p))
-				.SelectMany(p => p.units).Where(u => u.IsAirUnit() && u.isOnAirSuperiority && AIFogOfWar.SeesUnitsOn(player, u.location)).ToList();
+			List<MapUnit> interceptors = Interceptors(player);
 			Civ3WarAI eyes = new(unit, player);
 			Tile best = null;
 			double bestValue = 0;
@@ -143,9 +161,7 @@ namespace C7Engine.AI.UnitAI {
 				if (value <= bestValue) {
 					continue;
 				}
-				int guards = interceptors.Count(u => u.location.DistanceTo(t) <= u.InterceptionRadius())
-					+ (t.cityAtTile is City c && c.constructed_buildings.Any(b => b.building.airPower > 0) ? 1 : 0);
-				value /= guards + 1;
+				value /= Guards(t, interceptors) + 1;
 				if (value > bestValue) {
 					(best, bestValue) = (t, value);
 				}
@@ -157,6 +173,7 @@ namespace C7Engine.AI.UnitAI {
 		// strike, with an aircraft that can.
 		private static async Task Bomb(Player player, MapUnit unit, Tile target) {
 			unit.Wake();
+			AiExperiments.onFlight?.Invoke(player, AiExperiments.Flight.Bombing);
 			if (target.cityAtTile is City city && unit.CanPrecisionBombTile(target) && Civ3War.TargetCity(player, target.continent) != city
 					&& (city.residents.Count > 1 || city.constructed_buildings.Count > 0)) {
 				await unit.PrecisionBomb(target);
@@ -189,6 +206,63 @@ namespace C7Engine.AI.UnitAI {
 				await Bomb(player, unit, target);
 			} else {
 				Watch(unit);
+			}
+		}
+
+		// ---- Helicopters ----
+
+		// A smaller landmass counts for half.
+		private const int TinyLand = 21;
+
+		internal static bool IsHelicopter(MapUnit u) => Is(u, SaveUnitPrototype.Flag.AIAirTransport) && u.IsAirdroppingTransport();
+
+		private static void PlayHelicopter(Player player, MapUnit unit) {
+			unit.Wake();
+			if (unit.CanAirdropFrom()) {
+				List<MapUnit> interceptors = Interceptors(player);
+				if (new Civ3WarAI(unit, player).BestDrop(t => Guards(t, interceptors) == 0) is Tile zone) {
+					unit.Airdrop(zone);
+					AiExperiments.onFlight?.Invoke(player, AiExperiments.Flight.Drop);
+					AirdropAI.onAirdrop?.Invoke(unit, zone);
+					return;
+				}
+			}
+			GameData gameData = EngineStorage.gameData;
+			List<City> targets = gameData.cities.Select(c => c.location.continent).Distinct()
+				.Select(land => Civ3War.TargetCity(player, land)).Where(c => c != null).ToList();
+			Tile best = null;
+			int bestWorth = 0;
+			foreach (City c in player.cities.Where(c => IsSafe(c, player) && (c.location == unit.location || unit.CanRebaseTo(c.location)))) {
+				foreach (City target in targets.Where(t => t.location.DistanceTo(c.location) <= unit.OperationalRange())) {
+					if (c.location == unit.location) {
+						// It is well placed where it is.
+						Unload(unit);
+						unit.Fortify();
+						return;
+					}
+					int worth = 1 + c.location.unitsOnTile.Count(u => u.owner == player && u.IsLandUnit() && (StockWarPlotting.IsOffensive(u) || StockWarPlotting.IsDefensive(u)));
+					worth *= Others(unit, c.location, SaveUnitPrototype.Flag.AIAirTransport) == 0 ? 2 : 1;
+					worth *= gameData.map.ContinentSize(target.location.continent) > TinyLand ? 2 : 1;
+					if (worth > bestWorth) {
+						(best, bestWorth) = (c.location, worth);
+					}
+				}
+			}
+			if (best != null) {
+				unit.Rebase(best);
+			}
+			Unload(unit);
+			if (best == null) {
+				unit.Fortify();
+			}
+		}
+
+		// Lets off whoever is aboard, in a city.
+		private static void Unload(MapUnit unit) {
+			if (IsHelicopter(unit) && unit.location.HasCity()) {
+				foreach (MapUnit passenger in unit.Passengers().ToList()) {
+					passenger.UnboardTransport(unit);
+				}
 			}
 		}
 

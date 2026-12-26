@@ -11,10 +11,7 @@ namespace C7Engine.AI.UnitAI {
 	// 0x45a2e0): go with a transport or a carrier, attack what they can beat
 	// nearby, heal, bombard, close in on a city our army is at, explore, go
 	// after enemy ships anywhere on the sea, and otherwise cruise off our
-	// coast or lie in port.
-	//
-	// Left out: the tiles Civ3 marks for ships to hold (bit 23 of a tile's
-	// flags), which nothing we have read sets.
+	// coast or lie in port. One ship holds each strait (see Civ3Chokepoints).
 	public partial class Civ3WarAI {
 		// Turns it off, for trials against it.
 		public const string ShipsOff = "no-civ3-navy";
@@ -50,7 +47,7 @@ namespace C7Engine.AI.UnitAI {
 				mind.path = null;
 				bool atSiege = sieges.Any(c => (!unit.unitType.isInvisible && c.location.DistanceTo(unit.location) <= 1)
 					|| (unit.unitType.bombard > 0 && c.location.DistanceTo(unit.location) <= unit.unitType.bombardRange));
-				return atSiege ? Rest() : await MakeForPort(sea);
+				return atSiege || HoldsStrait(alone: false) ? Rest() : await MakeForPort(sea);
 			}
 			if (Hurt && unit.HealRateAt(unit.location) > 0) {
 				return Rest();
@@ -73,7 +70,10 @@ namespace C7Engine.AI.UnitAI {
 			if (unit.unitType.bombard > 0 && await BombardBest()) {
 				return true;
 			}
-			if (await JoinSiege(sea, sieges) || await BombardCoast(sea) || await ExploreSea(sea)) {
+			if (HoldsStrait(alone: true)) {
+				return Rest();
+			}
+			if (await GoToStrait(sea) || await JoinSiege(sea, sieges) || await BombardCoast(sea) || await ExploreSea(sea)) {
 				return true;
 			}
 			if (ShipToHunt(sea) is Tile far && await Go(far)) {
@@ -294,8 +294,13 @@ namespace C7Engine.AI.UnitAI {
 		// Explores the sea, two ships at a time, or one at war.
 		private async Task<bool> ExploreSea(int sea) {
 			int most = IsInAnyWar(player, EngineStorage.gameData.players) ? 1 : 2;
-			if (player.units.Count(u => u != unit && u.currentAI is ExplorerAI && u.IsWaterUnit() && SeaOf(u.location) == sea) >= most
-					|| ExplorerAI.MaybeMakeAiData(unit, player) is not ExplorerAIData data) {
+			if (FellowExplorers() >= most) {
+				return false;
+			}
+			if (ExplorersOn(player)) {
+				return await StartExploring();
+			}
+			if (ExplorerAI.MaybeMakeAiData(unit, player) is not ExplorerAIData data) {
 				return false;
 			}
 			mind.charge = null;
