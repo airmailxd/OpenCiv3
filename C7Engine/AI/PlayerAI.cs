@@ -66,6 +66,8 @@ namespace C7Engine {
 			// And trade everything they can.
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			Civ3Trades.PlayTurn(player, gameData);
+			// And now and then have something to say to the humans.
+			await Civ3Offers.PlayTurn(player, gameData);
 
 			// Roughly every 4 turns, see if there are trades to be made.
 			// (With the trade-gpt switch, at once on meeting someone or
@@ -1565,7 +1567,7 @@ namespace C7Engine {
 				}
 
 				// The Standard AIs trade with each other as Civ3's do.
-				if (Civ3Trades.Between(us, them)) {
+				if (Civ3Trades.Between(us, them) || Civ3Offers.Between(us, them)) {
 					continue;
 				}
 

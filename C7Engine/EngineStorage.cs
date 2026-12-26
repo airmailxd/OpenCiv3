@@ -60,6 +60,10 @@ namespace C7Engine {
 		// false to refuse, null if they haven't answered.
 		internal static bool? tributeDemandAnswer;
 
+		// What an AI offers the human it is waiting on, and wants for it (see
+		// Civ3Offers): it takes the deal if they accept it as it stands.
+		internal static (TradeOffer gives, TradeOffer wants)? standingOffer;
+
 		// The sender of the message being processed, so the messages it causes
 		// go back to them. It flows with the handling of the message across
 		// its awaits, so a handler that waits (for an animation, say) still
@@ -345,6 +349,7 @@ namespace C7Engine {
 			pendingDeal = null;
 			territoryDemandAnswer = null;
 			tributeDemandAnswer = null;
+			standingOffer = null;
 		}
 
 		// Drops the work left over from a previous game, so it can't block
@@ -366,6 +371,7 @@ namespace C7Engine {
 			pendingDeal = null;
 			territoryDemandAnswer = null;
 			tributeDemandAnswer = null;
+			standingOffer = null;
 			TurnHandling.ResetForNewGame();
 			UnitInteractions.ResetForNewGame();
 			// The tile change log would otherwise keep the previous game alive.

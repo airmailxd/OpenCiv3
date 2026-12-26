@@ -378,3 +378,24 @@ Not Civ3's: distances are as the crow flies where Civ3 compares paths; roads are
 | wars per civ | 0.56 | 0.64 | - |
 
 So it plays a little weaker, mostly from clearing land early on. Workers per city are still short of Civ3's: cities mostly do want one, but something else scores higher.
+
+### Talking to humans (2026-12-25)
+
+What the Standard AI demands of a human and offers them now follows Civ3's own routine (the last part of 0x448650, and 0x43b5a0, 0x43d4b0, 0x43ee40, 0x442940), read from the executable; see `C7Engine/AI/Civ3Offers.cs`. `no-civ3-offers` turns it off for trials. The Advanced AI, Kings & Nomads and Rising Tide keep the old ways.
+
+| | before | now, as in Civ3 |
+|---|---|---|
+| How often | demands: 40 turns apart, and 15 between any two AIs; offers: 10; peace and rights of passage: their own | one turn in 8, then 32 turns of silence after anything it says |
+| Demands | a fifth of the treasury or the cheapest tech, not before turn 25 | an introduction, a strategic resource, a luxury, a tech, a map or gold (100 at most), whichever comes first to 20 gold's worth |
+| A refusal | war from Regent up if it would win; below that it mostly backs down | a roll on both sides' power, its aggression, attitude, government and losses |
+| Offers | techs, resources for gold per turn, pacts, paid alliances | luxury for luxury, a tech, a swap of maps, an introduction, or else a pact, an alliance or an embargo; nobody is paid to join a war |
+| Price | what the AI would accept | its worth to the human, plus up to 2 points a difficulty level by chance, plus aggression and attitude; no offer if the human can't pay it |
+| Right of passage alone | asked for | never asked for |
+| On first meeting | nothing | a trade at once, if there is one |
+| Peace | with techs, gold or a city, when the war goes badly | the human pays if they want it more; otherwise peace for nothing |
+
+The AI stands by an offer accepted as it stands, whatever its reckoning of deals a human proposes. A deal the human changes is judged as before.
+
+Not Civ3's: online games keep the 32 turns, which Civ3 skips there. Captured workers aren't asked for in a peace. Civ3 also leaves out techs unlike the civ's flavours.
+
+**Checks.** Games of AIs alone are the same to the last unit with and without it (2 of 170 turns), as it only speaks to humans. In 4 games of 170 turns with one civ standing in for a human who starts no trades, the 7 AIs together would have made 12 demands (2 of them war on a refusal) and 11 offers, 6 on first meeting: about 3 demands a game. The stand-in was mostly broke, which keeps the offers few. Nobody has played against it yet.

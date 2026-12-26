@@ -1500,7 +1500,11 @@ namespace C7Engine {
 				return;
 			}
 
-			bool accepted = opponent.WouldAcceptDealFrom(gD, proposer, senderGives, senderWants)
+			// An AI stands by the offer it made (see Civ3Offers).
+			bool ownOffer = IsDiplomacyAnswer() && proposer.id == EngineStorage.diplomacyPlayerID
+				&& EngineStorage.standingOffer is (TradeOffer, TradeOffer) offer
+				&& TradeOffer.SameDeal(offer, (senderWants, senderGives));
+			bool accepted = (ownOffer || opponent.WouldAcceptDealFrom(gD, proposer, senderGives, senderWants))
 				&& opponent.ExecuteDeal(gD, proposer, senderGives, senderWants);
 			MsgDealResult result = new(proposer, opponent, accepted);
 			if (!accepted) {

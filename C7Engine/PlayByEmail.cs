@@ -53,6 +53,7 @@ public static class PlayByEmail {
 				}
 				await TributeDemands.MakeDemands(ai, gameData, onlyWith: human);
 				await PeaceAI.ProposePeace(ai, gameData, onlyWith: human);
+				await Civ3Offers.PlayTurn(ai, gameData, onlyWith: human);
 			}
 		}
 		new MsgTurnReady(human).send();

@@ -227,7 +227,7 @@ namespace C7GameData {
 		}
 
 		// The tiles the giver's map shows that the receiver doesn't know.
-		private static IEnumerable<Tile> MapTiles(Player giver, Player receiver, bool territoryOnly) {
+		internal static IEnumerable<Tile> MapTiles(Player giver, Player receiver, bool territoryOnly) {
 			if (giver?.tileKnowledge == null || receiver?.tileKnowledge == null) {
 				return Enumerable.Empty<Tile>();
 			}
@@ -646,6 +646,25 @@ namespace C7GameData {
 			worldMap = false;
 			territoryMap = false;
 			contacts.Clear();
+		}
+
+		// Whether two deals are the same: what each side gives, in any order,
+		// and what both sign, whichever side of the table it is on.
+		internal static bool SameDeal((TradeOffer gives, TradeOffer wants) a, (TradeOffer gives, TradeOffer wants) b) {
+			return (a.gives.partOfPeaceTreaty || a.wants.partOfPeaceTreaty) == (b.gives.partOfPeaceTreaty || b.wants.partOfPeaceTreaty)
+				&& IncludesRightOfPassage(a.gives, a.wants) == IncludesRightOfPassage(b.gives, b.wants)
+				&& IncludesMutualProtectionPact(a.gives, a.wants) == IncludesMutualProtectionPact(b.gives, b.wants)
+				&& AllianceTarget(a.gives, a.wants) == AllianceTarget(b.gives, b.wants)
+				&& EmbargoTarget(a.gives, a.wants) == EmbargoTarget(b.gives, b.wants)
+				&& SameGoods(a.gives, b.gives) && SameGoods(a.wants, b.wants);
+		}
+
+		private static bool SameGoods(TradeOffer a, TradeOffer b) {
+			static bool Same<T>(IEnumerable<T> x, IEnumerable<T> y) => (x ?? []).ToHashSet().SetEquals(y ?? []);
+			return (a.gold ?? 0) == (b.gold ?? 0) && a.goldPerTurn == b.goldPerTurn && a.worldMap == b.worldMap && a.territoryMap == b.territoryMap
+				&& Same(a.techs.Select(t => t.id), b.techs.Select(t => t.id)) && Same(a.resources, b.resources)
+				&& Same(a.cities.Select(c => c.id), b.cities.Select(c => c.id)) && Same(a.workers?.Select(w => w.id), b.workers?.Select(w => w.id))
+				&& Same(a.contacts, b.contacts);
 		}
 
 		// How the deal screen names a worker: its nationality, which it

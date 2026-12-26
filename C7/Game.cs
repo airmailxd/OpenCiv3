@@ -1870,7 +1870,7 @@ public partial class Game : Node {
 				break;
 			case MsgShowTributeDemand mSTrD:
 				Action showTributeDemand = () => diplomacy.ShowTributeDemand(
-					mSTrD.humanPlayer.id, mSTrD.aiPlayer.id, mSTrD.gold, mSTrD.tech?.Name);
+					mSTrD.humanPlayer.id, mSTrD.aiPlayer.id, mSTrD.tribute);
 				if (mSTrD.humanPlayer.id != controller.id) {
 					ShowHotseatHandoff(mSTrD.humanPlayer,
 						$"The {mSTrD.aiPlayer.civilization.noun} demand to speak with you.",

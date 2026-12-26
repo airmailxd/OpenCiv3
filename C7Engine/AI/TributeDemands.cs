@@ -33,6 +33,9 @@ namespace C7Engine.AI {
 	// players to demand tribute from each other" is a mod's addition.
 	//
 	// It goes alongside Civ3's own war plotting (see StockWarPlotting).
+	//
+	// The Standard AI decides when to demand, what, and whether to go to war
+	// over a refusal by Civ3's own code instead (see Civ3Offers).
 	public static class TributeDemands {
 		private static readonly ILogger log = Log.ForContext(typeof(TributeDemands));
 
@@ -86,7 +89,7 @@ namespace C7Engine.AI {
 				return;
 			}
 			foreach (Player them in gameData.players.ToList()) {
-				if (onlyWith != null && them != onlyWith) {
+				if ((onlyWith != null && them != onlyWith) || Civ3Offers.Between(us, them)) {
 					continue;
 				}
 				// A LAN guest who has left can't answer, so isn't asked, nor
@@ -242,7 +245,10 @@ namespace C7Engine.AI {
 			// have a mutual protection pact with them: the stock game rolls
 			// to declare after a refused demand only without one
 			// ("Relation_Treaties ... & 4", C3X's injected_code.c, above).
-			if (BacksDown(us, them, gameData) || !PeaceAI.WouldWinWarWith(gameData, us, them)
+			// Civ3 rolls for it (see Civ3Offers.RollsForWar).
+			bool backsDown = Civ3Offers.Between(us, them) ? !Civ3Offers.RollsForWar(gameData, us, them)
+				: BacksDown(us, them, gameData) || !PeaceAI.WouldWinWarWith(gameData, us, them);
+			if (backsDown
 				|| Pacts.HasDeal(us, them, DealSubType.MutualProtectionPact)) {
 				log.Information("{Them} called {Us}'s bluff and refused to pay tribute", them, us);
 				++ourView.tributeBluffsCalled;
@@ -276,7 +282,7 @@ namespace C7Engine.AI {
 			EngineStorage.diplomacyPlayerID = them.id;
 			EngineStorage.diplomacyAIPlayerID = us.id;
 			EngineStorage.tributeDemandAnswer = null;
-			new MsgShowTributeDemand(us, them, tribute.gold ?? 0, tribute.techs.FirstOrDefault()).send();
+			new MsgShowTributeDemand(us, them, tribute).send();
 			await EngineStorage.WaitForDiplomacyCompleted(them.id);
 			EngineStorage.diplomacyPlayerID = null;
 			EngineStorage.diplomacyAIPlayerID = null;

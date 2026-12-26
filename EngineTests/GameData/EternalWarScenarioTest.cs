@@ -567,7 +567,8 @@ public class EternalWarScenarioTest {
 		MsgShowMarketResults results = EngineWaits.WaitForMessageToUI<MsgShowMarketResults>(m => Assert.IsNotType<MsgStartTurn>(m));
 		MsgShowMarketResults sentResults = (MsgShowMarketResults)C7Engine.Network.NetSerialization.DeserializeMessageToUI(C7Engine.Network.NetSerialization.Serialize(results));
 		Assert.Equal([human], sentResults.results[0].winners);
-		Assert.Empty(sentResults.results[1].winners);
+		// An AI with a little gold may have bid for it.
+		Assert.DoesNotContain(human, sentResults.results[1].winners);
 
 		EngineWaits.WaitForStartTurnMessage(_ => { });
 		Assert.Equal(unitsBefore + 1, human.units.Count);

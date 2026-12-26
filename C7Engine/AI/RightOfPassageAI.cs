@@ -284,6 +284,10 @@ namespace C7Engine.AI {
 			}
 			Dictionary<Player, int> crossed = TerritoryOnWarRoutes(gameData, player);
 			foreach ((Player them, int tiles) in crossed.ToList()) {
+				// Civ3's AI never asks a human for one alone (see Civ3Offers).
+				if (Civ3Offers.Between(player, them)) {
+					continue;
+				}
 				if (tiles >= MinTilesCrossed) {
 					EstablishEmbassyIfNeeded(gameData, player, them);
 				}
@@ -325,7 +329,7 @@ namespace C7Engine.AI {
 			TradeOffer weGive = null, weWant = null;
 			foreach (Player p in gameData.players
 				.Where(p => p != player && !p.IsIndependent && !p.defeated && RightOfPassage.CanSign(gameData, player, p)
-					&& !Civ3Talks.Between(player, p) && !Refuses(gameData, player, p) && !RecentlyAsked(gameData, player, p) && !WarCampaign.IsPlannedTarget(player, p)
+					&& !Civ3Talks.Between(player, p) && !Civ3Offers.Between(player, p) && !Refuses(gameData, player, p) && !RecentlyAsked(gameData, player, p) && !WarCampaign.IsPlannedTarget(player, p)
 					&& p.WillAcceptCommunicationFrom(player, gameData.turn))
 				.OrderBy(p => NearestCityDistance(player, p))) {
 				(weGive, weWant) = MakeOffer(gameData, player, p, payWithTechs: false);

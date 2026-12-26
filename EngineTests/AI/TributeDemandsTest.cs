@@ -26,6 +26,8 @@ public class TributeDemandsTest : MapBase, IDisposable {
 		us.EnsureRelationshipExists(them);
 		them.EnsureRelationshipExists(us);
 		them.isHuman = true;
+		// The Standard AI goes by Civ3's own code instead (see Civ3OffersTest).
+		us.aiType = AiType.Advanced;
 		gameData.turn = 50;
 
 		InitilizeStartTile(MakePlainsTile(), new TileLocation(50, 50));
@@ -258,7 +260,7 @@ public class TributeDemandsTest : MapBase, IDisposable {
 
 		Assert.Same(us, shown.aiPlayer);
 		Assert.Same(them, shown.humanPlayer);
-		Assert.Equal(50, shown.gold);
+		Assert.Equal(50, shown.tribute.gold);
 		Assert.Equal(60, us.gold);
 		Assert.Equal(50, them.gold);
 		Assert.True(AtPeace(us, them));
@@ -328,6 +330,7 @@ public class TributeDemandsTest : MapBase, IDisposable {
 	// To the Standard AI, as to Civ3's, tribute buys no promise of peace.
 	[Fact]
 	public async Task TributeBuysNoPeaceFromTheStandardAi() {
+		us.aiType = AiType.Standard;
 		AddWarriors(us, 4);
 		them.gold = 100;
 		await Demand(new TradeOffer() { gold = 50 },

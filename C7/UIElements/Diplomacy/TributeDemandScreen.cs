@@ -1,22 +1,21 @@
+using System.Collections.Generic;
+using System.Linq;
 using C7Engine;
 using C7GameData;
 using Godot;
 
-// An AI demands tribute from the human, gold or a tech, or it will declare
-// war.
+// An AI demands tribute from the human, or it may declare war.
 public partial class TributeDemandScreen : TextureRect {
 	private ID humanPlayerId;
 	private ID opponentPlayerId;
-	private int gold;
-	private string techName;
+	private TradeOffer tribute;
 
 	Theme fontTheme = new();
 
-	public TributeDemandScreen(ID humanPlayer, ID opponentPlayer, int gold, string techName) {
+	public TributeDemandScreen(ID humanPlayer, ID opponentPlayer, TradeOffer tribute) {
 		this.humanPlayerId = humanPlayer;
 		this.opponentPlayerId = opponentPlayer;
-		this.gold = gold;
-		this.techName = techName;
+		this.tribute = tribute;
 	}
 
 	public override void _Ready() {
@@ -24,14 +23,15 @@ public partial class TributeDemandScreen : TextureRect {
 		this.Texture = TextureLoader.Load("diplomacy.offer");
 
 		string adjective = "";
+		string wanted = "";
 		EngineStorage.ReadGameData((GameData gD) => {
 			Player opponent = gD.GetPlayer(opponentPlayerId);
 			GetParent<Diplomacy>().AddLeaderHeadAndLabel(this, gD, opponent, gD.GetPlayer(humanPlayerId), fontTheme);
 			adjective = opponent.civilization.noun;
+			wanted = Describe(gD, tribute);
 		});
 
-		string tribute = gold > 0 ? $"{gold} gold" : $"the secret of {techName}";
-		string demand = $"Our armies are mighty, and yours are few.\nGive us {tribute} as tribute, or face the wrath of the {adjective}!";
+		string demand = $"Our armies are mighty, and yours are few.\nGive us {wanted} as tribute, or face the wrath of the {adjective}!";
 		Label message = new();
 		message.Theme = fontTheme;
 		message.SetPosition(new Vector2(0, 400));
@@ -42,6 +42,24 @@ public partial class TributeDemandScreen : TextureRect {
 		int gap = 20;
 		AddAnswer("Very well, we will pay.", offset, pay: true);
 		AddAnswer("We will never pay you tribute!", offset + gap, pay: false);
+	}
+
+	private static string Describe(GameData gD, TradeOffer tribute) {
+		List<string> pieces = [
+			.. tribute.contacts.Select(id => $"an introduction to the {gD.GetPlayer(id)?.civilization.noun}"),
+			.. gD.Resources.Where(r => tribute.resources.Contains(r.Key)).Select(r => $"your {r.Name}"),
+			.. tribute.techs.Select(t => $"the secret of {t.Name}"),
+		];
+		if (tribute.territoryMap) {
+			pieces.Add("your territory map");
+		}
+		if (tribute.worldMap) {
+			pieces.Add("your world map");
+		}
+		if (tribute.gold > 0) {
+			pieces.Add($"{tribute.gold} gold");
+		}
+		return pieces.Count < 2 ? string.Concat(pieces) : string.Join(", ", pieces.SkipLast(1)) + " and " + pieces[^1];
 	}
 
 	private void AddAnswer(string text, int y, bool pay) {

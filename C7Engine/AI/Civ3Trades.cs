@@ -94,20 +94,21 @@ namespace C7Engine.AI {
 		}
 
 		private static Resource MostWanted(GameData gameData, Player giver, Player receiver) {
-			List<Resource> spare = TradeOffer.TradableResources(gameData, giver, receiver);
-			if (spare.Count == 0) {
-				return null;
-			}
 			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, receiver);
-			return spare.Where(r => !has.ContainsKey(r))
+			return Wanted(gameData, giver, receiver, has)
 				.Select(r => (r, worth: r.Category == ResourceCategory.LUXURY ? LuxuryValue(receiver, has) : StrategicValue(gameData, receiver, r)))
 				.Where(x => x.worth > 0)
 				.OrderByDescending(x => x.worth).Select(x => x.r).FirstOrDefault();
 		}
 
+		// What the giver can spare that the receiver hasn't.
+		internal static IEnumerable<Resource> Wanted(GameData gameData, Player giver, Player receiver, Dictionary<Resource, int> receiverHas) {
+			return TradeOffer.TradableResources(gameData, giver, receiver).Where(r => !receiverHas.ContainsKey(r));
+		}
+
 		// Civ3's Leader_ai_eval_luxury_resource (0x43d360) and _strategic_
 		// (0x43d150), without what they add for how few civs have it.
-		private static int LuxuryValue(Player player, Dictionary<Resource, int> has) {
+		internal static int LuxuryValue(Player player, Dictionary<Resource, int> has) {
 			int luxuries = has.Keys.Count(r => r.Category == ResourceCategory.LUXURY) + 1;
 			// With a marketplace the third and fourth please 2, and so on.
 			int extra = (luxuries + 1) / 2 - 1;
@@ -115,7 +116,7 @@ namespace C7Engine.AI {
 			return (extra * markets + player.cities.Count + 1) / 2 * 20;
 		}
 
-		private static int StrategicValue(GameData gameData, Player player, Resource resource) {
+		internal static int StrategicValue(GameData gameData, Player player, Resource resource) {
 			int uses = gameData.Terraforms.Count(t => t.RequiredResources.Contains(resource)
 				&& (t.RequiredTech == null || player.knownTechs.Contains(t.RequiredTech)));
 			uses += gameData.unitPrototypes.Count(u => u.requiredResources.Contains(resource) && !u.unproducible
@@ -182,9 +183,11 @@ namespace C7Engine.AI {
 			return value / Math.Max(1, between);
 		}
 
-		// 0x44b4b0.
-		internal static int MapValue(Player giver, Player receiver) {
-			int value = giver.tileKnowledge.knownTiles.Where(t => !receiver.tileKnowledge.isTileKnown(t)).Sum(t => t.IsWater() ? 1 : 4);
+		// What the giver's map is worth to the receiver (0x44b4b0). Land few
+		// have seen is worth more to a human.
+		internal static int MapValue(GameData gameData, Player giver, Player receiver, bool territoryOnly) {
+			int value = TradeOffer.MapTiles(giver, receiver, territoryOnly).Sum(t => t.IsWater() ? 1
+				: receiver.isHuman && gameData.players.Count(p => !p.IsIndependent && !p.defeated && p.tileKnowledge.isTileKnown(t)) < 2 ? 12 : 4);
 			return value == 0 ? 0 : Math.Max(1, value / 16);
 		}
 
@@ -192,7 +195,7 @@ namespace C7Engine.AI {
 		// and returns what it is then worth.
 		private static int Even(GameData gameData, Player payer, Player other, TradeOffer offer, int value, int wanted) {
 			if (EitherKnows(payer, other, SaveTech.Flag.EnablesMapTrading)) {
-				int map = MapValue(payer, other);
+				int map = MapValue(gameData, payer, other, territoryOnly: false);
 				if (map > 0) {
 					offer.worldMap = true;
 					value += map;

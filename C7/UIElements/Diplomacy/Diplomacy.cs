@@ -147,10 +147,10 @@ public partial class Diplomacy : CenterContainer {
 		this.Show();
 	}
 
-	public void ShowTributeDemand(ID humanPlayer, ID opponentPlayer, int gold, string techName) {
+	public void ShowTributeDemand(ID humanPlayer, ID opponentPlayer, TradeOffer tribute) {
 		RemoveOtherScreens();
 
-		tributeDemandScreen = new TributeDemandScreen(humanPlayer, opponentPlayer, gold, techName);
+		tributeDemandScreen = new TributeDemandScreen(humanPlayer, opponentPlayer, tribute);
 		AddChild(tributeDemandScreen);
 		PlayMusic(humanPlayer, opponentPlayer);
 		this.Show();

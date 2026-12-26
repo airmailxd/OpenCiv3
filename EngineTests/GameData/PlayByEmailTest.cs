@@ -302,8 +302,10 @@ public class PlayByEmailQuestionsTest : MapBase, IDisposable {
 			Assert.True(demanding.IsCompleted);
 			Task offering = PeaceAI.ProposePeace(ai, gameData);
 			Assert.True(offering.IsCompleted);
+			Assert.True(Civ3Offers.PlayTurn(ai, gameData).IsCompleted);
 		}
 		Assert.Empty(EngineStorage.messagesToUI.OfType<MsgShowTributeDemand>());
+		Assert.Empty(EngineStorage.messagesToUI.OfType<MsgShowTradeOffer>());
 		Assert.Equal(-1, ai.playerRelationships[human.id].lastTributeDemandTurn);
 		Assert.Equal(200, human.gold);
 	}

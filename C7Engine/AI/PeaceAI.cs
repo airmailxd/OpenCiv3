@@ -500,7 +500,7 @@ namespace C7Engine.AI {
 					continue;
 				}
 				// These settle it as Civ3's AIs do.
-				if (Civ3Talks.Between(us, them)) {
+				if (Civ3Talks.Between(us, them) || Civ3Offers.Between(us, them)) {
 					continue;
 				}
 				// A human who can't answer now (a LAN guest who has left, or a

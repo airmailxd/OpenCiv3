@@ -10,8 +10,8 @@ namespace C7Engine.AI {
 	// (Civ3 FUN_004401d0, "ai_negotiate_with_other_ai"): peace when at war,
 	// and otherwise rights of passage, mutual protection pacts, and embargoes
 	// and military alliances against the civs they fight. Alliances are how
-	// Civ3's wars spread. Techs, resources and all talk with humans go the
-	// usual ways (see PlayerAI.AttemptTrading, PeaceAI and TributeDemands).
+	// Civ3's wars spread. See Civ3Trades for techs and
+	// resources, and Civ3Offers for talk with humans.
 	//
 	// Each formula below is Civ3's, on the engine's own figures. UNVERIFIED:
 	// - the losses of a war (Civ3's "war damage memory") are
@@ -274,7 +274,7 @@ namespace C7Engine.AI {
 		// What a mutual protection pact is worth to the player, in gold
 		// (Civ3 FUN_0043a1e0). The liking for the partner counts as a
 		// percentage; UNVERIFIED: at Civ3's normal AI aggression.
-		private static int PactValue(GameData gameData, Player player, Player partner) {
+		internal static int PactValue(GameData gameData, Player player, Player partner) {
 			int x = Players(gameData) - 31 + StockWarPlotting.PowerRank(gameData, partner);
 			x *= Wars(gameData, player) * Wars(gameData, partner) + 1;
 			x *= Treaties(gameData, player) * Treaties(gameData, partner) + 1;
@@ -284,7 +284,7 @@ namespace C7Engine.AI {
 
 		// What the player gives up by an embargo of the target: a quarter of
 		// what the resources it could sell us are worth (Civ3 FUN_0043a840).
-		private static int EmbargoValue(GameData gameData, Player player, Player target) {
+		internal static int EmbargoValue(GameData gameData, Player player, Player target) {
 			return TradeOffer.TradableResources(gameData, target, player)
 				.Sum(r => TradeOffer.ResourceWorth(gameData, player, r, given: false)) * TradeOffer.DealDuration(gameData) / 4;
 		}
