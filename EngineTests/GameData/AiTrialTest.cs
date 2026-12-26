@@ -289,6 +289,8 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 			// in the civ's land and chokepoints it has a unit on, and
 			// the tiles it knows.
 			"bombings", "airlifts", "drops", "forts", "guardedPasses", "knownTiles",
+			// Its airports at the end, and its helicopters and paratroopers.
+			"airports", "airborne",
 			// Cities the civ gained and lost by culture flips (also
 			// counted in captured and lost), and its cities at the end
 			// with another city within 2 tiles.
@@ -1625,6 +1627,8 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 			m.values[i++] = gameData.map.tiles.Count(t => t.OwningPlayer() == p && t.HasFortress());
 			m.values[i++] = gameData.map.tiles.Count(t => !t.HasCity() && t.unitsOnTile.Any(u => u.owner == p) && Civ3Chokepoints.Is(gameData.map, t));
 			m.values[i++] = p.tileKnowledge.knownTiles.Count;
+			m.values[i++] = p.cities.Count(c => c.Airport() != null);
+			m.values[i++] = p.units.Count(u => u.unitType.flags.Contains(C7GameData.Save.SaveUnitPrototype.Flag.AIAirTransport) || u.unitType.actions.Contains(UnitAction.Airdrop));
 			m.values[i++] = flipsIn[p];
 			m.values[i++] = flipsOut[p];
 			m.values[i++] = p.cities.Count(c => gameData.cities.Any(o => o != c && o.location.DistanceTo(c.location) <= 2));

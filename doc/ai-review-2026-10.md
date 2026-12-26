@@ -441,10 +441,17 @@ The rest of what Civ3's AI does with its units, read from the executable. Each p
 | Bombers | Gather within reach of a city our army is at, and bomb what is worth most for the fighters and missiles guarding it | 0x458a50 | `Civ3AirAI.cs`, `no-civ3-air` |
 | Fighters | One in each city keeps watch; the others go where foreign bombers can reach, or bomb | 0x459bb0 | same |
 | Disbanding | At peace: the least useful unit when it can't pay, with research already stopped; attackers and warships far behind what the city could build, beyond one for four cities and one | 0x447c80, 0x447530 | `Civ3Disbanding.cs`, `no-civ3-disband` |
+| Exploring | The best tile within three that can be reached this turn (huts first, then unknown neighbours, near ones, coasts and hills), else the nearest that shows something new; until hurt, an enemy is adjacent or nothing is left. Two units on a landmass or sea, one at war. An Explorer with nothing left to find is disbanded | 0x466820, 0x457850 | `Civ3WarAI_Explore.cs`, `no-civ3-explorers` |
+| Chokepoints | Isthmuses and straits: worth 4 more as city sites, held by one defender or warship each, and fortified | 0x5e2420 | `Civ3Chokepoints.cs`, `no-civ3-chokepoints` |
+| Guard posts | One soldier at a colony on a road and at a radar tower, two at an airfield | 0x452860, 0x454600 | `Civ3WarAI_Posts.cs`, `no-civ3-posts` |
+| Helicopters | Take on soldiers in a city and drop them near a target, else move to a safe city in range of one | 0x45bf00, 0x44f200 | `Civ3AirAI.cs`, `no-civ3-air` |
+| Golden age units | A unit that would start a golden age isn't upgraded before it has | 0x4692f0 | `PlayerAI.cs`, `no-civ3-golden-units` |
 
 Upgrading was already Civ3's: defenders first, then attackers, then ships, with gold over 16 a city and what earns interest.
 
-Not Civ3's: helicopters don't carry soldiers; no airfields or fortresses, as the engine's AI builds none; exploring is still the engine's own, so an Explorer with nothing left to find doesn't disband itself; only the city that raised an army fills it; units whose attack would start a golden age are upgraded like any other.
+Already Civ3's: its AI builds no airfields or outposts either, and only the city that raised an army fills it because the rules say so.
+
+`ChokepointParityTest` compares the chokepoints with the marks in Civ3's own saves: no difference on 2,176 standard maps. They are rare: 27 of 40 sampled maps had none, and the average is about one.
 
 **Trial.** Every civ an AI at Monarch, the same seeds with all of it on and all of it off, per civ:
 
@@ -460,4 +467,18 @@ The games are too few for the smaller differences to mean anything. Warships at 
 
 Four games of 540 turns, with all of it on, ran to the end without an error. The best civ reached all 83 techs, so the late units could be built, but the trial doesn't count flights, airlifts or drops: only the tests in `Civ3ForcesTest` show those at work. Surviving civs had 22.7 techs at turn 170 (Civ3 24.1) and averaged 63 at turn 540, with 11 of 32 left.
 
-`TheAiGoesToWarAndTakesACity` now plays 200 turns under stock rules, not 150: Civ3's way of war seldom takes a city before that, with or without this section (1 of 6 seeds by turn 150, 3 of 4 by turn 200).
+**Trial of exploring, chokepoints, posts, helicopters and golden age units** (the same seeds with these on and off, per civ):
+
+| | games each way | cities taken, on / off | techs | score |
+|---|---|---|---|---|
+| Continents and Pangaea, turn 200, all but the new exploring | 16 | 0.67 / 0.61 | 26.0 / 26.3 | 1082 / 1137 |
+| Continents, turn 360 | 2 | 6.1 / 7.1 | 39.7 / 42.5 | 1596 / 1457 |
+| Pangaea, turn 360 | 2 | 8.0 / 7.8 | 42.4 / 43.3 | 1368 / 1194 |
+| Continents, turn 540 | 2 | 13.5 / 15.6 | 44.5 / 47.7 | 1596 / 1539 |
+| Archipelago, turn 540 | 2 | 7.4 / 10.0 | 50.0 / 50.9 | 1755 / 1828 |
+
+With only the exploring switched, civs know 8% more tiles at turn 60 (507 / 467, 16 games each way) and about as many at turn 200. The long games are too few to read much into.
+
+In the four games to turn 540 with it all on, civs flew on average 24 to 151 bombing runs a game, but no airlift, drop or fortress was seen; those only show in `Civ3ForcesTest`. Civs could build helicopters and airports and chose bombers and armour instead. Civ3's own saves (COTM, 154 AI civs) look much the same: none of the 40 with the most techs has a helicopter or paratrooper, and 7 of the 154 have an airport, 15 in all. We build fewer airports than that: about one in all four games.
+
+Taking a city under stock rules is tested over up to four games of 200 turns (`TheStandardAiGoesToWarAndTakesACity`): Civ3's way of war doesn't take one in every game.
