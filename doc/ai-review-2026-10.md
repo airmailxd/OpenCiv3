@@ -399,6 +399,8 @@ The AI stands by an offer accepted as it stands, whatever its reckoning of deals
 
 Not Civ3's: online games keep the 32 turns, which Civ3 skips there. Captured workers aren't asked for in a peace. Civ3 also leaves out techs unlike the civ's flavours.
 
+**Checks.** Games of AIs alone are the same to the last unit with and without it (2 of 170 turns), as it only speaks to humans. In 4 games of 170 turns with one civ standing in for a human who starts no trades, the 7 AIs together would have made 12 demands (2 of them war on a refusal) and 11 offers, 6 on first meeting: about 3 demands a game. The stand-in was mostly broke, which keeps the offers few. Nobody has played against it yet.
+
 ### Hurrying production (2026-12-25)
 
 Comparing at the same turns, buildings per civ were short of Civ3's only later on: 22 against 29 at turn 235. The production formulas agree with Civ3's, but its AI hurries improvements a good deal, and ours spent its gold on soldiers. Each city of the Standard AI now does each turn what Civ3's does (0x435960), read from the executable; see `C7Engine/AI/Civ3Hurry.cs`. `no-civ3-hurry` turns it off for trials. The Advanced AI, Kings & Nomads and Rising Tide keep the old way.
@@ -425,4 +427,37 @@ So it plays weaker: under Despotism it hurries spearmen and temples with citizen
 
 Not Civ3's: a type with both strategies, as the Rifleman, still counts as one or the other for every unit, where Civ3 gives each unit it builds one of them.
 
-**Checks.** Games of AIs alone are the same to the last unit with and without it (2 of 170 turns), as it only speaks to humans. In 4 games of 170 turns with one civ standing in for a human who starts no trades, the 7 AIs together would have made 12 demands (2 of them war on a refusal) and 11 offers, 6 on first meeting: about 3 demands a game. The stand-in was mostly broke, which keeps the offers few. Nobody has played against it yet.
+### Ships, leaders, aircraft and spare units (2026-12-25)
+
+The rest of what Civ3's AI does with its units, read from the executable. Each part has its own switch for trials. The Advanced AI, Kings & Nomads and Rising Tide keep the old ways.
+
+| Part | What the Standard AI does now | Civ3 | Code, switch |
+|---|---|---|---|
+| Warships built | Only in a port with a Harbor, more than one defender and foreign cities on its sea; before, our own rule vetoed nearly all of them | 0x42e430 | `Civ3Production.cs` |
+| Warships | Go with a transport or carrier; attack what they should beat nearby; heal; bombard; blockade a port our army is at; explore; hunt enemy ships anywhere on the sea; otherwise cruise off our coast | 0x45a2e0 | `Civ3WarAI_Ships.cs`, `no-civ3-navy` |
+| Great leaders | Hurry an improvement with more than ten turns to go, here or in the nearest city, but travel only in company; else form an army on a large landmass shared with others, or start an Age of Science | 0x4622a0 | `Civ3WarAI_Leaders.cs`, `no-civ3-leaders` |
+| Airlifts and drops | Attackers fly to the airport nearest their target; defenders to the airport another civ is after; paratroopers land near the target | 0x452860, 0x454600, 0x44d840 | same file, `no-civ3-airlift` |
+| Armies | Hold a city with few defenders, fill an empty one, heal at a third of damage before they attack, and go by sea | 0x457990 | `Civ3WarAI.cs`, `no-civ3-armies` |
+| Bombers | Gather within reach of a city our army is at, and bomb what is worth most for the fighters and missiles guarding it | 0x458a50 | `Civ3AirAI.cs`, `no-civ3-air` |
+| Fighters | One in each city keeps watch; the others go where foreign bombers can reach, or bomb | 0x459bb0 | same |
+| Disbanding | At peace: the least useful unit when it can't pay, with research already stopped; attackers and warships far behind what the city could build, beyond one for four cities and one | 0x447c80, 0x447530 | `Civ3Disbanding.cs`, `no-civ3-disband` |
+
+Upgrading was already Civ3's: defenders first, then attackers, then ships, with gold over 16 a city and what earns interest.
+
+Not Civ3's: helicopters don't carry soldiers; no airfields or fortresses, as the engine's AI builds none; exploring is still the engine's own, so an Explorer with nothing left to find doesn't disband itself; only the city that raised an army fills it; units whose attack would start a golden age are upgraded like any other.
+
+**Trial.** Every civ an AI at Monarch, the same seeds with all of it on and all of it off, per civ:
+
+| | games each way | cities taken, on / off | warships | techs | buildings | score |
+|---|---|---|---|---|---|---|
+| Continents, turn 160 | 8 | 0.11 / 0.29 | 0 / 0.11 | 20.2 / 19.8 | 8.5 / 8.1 | 949 / 898 |
+| Pangaea, turn 160 | 4 | 0.25 / 0.25 | 0 / 0.03 | 23.5 / 23.4 | 8.4 / 9.6 | 952 / 977 |
+| Archipelago, turn 160 | 4 | 0.12 / 0 | 0 / 0.17 | 18.2 / 18.1 | 9.6 / 9.3 | 853 / 877 |
+| Continents, turn 360 | 2 | 7.1 / 5.0 | 2.0 / 0.7 | 42.5 / 40.5 | 34 / 31 | 1457 / 1459 |
+| Archipelago, turn 360 | 2 | 3.4 / 1.9 | 5.7 / 2.2 | 38.7 / 38.4 | 52 / 34 | 1638 / 1666 |
+
+The games are too few for the smaller differences to mean anything. Warships at turn 360 are 0.15 to 0.4 a city; Civ3's saves have 0.12 to 0.41 warships and Galleys a city.
+
+Four games of 540 turns, with all of it on, ran to the end without an error. The best civ reached all 83 techs, so the late units could be built, but the trial doesn't count flights, airlifts or drops: only the tests in `Civ3ForcesTest` show those at work. Surviving civs had 22.7 techs at turn 170 (Civ3 24.1) and averaged 63 at turn 540, with 11 of 32 left.
+
+`TheAiGoesToWarAndTakesACity` now plays 200 turns under stock rules, not 150: Civ3's way of war seldom takes a city before that, with or without this section (1 of 6 seeds by turn 150, 3 of 4 by turn 200).

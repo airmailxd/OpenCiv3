@@ -1610,7 +1610,7 @@ public class AiTrialTest : IClassFixture<SaveGameFixture> {
 			m.values[i++] = rushes[p];
 			m.values[i++] = rushGold[p];
 			m.values[i++] = rops[p];
-			m.values[i++] = p.units.Count(C7Engine.AI.UnitAI.NavalAI.IsWarship);
+			m.values[i++] = p.units.Count(u => C7Engine.AI.UnitAI.NavalAI.IsWarship(u) || u.unitType.flags.Contains(C7GameData.Save.SaveUnitPrototype.Flag.AINavalPower));
 			m.values[i++] = shipKills[p];
 			m.values[i++] = flipsIn[p];
 			m.values[i++] = flipsOut[p];

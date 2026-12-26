@@ -91,7 +91,7 @@ namespace C7Engine.AI.UnitAI {
 				if (aboard.Any(u => u.unitType.isSettler)) {
 					continue;
 				}
-				if (!StockWarPlotting.IsOffensive(unit)
+				if (!StockWarPlotting.IsOffensive(unit) && !unit.IsArmy()
 						&& aboard.Count(StockWarPlotting.IsDefensive) >= aboard.Count(StockWarPlotting.IsOffensive)) {
 					continue;
 				}

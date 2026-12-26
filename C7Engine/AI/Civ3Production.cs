@@ -57,6 +57,10 @@ namespace C7Engine.AI {
 			public readonly bool enemyNear;
 			public readonly bool openSites, openSitesOnContinent;
 			public readonly int contacts;
+			// The largest sea by the city, -1 for none, and the other civs'
+			// cities by it.
+			public readonly int sea, foreignCitiesBySea;
+			private readonly bool canBuildWarships;
 			public readonly int optimalCities;
 			public readonly int wantedDefenders, defenders, shortfall;
 			public readonly int surplusDefenders;
@@ -114,6 +118,9 @@ namespace C7Engine.AI {
 				}
 
 				citiesOnContinent = player.cities.Count(c => c.location.continent == continent);
+				sea = SeaBy(city);
+				foreignCitiesBySea = sea < 0 ? 0 : gameData.players.Where(p => p != player).Sum(p => p.cities.Count(BySea));
+				canBuildWarships = options.OfType<UnitPrototype>().Any(u => u.flags.Contains(Strategy.AINavalPower));
 				AIFogOfWar.Refresh(player);
 				foreach (Player other in gameData.players) {
 					if (other == player || other.defeated) {
@@ -238,21 +245,17 @@ namespace C7Engine.AI {
 						one(sizeClass >= 1) - Of(inCity, Strategy.AIAirDefense));
 					needs[Strategy.AIAirTransport] = cities / 16 + one(airfield) - Of(everywhere, Strategy.AIAirTransport);
 					if (sizeClass == 2) {
-						needs[Strategy.AICruiseMissile] = 1 + one(contacts > 0) - Of(inCity, Strategy.AICruiseMissile);
+						needs[Strategy.AICruiseMissile] = one(city.IsCapital()) + 1 + one(foreignCitiesBySea > 0) - Of(inCity, Strategy.AICruiseMissile);
 					}
-					needs[Strategy.AITacticalNuke] = 1;
-					needs[Strategy.AIICBM] = cities / 8 + 1 - Of(everywhere, Strategy.AIICBM);
-					if (city.Harbor() != null) {
-						needs[Strategy.AINavalPower] = cities / (atWar ? 8 : 16) + 1 - Of(everywhere, Strategy.AINavalPower);
-						if (Of(everywhere, Strategy.AINavalCarrier) * 4 < Of(everywhere, Strategy.AIAirBombard) + Of(everywhere, Strategy.AIAirDefense)) {
-							needs[Strategy.AINavalCarrier] = cities / 8 + 1 - Of(everywhere, Strategy.AINavalCarrier);
-						}
-						needs[Strategy.AINavalMissileTransport] = 1 - Of(everywhere, Strategy.AINavalMissileTransport);
+					int nukes = Of(everywhere, Strategy.AIICBM);
+					if (cities * Of(inCity, Strategy.AIICBM) <= 2 * nukes) {
+						needs[Strategy.AIICBM] = Math.Min(cities, Math.Max(nukes, cities / 8) + 1) - nukes;
 					}
 				}
 				if (defenders > (atWar ? 1 : 0) && Civ3TransportAI.On(player)) {
 					needs[Strategy.AINavalTransport] = TransportsNeeded();
 				}
+				WorkOutWarships(canBuildWarships);
 				// Some scouts for a civ with a large land to see. Once it has
 				// more cities than this they are no use.
 				if (!rivalsOnContinent && continentSize >= LargeArea) {
@@ -275,23 +278,74 @@ namespace C7Engine.AI {
 				}
 			}
 
+			// Warships for the sea by the city, one for every two of the
+			// civ's cities, or for each at war, if it is a large one with
+			// foreign cities by it (an eighth as many for a small one), and
+			// one more for each transport and carrier there, two for each
+			// without an escort. Carriers for a civ with four aircraft for
+			// each, and nuclear submarines for its tactical nukes. Until it
+			// can build warships it has the fewer transports. (Civ3
+			// 0x42e430.)
+			private void WorkOutWarships(bool canBuildWarships) {
+				int mainSea = Civ3Hurry.MainSea(gameData.map);
+				bool large = gameData.map.ContinentSize(sea) >= LargeArea;
+				bool main = sea == mainSea;
+				if (sea >= 0 && defenders > 1 && foreignCitiesBySea > 0) {
+					if (city.Harbor() != null) {
+						int ships = cities / ((large ? 1 : 8) * (atWar ? 1 : 2)) + 1 - OnSea(Strategy.AINavalPower);
+						if (canBuildWarships) {
+							ships += OnSea(Strategy.AINavalTransport) + OnSea(Strategy.AINavalCarrier) + Civ3Hurry.Unescorted(player, sea);
+						}
+						needs[Strategy.AINavalPower] = ships;
+						if (large && Of(everywhere, Strategy.AINavalCarrier) * 4 < Of(everywhere, Strategy.AIAirBombard) + Of(everywhere, Strategy.AIAirDefense)) {
+							needs[Strategy.AINavalCarrier] = cities / (main ? 8 : 16) + (main ? 1 : 0) - OnSea(Strategy.AINavalCarrier);
+						}
+					}
+					int nukes = Of(everywhere, Strategy.AITacticalNuke);
+					if (large && Of(inCity, Strategy.AITacticalNuke) == 0) {
+						needs[Strategy.AITacticalNuke] = (main ? Math.Min(cities, Math.Max(nukes, cities / 8) + 1) : nukes > 0 ? 1 : 0)
+							- OnSea(Strategy.AITacticalNuke);
+					}
+				}
+				if (sea >= 0 && defenders > 1 && city.Harbor() != null) {
+					needs[Strategy.AINavalMissileTransport] = OnSea(Strategy.AITacticalNuke) - OnSea(Strategy.AINavalMissileTransport);
+				}
+				if (!canBuildWarships) {
+					Strategy[] others = { Strategy.AINavalMissileTransport, Strategy.AINavalCarrier, Strategy.AINavalTransport };
+					int fewer = needs.GetValueOrDefault(Strategy.AINavalPower) / 4 + others.Sum(s => Math.Min(0, needs.GetValueOrDefault(s)));
+					foreach (Strategy s in others) {
+						needs[s] = needs.GetValueOrDefault(s) + fewer;
+					}
+				}
+			}
+
+			// The civ's units of a strategy on the sea by the city, in its
+			// ports there, and being built in them.
+			private int OnSea(Strategy s) {
+				return player.units.Count(u => u.unitType.flags.Contains(s) && (u.location.continent == sea
+						|| (u.location.cityAtTile?.owner == player && u.location.neighbors.Values.Any(t => t.IsWater() && t.continent == sea))))
+					+ player.cities.Count(c => c != city && c.itemBeingProduced is UnitPrototype type && type.flags.Contains(s) && BySea(c));
+			}
+
+			private bool BySea(City c) => c.location.neighbors.Values.Any(t => t != Tile.NONE && t.IsWater() && t.continent == sea);
+
+			private int SeaBy(City c) => c.location.neighbors.Values.Where(t => t != Tile.NONE && t.IsWater()).Select(t => t.continent)
+				.OrderByDescending(gameData.map.ContinentSize).FirstOrDefault(-1);
+
 			// Transports for the sea by the city, if it is a large one: on the
 			// civ's main sea as many as it has cities while none is in port,
 			// and then one, or with a Harbor here one and another for every
 			// four cities, and two more while there is land to settle; on
 			// another sea one, with a Harbor. (Civ3 FUN_0042e430; that its
-			// main sea is the largest one by its cities is UNVERIFIED.)
+			// main sea is the map's largest, 0x5e8515.)
 			private int TransportsNeeded() {
-				int SeaBy(City c) => c.location.neighbors.Values.Where(t => t != Tile.NONE && t.IsWater()).Select(t => t.continent)
-					.OrderByDescending(gameData.map.ContinentSize).FirstOrDefault(-1);
-				int sea = SeaBy(city);
 				if (sea < 0 || gameData.map.ContinentSize(sea) < LargeArea) {
 					return 0;
 				}
 				bool harbor = city.Harbor() != null;
 				int inPort = Of(underWay, Strategy.AINavalTransport) + player.cities.Where(c => SeaBy(c) == sea)
 					.Sum(c => c.location.unitsOnTile.Count(u => u.owner == player && SeaRoutes.IsTransport(u)));
-				if (player.cities.Any(c => gameData.map.ContinentSize(SeaBy(c)) > gameData.map.ContinentSize(sea))) {
+				if (sea != Civ3Hurry.MainSea(gameData.map)) {
 					return (harbor ? 1 : 0) - inPort;
 				}
 				return (inPort == 0 ? cities : 0) - inPort + (openSites && cities < 2 * optimalCities ? 2 : 0) + (harbor ? cities / 4 + 1 : 1);
@@ -476,14 +530,17 @@ namespace C7Engine.AI {
 			bool sea = unit.IsSeaUnit();
 			float worth = 0;
 			if (sea) {
-				float engine = ChooseProducible.ScoreUnit(c.stats, c.city, player, unit);
+				// Transports, and every ship without Civ3's warships, are
+				// the engine's to allow.
+				bool warship = Civ3WarAI.ShipsOn(player) && !SeaRoutes.IsTransport(unit);
+				float engine = warship ? 0 : ChooseProducible.ScoreUnit(c.stats, c.city, player, unit);
 				if (engine <= Never) {
 					return Never;
 				}
 				if (c.stats.NeedsTransport && SeaRoutes.IsTransport(unit) && unit == SeaRoutes.BuildableTransport(player)) {
 					return engine;
 				}
-				if (c.stats.WouldExplore(unit)) {
+				if (!warship && c.stats.WouldExplore(unit)) {
 					worth = Quality(c, unit, Strategy.AIExplore);
 				}
 			}
@@ -727,10 +784,10 @@ namespace C7Engine.AI {
 			if (effects.canMeltdown) {
 				v -= c.size / 2;
 			}
-			if (effects.providesVeteranSeaUnits && c.contacts > 0) {
+			if (effects.providesVeteranSeaUnits && c.foreignCitiesBySea > 0) {
 				v += 2;
 			}
-			if (effects.providesVeteranAirUnits && c.contacts > 0) {
+			if (effects.providesVeteranAirUnits) {
 				v += 2;
 			}
 			if (effects.allowsWaterTrade) {

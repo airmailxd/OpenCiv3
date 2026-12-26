@@ -77,7 +77,8 @@ namespace C7Engine.AI.UnitAI {
 			}
 			List<MapUnit> troopers = droppers.Where(u => !u.unitType.actions.Contains(UnitAction.BuildCity) && u.unitType.attack > 0
 				&& u.currentAI is not WarCampaign.MemberAI && PlayerAI.IsStillOurs(u, player) && u.CanAirdropFrom()).ToList();
-			if (troopers.Count > 0 && IsInAnyWar(player, gameData.players)) {
+			// The Standard AI's drop on their own turns (see Civ3WarAI).
+			if (troopers.Count > 0 && !Civ3WarAI.AirliftsOn(player) && IsInAnyWar(player, gameData.players)) {
 				DropTroopers(player, gameData, troopers);
 			}
 		}

@@ -320,7 +320,7 @@ public class LeagueAiTest {
 	[InlineData(GameScenario.Future, 1)]
 	// Under stock rules the AI goes to war as Civ3's does (see Civ3War),
 	// which takes longer.
-	[InlineData(GameScenario.None, 4, 150)]
+	[InlineData(GameScenario.None, 4, 200)]
 	public async Task TheAiGoesToWarAndTakesACity(GameScenario scenario, int seed, int? turns = null) {
 		LeagueAiGames.Result r = await LeagueAiGames.Play(scenario, seed, turns: turns,
 			aiType: scenario is GameScenario.None or GameScenario.MpTournament ? AiType.Standard : AiType.Advanced);

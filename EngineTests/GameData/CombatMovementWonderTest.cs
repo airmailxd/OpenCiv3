@@ -666,6 +666,8 @@ public class CombatMovementWonderTest : IClassFixture<SaveGameFixture> {
 		Tile outside = city.location.neighbors.Values.First(t => t != Tile.NONE && IsEmptyLand(t));
 		MapUnit leader = Spawn(us, "Leader", outside);
 
+		// The Standard AI's go as Civ3's do (see Civ3ForcesTest).
+		C7Engine.AI.AiExperiments.Enable(us, C7Engine.AI.UnitAI.Civ3WarAI.LeadersOff);
 		C7GameData.UnitAI ai = PlayerAI.GetAIForUnit(leader, us);
 
 		C7Engine.AI.UnitAI.DefenderAI defender = Assert.IsType<C7Engine.AI.UnitAI.DefenderAI>(ai);

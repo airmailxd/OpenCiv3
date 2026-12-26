@@ -100,6 +100,8 @@ public sealed class NavalAITest : IClassFixture<SaveGameFixture>, IDisposable {
 		MapUnit galley = Spawn(them, "Galley", SeaNextTo(sea[0], sea[0]));
 		us.DeclareWarOn(them, gameData.turn);
 
+		// The Standard AI's fight as Civ3's do (see Civ3NavyTest).
+		AiExperiments.Enable(us, Civ3WarAI.ShipsOff);
 		C7GameData.UnitAI ai = PlayerAI.GetAIForUnit(ironclad, us);
 		Assert.IsType<NavalAI>(ai);
 		await ai.PlayTurn(us, ironclad);

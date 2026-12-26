@@ -11,12 +11,13 @@ using static C7GameData.PlayerRelationship;
 namespace C7Engine.AI.UnitAI {
 	// What Civ3's AI has each of its land fighters do on its turn: attackers
 	// (Civ3 FUN_00452860), defenders (FUN_00454600), siege engines
-	// (FUN_00457310) and armies (FUN_00457990). Each routine is a list of
+	// (FUN_00457310) and armies (FUN_00457990), and in Civ3WarAI_Ships.cs its
+	// warships. Each routine is a list of
 	// things to do, of which the unit does the first it can. See Civ3War for
 	// what the units share, and doc/ai-review-2026-10.md for what is left
 	// out: airlifts and drops (AirliftAI, AirdropAI), and outposts, airfields,
 	// radar towers and barricades, which the engine's AI doesn't build.
-	public class Civ3WarAI : C7GameData.UnitAI {
+	public partial class Civ3WarAI : C7GameData.UnitAI {
 		private static readonly ILogger log = Log.ForContext<Civ3WarAI>();
 
 		// A certain win.
@@ -53,10 +54,12 @@ namespace C7Engine.AI.UnitAI {
 			mind = minds.GetOrCreateValue(unit);
 		}
 
-		private enum Kind { Attacker, Defender, Siege, Army }
+		private enum Kind { Attacker, Defender, Siege, Army, Ship, Leader }
 
 		private static Kind KindOf(MapUnit u) {
-			return u.IsArmy() ? Kind.Army
+			return u.IsWaterUnit() ? Kind.Ship
+				: u.IsLeader() ? Kind.Leader
+				: u.IsArmy() ? Kind.Army
 				: PlayerAI.IsArtillery(u) ? Kind.Siege
 				: StockWarPlotting.IsOffensive(u) ? Kind.Attacker : Kind.Defender;
 		}
@@ -64,7 +67,7 @@ namespace C7Engine.AI.UnitAI {
 		// Whether a fortified unit has nothing to think about: it holds a
 		// city that needs it.
 		internal static bool StaysPut(MapUnit unit, Player player) {
-			return unit.location.cityAtTile is City city && city.owner == player && HoldsCity(unit, player, city);
+			return KindOf(unit) is not (Kind.Ship or Kind.Leader or Kind.Army) && unit.location.cityAtTile is City city && city.owner == player && HoldsCity(unit, player, city);
 		}
 
 		public C7GameData.UnitAI.MoveResult PlayTurnImpl(Player player, MapUnit unit) {
@@ -92,7 +95,11 @@ namespace C7Engine.AI.UnitAI {
 				mind.charge = null;
 			}
 			bool acted;
-			if (unit.hasAttackedThisTurn && !unit.CanAttackAgainThisTurn()) {
+			if (KindOf(unit) == Kind.Ship) {
+				acted = await PlayShip();
+			} else if (KindOf(unit) == Kind.Leader) {
+				acted = await PlayLeader();
+			} else if (unit.hasAttackedThisTurn && !unit.CanAttackAgainThisTurn()) {
 				mind.path = null;
 				acted = await FallBack();
 			} else {
@@ -142,6 +149,9 @@ namespace C7Engine.AI.UnitAI {
 			}
 			if (OurCityHere != null && Hurt) {
 				return Rest();
+			}
+			if (AirliftToTheFront() || Paradrop()) {
+				return true;
 			}
 			if (await FillEmptyCity(1)) {
 				return true;
@@ -203,6 +213,9 @@ namespace C7Engine.AI.UnitAI {
 			}
 			if (city != null && Hurt) {
 				return Rest();
+			}
+			if (AirliftToDefend()) {
+				return true;
 			}
 			if (await FillEmptyCity(3) || await Escort(MarchesOut)) {
 				return true;
@@ -314,25 +327,7 @@ namespace C7Engine.AI.UnitAI {
 			Tile best = null;
 			double bestValue = 0;
 			foreach (Tile t in unit.location.GetTilesWithinRankDistance(Math.Max(1, unit.unitType.bombardRange))) {
-				if (t == unit.location || !AIFogOfWar.SeesUnitsOn(player, t)) {
-					continue;
-				}
-				List<MapUnit> there = t.UnitsSeenBy(player).Where(u => u.owner != player && AtWar(player, u.owner)).ToList();
-				bool hostileLand = t.OwningPlayer() is Player lord && lord != player && AtWar(player, lord);
-				if ((there.Count == 0 && !hostileLand) || t.unitsOnTile.Any(u => u.owner != player && !AtWar(player, u.owner)) || !unit.CanBombardTile(t)) {
-					continue;
-				}
-				double value = 0;
-				if (there.Count > 0) {
-					value += there.Where(u => u.IsLandUnit() && (u.CompositeHitPoints() > 1 || unit.unitType.isLandBombardmentLethal))
-						.Sum(u => (double)u.unitType.shieldCost) * (unit.unitType.isLandBombardmentLethal ? 10 : 1);
-				}
-				if (t.cityAtTile is City c) {
-					value += (c.residents.Count > 1 ? 1 : 0) + (c.constructed_buildings.Count > 0 ? 1 : 0)
-						+ (c == Civ3War.TargetCity(player, t.continent) ? 2 : 0);
-				} else if (hostileLand) {
-					value += PillageValue(t) / 64.0;
-				}
+				double value = t == unit.location ? 0 : BombardValue(t, inSight: true);
 				if (value > bestValue) {
 					bestValue = value;
 					best = t;
@@ -341,7 +336,39 @@ namespace C7Engine.AI.UnitAI {
 			return best;
 		}
 
+		// What a tile is worth bombarding, 0 for nothing. Out of sight only
+		// what we remember of it counts.
+		internal double BombardValue(Tile t, bool inSight) {
+			bool seen = AIFogOfWar.SeesUnitsOn(player, t);
+			if (!seen && (inSight || !player.tileKnowledge.isTileKnown(t))) {
+				return 0;
+			}
+			List<MapUnit> there = seen ? t.UnitsSeenBy(player).Where(u => u.owner != player && AtWar(player, u.owner)).ToList() : new();
+			bool hostileLand = t.OwningPlayer() is Player lord && lord != player && AtWar(player, lord);
+			if ((there.Count == 0 && !hostileLand) || (seen && t.unitsOnTile.Any(u => u.owner != player && !AtWar(player, u.owner))) || (inSight && !(unit.IsAirUnit() ? unit.CanAirBombTile(t) : unit.CanBombardTile(t)))) {
+				return 0;
+			}
+			double value = 0;
+			foreach (MapUnit u in there) {
+				bool lethal = u.IsWaterUnit() ? unit.unitType.isSeaBombardmentLethal : unit.unitType.isLandBombardmentLethal;
+				if ((u.IsLandUnit() || (u.IsWaterUnit() && !unit.IsLandUnit())) && (u.CompositeHitPoints() > 1 || lethal)) {
+					value += u.unitType.shieldCost * (lethal ? 10 : 1);
+				}
+			}
+			if (t.cityAtTile is City c) {
+				value += (c.residents.Count > 1 ? 1 : 0) + (c.constructed_buildings.Count > 0 ? 1 : 0)
+					+ (c == Civ3War.TargetCity(player, t.continent) ? 2 : 0);
+			} else if (hostileLand && t.IsLand()) {
+				value += PillageValue(t) / 64.0;
+			}
+			return value;
+		}
+
 		// ---- Armies ----
+
+		// Turns what armies have of Civ3's beyond the fighting (holding and
+		// filling cities, going to sea) off, for trials against it.
+		public const string ArmiesOff = "no-civ3-armies";
 
 		private async Task<bool> PlayArmy() {
 			// Filling it is the engine's own way (see ArmyAI): in Civ3 the
@@ -358,11 +385,18 @@ namespace C7Engine.AI.UnitAI {
 			if (unit.PassengerCount() == 0) {
 				return await FallBack();
 			}
+			bool civ3 = !AiExperiments.Has(player, ArmiesOff);
+			if (civ3 && OurCityHere is City held && Strength(player, held.location) < 3) {
+				return Rest();
+			}
+			if (civ3 && (await FillEmptyCity(1) || (3 * Damage > unit.CompositeMaxHitPoints() && await Heal()))) {
+				return true;
+			}
 			(Tile prey, _) = BestAttack(0x200 + 8 * Aggression);
 			if (prey != null && await Go(prey)) {
 				return true;
 			}
-			if (3 * Damage > unit.CompositeMaxHitPoints() && await Heal()) {
+			if (3 * Damage >= unit.CompositeMaxHitPoints() && await Heal()) {
 				return true;
 			}
 			if (Civ3War.TargetCity(player, unit.location.continent) is City target && await Go(target.location)) {
@@ -372,6 +406,9 @@ namespace C7Engine.AI.UnitAI {
 				return true;
 			}
 			if (BestOnLandmass(null, siegeOrArmy: true) is Tile far && await Go(far)) {
+				return true;
+			}
+			if (civ3 && (BoardShipHere() || await WalkToShip(int.MaxValue))) {
 				return true;
 			}
 			return await FallBack();
@@ -473,6 +510,9 @@ namespace C7Engine.AI.UnitAI {
 		// Who is on the tile to attack: a civ we are at war with, or in a
 		// city one we plot against. Null if no one.
 		private Player Occupier(Tile t) {
+			if (unit.IsWaterUnit()) {
+				return t.HasCity() ? null : Prey(t);
+			}
 			if (t.cityAtTile is City city) {
 				return Civ3War.IsEnemy(player, city.owner, true) ? city.owner : null;
 			}
@@ -693,7 +733,7 @@ namespace C7Engine.AI.UnitAI {
 			MapUnit charge = mind.charge;
 			// A unit safe in one of our cities has no need of it.
 			if (!IsOurs(charge) || charge.IsLoaded() || charge.location.continent != unit.location.continent
-					|| (charge.location.cityAtTile?.owner == player && charge.isFortified && !MarchesOut(charge))) {
+					|| (charge.location.cityAtTile?.owner == player && charge.isFortified && !MarchesOut(charge) && !PlaysLeader(charge))) {
 				mind.charge = null;
 				return false;
 			}
@@ -1012,6 +1052,7 @@ namespace C7Engine.AI.UnitAI {
 			private readonly MapUnit unit;
 			private readonly Player player;
 			private readonly double perTurn;
+			private readonly bool sails;
 			private readonly Dictionary<Tile, (double cost, Tile from)> found = new();
 			private readonly HashSet<Tile> settled = new();
 			private readonly PriorityQueue<Tile, double> open = new();
@@ -1019,6 +1060,7 @@ namespace C7Engine.AI.UnitAI {
 			public Reach(MapUnit unit, Player player) {
 				this.unit = unit;
 				this.player = player;
+				sails = unit.IsWaterUnit();
 				perTurn = Math.Max(1, unit.MaxMovementPoints());
 				double spent = perTurn - Math.Clamp(unit.movementPoints.remaining, 0, perTurn);
 				found[unit.location] = (spent, null);
@@ -1032,7 +1074,7 @@ namespace C7Engine.AI.UnitAI {
 				if (tile == unit.location) {
 					return 0;
 				}
-				if (tile == null || tile.continent != unit.location.continent) {
+				if (tile == null || (!sails && tile.continent != unit.location.continent)) {
 					return -1;
 				}
 				while (!settled.Contains(tile) && open.TryPeek(out _, out double nearest) && (most == int.MaxValue || Turns(nearest) <= most)) {
@@ -1053,6 +1095,12 @@ namespace C7Engine.AI.UnitAI {
 				return path;
 			}
 
+			// Water it won't sink in (unless it is in such water already), and
+			// our own ports.
+			private bool Sails(Tile t) {
+				return t.HasCity() ? t.cityAtTile.owner == player : t.IsWater() && (!unit.IsUnsafeWater(t) || unit.IsInUnsafeWater());
+			}
+
 			private void Expand() {
 				Tile tile = open.Dequeue();
 				if (!settled.Add(tile) || (tile != unit.location && !unit.CanEnterPeacefully(tile))) {
@@ -1060,7 +1108,7 @@ namespace C7Engine.AI.UnitAI {
 				}
 				double cost = found[tile].cost;
 				foreach ((TileDirection dir, Tile next) in tile.neighbors) {
-					if (next == null || next == Tile.NONE || !next.IsLand() || settled.Contains(next) || !unit.unitType.CanMoveBetween(tile, next)) {
+					if (next == null || next == Tile.NONE || !(sails ? Sails(next) : next.IsLand()) || settled.Contains(next) || !unit.unitType.CanMoveBetween(tile, next)) {
 						continue;
 					}
 					double turnEnds = (Math.Floor(cost / perTurn + 1e-4) + 1) * perTurn;

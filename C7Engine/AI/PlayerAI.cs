@@ -86,7 +86,12 @@ namespace C7Engine {
 
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			// Stop paying for obsolete units over the free support (see ObsoleteUnits).
-			await ObsoleteUnits.DisbandOverSupport(player);
+			// The Standard AI lets units go as Civ3's does.
+			if (Civ3Disbanding.On(player)) {
+				await Civ3Disbanding.PlayTurn(player, gameData);
+			} else {
+				await ObsoleteUnits.DisbandOverSupport(player);
+			}
 			// In Kings & Nomads, the horde marches on cities to take (see
 			// KingsAndNomadsAI); WarCampaign stands down there.
 			await KingsAndNomadsAI.PlayTurn(player, gameData);
@@ -104,7 +109,11 @@ namespace C7Engine {
 			}
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			// Airlift defenders to threatened cities (see AirliftAI).
-			AirliftAI.PlayTurn(player);
+			// The Standard AI's soldiers fly on their own turns (see
+			// Civ3WarAI_Leaders.cs).
+			if (!Civ3WarAI.AirliftsOn(player)) {
+				AirliftAI.PlayTurn(player);
+			}
 			// Airdrop settlers to distant sites, and paratroopers next to
 			// enemy cities they can take (see AirdropAI).
 			AirdropAI.PlayTurn(player, gameData);
@@ -403,7 +412,7 @@ namespace C7Engine {
 
 				// A great leader that has reached one of our cities is used
 				// up there. Until then it heads for a city like a defender.
-				if (UseLeaderInCity(unit, player)) {
+				if (!Civ3WarAI.PlaysLeader(unit) && UseLeaderInCity(unit, player)) {
 					continue;
 				}
 
@@ -430,7 +439,11 @@ namespace C7Engine {
 				// their bases (see AirAI). Those aboard a carrier are
 				// fortified, so this comes first.
 				if (unit.IsAirUnit()) {
-					await AirAI.PlayTurn(player, unit);
+					if (Civ3AirAI.On(player)) {
+						await Civ3AirAI.PlayTurn(player, unit);
+					} else {
+						await AirAI.PlayTurn(player, unit);
+					}
 					continue;
 				}
 
