@@ -218,12 +218,14 @@ namespace C7Engine {
 			return scored;
 		}
 
-		internal static bool NeedsRoomToGrow(City city, int cap, ProducibleStats stats) {
+		internal static bool NeedsRoomToGrow(City city, int cap, ProducibleStats stats) => NeedsRoomToGrow(city, cap, stats.FoodGrowthPerTurn);
+
+		internal static bool NeedsRoomToGrow(City city, int cap, int foodGrowth) {
 			int size = city.residents.Count;
 			if (size >= cap) {
 				return !city.CanGrowPopulationByOne(EngineStorage.gameData);
 			}
-			return size == cap - 1 && stats.FoodGrowthPerTurn > 0;
+			return size == cap - 1 && foodGrowth > 0;
 		}
 
 		private static float ScoreProducible(ProducibleStats stats, City city, Player player, IProducible option) {

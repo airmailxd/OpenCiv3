@@ -373,11 +373,12 @@ Not Civ3's: distances are as the crow flies where Civ3 compares paths; roads are
 | techs | 25.4 | 25.0 | 24 / 29 |
 | citizens per city | 5.0 | 4.7 | 4.9 / 5.1 |
 | buildings per city | 1.09 | 0.97 | 1.2 / 1.6 |
-| workers per city | 0.61 | 0.57 | 0.8 / 0.96 |
+| workers per city, turn 100 | 0.61 | 0.57 | - |
+| workers per city, turn 170 | - | 0.92 | 0.8 / 0.96 |
 | science a turn | 69 | 59 | - |
 | wars per civ | 0.56 | 0.64 | - |
 
-So it plays a little weaker, mostly from clearing land early on. Workers per city are still short of Civ3's: cities mostly do want one, but something else scores higher.
+So it plays a little weaker, mostly from clearing land early on. (This section first said that workers per city were short of Civ3's. They aren't: it compared ours at turn 100 with Civ3's at turn 170.)
 
 ### Talking to humans (2026-12-25)
 
@@ -397,5 +398,31 @@ What the Standard AI demands of a human and offers them now follows Civ3's own r
 The AI stands by an offer accepted as it stands, whatever its reckoning of deals a human proposes. A deal the human changes is judged as before.
 
 Not Civ3's: online games keep the 32 turns, which Civ3 skips there. Captured workers aren't asked for in a peace. Civ3 also leaves out techs unlike the civ's flavours.
+
+### Hurrying production (2026-12-25)
+
+Comparing at the same turns, buildings per civ were short of Civ3's only later on: 22 against 29 at turn 235. The production formulas agree with Civ3's, but its AI hurries improvements a good deal, and ours spent its gold on soldiers. Each city of the Standard AI now does each turn what Civ3's does (0x435960), read from the executable; see `C7Engine/AI/Civ3Hurry.cs`. `no-civ3-hurry` turns it off for trials. The Advanced AI, Kings & Nomads and Rising Tide keep the old way.
+
+- With an enemy's soldier within three tiles (four if the city has no defender), it drafts up to its garrison, switches to its best defender, or to an attacker once it has enough, and hurries it, even from an empty box.
+- A unit being built becomes the one it upgrades to as soon as that can be built.
+- Otherwise only with shields in the box, and only when it is still some turns off: a defender for a city short of them; a first transport on the main sea, and warships for transports there; barracks at war; the city's first culture; what it needs to grow; a harbor or airport for a city without a road to the capital; more culture where there is little; contentment for unhappy citizens; and, over six turns off and with gold over the reserve (16 a city, and what earns interest), any other useful improvement. Never wonders, workers, settlers or other soldiers.
+- Under governments that hurry with citizens it does the same, and then not again until most of the anger has passed.
+- It pays less than a human, by the reason and the difficulty: at Monarch half for most improvements, a third for a defender.
+
+**Trial**, 8 games of 200 turns each way, 4 on Continents and 4 on a Pangaea:
+
+| per civ | before | now | Civ3, Monarch |
+|---|---|---|---|
+| buildings at turn 200 | 15.7 | 16.8 | 16.3 |
+| cities at turn 170 | 11.9 | 11.1 | 8.1 |
+| citizens per city at turn 170 | 4.7 | 4.0 | 4.9 |
+| techs at turn 170 | 25.1 | 22.0 | 24.1 |
+| hurried over the game | 12 | 32 | - |
+| turns under Despotism | 118 | 137 | - |
+| wars per civ | 1.25 | 0.86 | - |
+
+So it plays weaker: under Despotism it hurries spearmen and temples with citizens, about one for each city, mostly from size 2, and grows later for it.
+
+Not Civ3's: a type with both strategies, as the Rifleman, still counts as one or the other for every unit, where Civ3 gives each unit it builds one of them.
 
 **Checks.** Games of AIs alone are the same to the last unit with and without it (2 of 170 turns), as it only speaks to humans. In 4 games of 170 turns with one civ standing in for a human who starts no trades, the 7 AIs together would have made 12 demands (2 of them war on a refusal) and 11 offers, 6 on first meeting: about 3 demands a game. The stand-in was mostly broke, which keeps the offers few. Nobody has played against it yet.

@@ -744,6 +744,28 @@ namespace C7GameData {
 			return Math.Max(1, (shields + value - 1) / value);
 		}
 
+		// What Civ3's AI pays to hurry, for the reason it does it: so many
+		// parts of the full price out of the difficulty level, from 0 for
+		// Chieftain, and 3. So at Monarch it pays 1/2 for most improvements
+		// and 1/3 for a defender, and never more than a human (Civ3
+		// 0x4bc0a0; its table is at 0x4bc164).
+		private static int AiHurryPrice(int cost, C7Engine.AI.Civ3Hurry.Reason? reason) {
+			if (reason == null || cost <= 0) {
+				return cost;
+			}
+			int parts = reason switch {
+				C7Engine.AI.Civ3Hurry.Reason.Defender => 2,
+				C7Engine.AI.Civ3Hurry.Reason.Growth => 4,
+				C7Engine.AI.Civ3Hurry.Reason.Culture => 5,
+				C7Engine.AI.Civ3Hurry.Reason.Trade => 5,
+				C7Engine.AI.Civ3Hurry.Reason.Transport => 4,
+				_ => 3,
+			};
+			GameData gameData = EngineStorage.gameData;
+			int level = Math.Max(0, gameData.difficulties.FindIndex(d => d.id == gameData.gameDifficulty.id));
+			return Math.Clamp(cost * parts / (level + 3), 1, cost);
+		}
+
 		// Returns the feasibility of hurrying production
 		public class HurryProductionDetails {
 			public string? errorMessage;
@@ -752,7 +774,9 @@ namespace C7GameData {
 			public int popCost = -1;
 			public int goldCost = -1;
 		}
-		public HurryProductionDetails GetHurryProductionDetails() {
+		// An AI by Civ3's rules says why it hurries, on which its price
+		// depends (see AiHurryPrice).
+		public HurryProductionDetails GetHurryProductionDetails(C7Engine.AI.Civ3Hurry.Reason? aiReason = null) {
 			Rules rules = EngineStorage.gameData.rules;
 
 			if (isInCivilDisorder) {
@@ -785,7 +809,7 @@ namespace C7GameData {
 					return new HurryProductionDetails() { errorMessage = "We cannot hurry production with this government." };
 
 				case Government.HurryProductionType.ForcedLabor:
-					int popCost = HurryPopCost();
+					int popCost = AiHurryPrice(HurryPopCost(), aiReason);
 					if (popCost > residents.Count / 2f) {
 						return new HurryProductionDetails() { errorMessage = $"Hurrying production would take the lives of too many citizens ({popCost})." };
 					}
@@ -795,7 +819,7 @@ namespace C7GameData {
 					};
 
 				case Government.HurryProductionType.PaidLabor:
-					int goldCost = HurryGoldCost();
+					int goldCost = AiHurryPrice(HurryGoldCost(), aiReason);
 					if (goldCost > owner.gold) {
 						return new HurryProductionDetails() { errorMessage = $"Hurrying production would cost too much gold! ({goldCost})." };
 					}
@@ -807,9 +831,9 @@ namespace C7GameData {
 			throw new Exception($"Unknown hurrying type: {owner.government.hurryingType}");
 		}
 
-		public void HurryProduction() {
+		public void HurryProduction(C7Engine.AI.Civ3Hurry.Reason? aiReason = null) {
 			Rules rules = EngineStorage.gameData.rules;
-			HurryProductionDetails details = GetHurryProductionDetails();
+			HurryProductionDetails details = GetHurryProductionDetails(aiReason);
 
 			// The UI only offers hurrying when it's possible, but the city may
 			// have changed since, so quietly ignore a request that no longer is.

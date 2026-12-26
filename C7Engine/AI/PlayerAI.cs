@@ -98,7 +98,10 @@ namespace C7Engine {
 			// are over (see Mobilization.PlayAi).
 			Mobilization.PlayAi(player, gameData);
 			// Draft defenders in cities about to be attacked (see DraftAI).
-			DraftAI.PlayTurn(player, gameData);
+			// The Standard AI's cities draft with the rest of Civ3Hurry.
+			if (!Civ3Hurry.On(player)) {
+				DraftAI.PlayTurn(player, gameData);
+			}
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			// Airlift defenders to threatened cities (see AirliftAI).
 			AirliftAI.PlayTurn(player);
@@ -112,8 +115,12 @@ namespace C7Engine {
 			// hurrying what is needed; upgrades come after, with what's
 			// left (upgrading first spent the gold a threatened city's
 			// defender needed).
-			DevelopmentAI.DefendThreatenedCities(player);
-			DevelopmentAI.HurryProduction(player);
+			if (Civ3Hurry.On(player)) {
+				Civ3Hurry.PlayTurn(player, gameData);
+			} else {
+				DevelopmentAI.DefendThreatenedCities(player);
+				DevelopmentAI.HurryProduction(player);
+			}
 			// Under Rising Tide, a city about to drown hurries the unit that
 			// would carry its people out (see TideAI).
 			TideAI.ReconsiderProduction(player);
