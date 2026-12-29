@@ -50,7 +50,7 @@ public partial class HistographView : Control {
 		};
 		background.AddChild(graph);
 
-		VBoxContainer side = new() { Position = SideArea.Position + new Vector2(10, 40), Size = SideArea.Size - new Vector2(20, 50) };
+		VBoxContainer side = new() { Position = SideArea.Position + new Vector2(10, 40), Size = SideArea.Size - new Vector2(20, 90) };
 		side.AddThemeConstantOverride("separation", 4);
 		background.AddChild(side);
 
@@ -80,7 +80,14 @@ public partial class HistographView : Control {
 		side.AddChild(AdvisorUtils.MakeSpacer(12));
 		legend = new VBoxContainer();
 		legend.AddThemeConstantOverride("separation", 2);
-		side.AddChild(legend);
+		// Scrolls if there are too many civs, to stay clear of the button
+		// below.
+		ScrollContainer legendArea = new() {
+			HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+			SizeFlagsVertical = SizeFlags.ExpandFill,
+		};
+		legendArea.AddChild(legend);
+		side.AddChild(legendArea);
 
 		Button victoryStatus = MakeToggle("Victory Status");
 		victoryStatus.ToggleMode = false;

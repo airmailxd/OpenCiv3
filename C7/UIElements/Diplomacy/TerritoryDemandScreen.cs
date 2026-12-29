@@ -81,32 +81,19 @@ public partial class TerritoryDemandScreen : TextureRect {
 			}
 		});
 
-		Label message = new();
-		message.Theme = fontTheme;
-		message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-		message.CustomMinimumSize = new Vector2(700, 0);
-		message.Size = new Vector2(700, 0);
-		message.SetPosition(new Vector2(0, 400));
-		AddChild(message);
-		message.SetTextAndCenterLabel($"\"{demand}\"");
-
-		int offset = 500;
-		int gap = 20;
-		AddAnswer(ultimatum ? WillReturnHome : WillRetreat, offset, withdraw: true);
-		AddAnswer(War, offset + gap, withdraw: false);
+		DiplomacyTextBox textBox = new();
+		AddChild(textBox);
+		textBox.Say($"\"{demand}\"");
+		AddAnswer(textBox, ultimatum ? WillReturnHome : WillRetreat, withdraw: true);
+		AddAnswer(textBox, War, withdraw: false);
 	}
 
-	private void AddAnswer(string text, int y, bool withdraw) {
-		Button answer = new();
-		answer.Text = text;
-		answer.SetPosition(new Vector2(512 - 205, y));
-		answer.Theme = fontTheme;
-		answer.Pressed += () => {
+	private void AddAnswer(DiplomacyTextBox textBox, string text, bool withdraw) {
+		textBox.AddAnswer(text, () => {
 			// Answer for the human this was put to, who in a hotseat game
 			// may not be the player the UI is following.
 			new MsgRespondToTerritoryDemand(withdraw) { playerID = humanPlayerId }.send();
 			GetParent<Diplomacy>().Hide();
-		};
-		AddChild(answer);
+		});
 	}
 }

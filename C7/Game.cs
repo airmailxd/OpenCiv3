@@ -350,8 +350,8 @@ public partial class Game : Node {
 			if (C7Engine.PlayLog.PlayLogFolders.LogIsAhead(gameData)) {
 				int last = C7Engine.PlayLog.PlayLogFolders.LastLoggedTurn(C7Engine.PlayLog.PlayLogFolders.LogPath(gameData.playLog)) ?? 0;
 				popupOverlay.ShowPopup(new ChoicePopup("Play Log",
-					$"The play log of \"{gameData.playLog.name}\" already goes on to turn {last},\n"
-						+ $"and this save is from turn {gameData.turn}. Logging this game\n"
+					$"The play log of \"{gameData.playLog.name}\" already goes on to turn {last}, "
+						+ $"and this save is from turn {gameData.turn}. Logging this game "
 						+ "will break the log's sequence: the turns from here repeat in it.",
 					[
 						new ChoicePopup.Choice("Continue (keep logging)", RecordPlayLogInFolder),
@@ -807,13 +807,14 @@ public partial class Game : Node {
 		box.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		dimmer.AddChild(box);
 
-		lanReconnectLabel = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
+		lanReconnectLabel = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		lanReconnectLabel.AddThemeFontSizeOverride("font_size", 24);
 		lanReconnectLabel.AddThemeColorOverride("font_color", Colors.White);
 		box.AddChild(lanReconnectLabel);
 
 		Button menu = new() { Text = "Return to main menu", SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
 		menu.AddThemeFontSizeOverride("font_size", 18);
+		TextFit.LightText(menu);
 		menu.Pressed += () => {
 			LanSession.Client?.StopReconnecting();
 			OnRetire();
@@ -1251,6 +1252,7 @@ public partial class Game : Node {
 	// A spectator hears about the world's events without having to answer
 	// a popup for each: they show for a while in a list down the left.
 	private VBoxContainer spectatorNews;
+	private const float SpectatorNewsWidth = 560;
 
 	private void ShowSpectatorNews(string text) {
 		if (spectatorNews == null) {
@@ -1268,6 +1270,11 @@ public partial class Game : Node {
 		label.AddThemeColorOverride("font_color", Colors.White);
 		label.AddThemeFontSizeOverride("font_size", 16);
 		spectatorNews.AddChild(label);
+		// Long news wraps rather than crossing the map and the scoreboard.
+		if (label.GetCombinedMinimumSize().X > SpectatorNewsWidth) {
+			label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+			label.CustomMinimumSize = new Vector2(SpectatorNewsWidth, 0);
+		}
 		while (spectatorNews.GetChildCount() > 8) {
 			Node oldest = spectatorNews.GetChild(0);
 			spectatorNews.RemoveChild(oldest);
@@ -2162,7 +2169,7 @@ public partial class Game : Node {
 						: $"The loyal citizens of {city.name} have overthrown their oppressors and have pledged allegiance to us!\n"
 							+ "They yearn to be with us.";
 					popupOverlay.ShowPopup(
-						new ChoicePopup(city.name, Embassies.Wrap(message),
+						new ChoicePopup(city.name, message,
 							[
 								new ChoicePopup.Choice(wonder ? "Wow! Install a new governor." : "Great! Install a new governor.",
 									() => new MsgAnswerCultureFlip(city, true).send()),
@@ -2203,7 +2210,7 @@ public partial class Game : Node {
 					// The Espionage screen shows the new embassy, spy and treasury.
 					advisor.RefreshEspionage();
 					popupOverlay.ShowPopup(
-						new ChoicePopup(Espionage.Describe(mER.mission), Embassies.Wrap(mER.message ?? ""),
+						new ChoicePopup(Espionage.Describe(mER.mission), mER.message ?? "",
 							[new ChoicePopup.Choice("Very well.", () => {
 							if (showCapital) {
 								// The city is shown on the map, under the
@@ -4276,7 +4283,7 @@ public partial class Game : Node {
 			ID workerID = CurrentlySelectedUnit.id;
 			popupOverlay.ShowPopup(
 				new ConfirmationPopup(
-					$"A previous terrain enhancement ({replacementTarget.key.Capitalize()}) will be replaced \nby this operation. Do you wish to continue?",
+					$"A previous terrain enhancement ({replacementTarget.key.Capitalize()}) will be replaced by this operation. Do you wish to continue?",
 					"Continue.",
 					"Cancel action.",
 					() => {

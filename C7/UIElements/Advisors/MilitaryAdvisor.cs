@@ -195,6 +195,7 @@ public partial class MilitaryAdvisor : Control {
 	private static Button MakeCivButton(string name, bool picked, System.Action pick) {
 		Button button = new() {
 			Text = name,
+			TooltipText = name,
 			Flat = true,
 			Alignment = HorizontalAlignment.Left,
 			ClipText = true,

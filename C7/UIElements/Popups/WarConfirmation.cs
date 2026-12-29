@@ -29,10 +29,7 @@ public partial class WarConfirmation : Popup {
 		AddBackground(530, 210, 110);
 		AddHeader("Foreign Advisor", 120);
 
-		Label warningMessage = new Label();
-		warningMessage.Text = $"This will cause war with the {opponent.civilization.noun}.\nAre you sure?";
-		warningMessage.SetPosition(new Vector2(25, 170));
-		AddChild(warningMessage);
+		AddMessage($"This will cause war with the {opponent.civilization.noun}.\nAre you sure?", 530, 170);
 
 		AddButton("I said DO IT!", 215, () => {
 			// Hide first, so a popup the action shows isn't the one that gets hidden.

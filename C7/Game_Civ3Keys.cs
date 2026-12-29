@@ -196,7 +196,7 @@ public partial class Game {
 		if (choices.Count > 0) {
 			popupOverlay.ShowPopup(new ChoicePopup("Foreign Ministry", question, choices), PopupOverlay.PopupCategory.Advisor);
 		} else if (reason != null) {
-			popupOverlay.ShowPopup(new InformationalPopup(Embassies.Wrap(reason)) { header = "Foreign Ministry" },
+			popupOverlay.ShowPopup(new InformationalPopup(reason) { header = "Foreign Ministry" },
 				PopupOverlay.PopupCategory.Advisor);
 		}
 	}

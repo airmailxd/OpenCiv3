@@ -57,7 +57,9 @@ public partial class TemporaryPopup : Label {
 		// Center the text, adjust it slightly above the target (tile) position.
 		// Note: Label size isn't defined until node has been added to the tree.
 		Vector2 offset = new(-(popup.Size.X / 2), -64);
-		popup.SetPosition(rootPosition + offset);
+		// Kept on the screen, for a tile near its edge.
+		Vector2 room = (popup.GetViewportRect().Size - popup.Size).Max(Vector2.Zero);
+		popup.SetPosition((rootPosition + offset).Clamp(Vector2.Zero, room));
 
 		popup.ShowPopup();
 	}

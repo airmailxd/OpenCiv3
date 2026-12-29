@@ -37,13 +37,14 @@ public partial class CityProductionPopup : Popup {
 		AddBackground(width, height);
 		AddHeader(city.name, 10);
 
-		Label messageLabel = new() { Text = $"{city.name} has completed {completed}.\nWhat shall we build next?" };
-		messageLabel.SetPosition(new Vector2(25, 55));
-		AddChild(messageLabel);
+		AddMessage($"{city.name} has completed {completed}.\nWhat shall we build next?", width, 55);
 
 		OptionButton optionButton = MakeOptionButton();
 		optionButton.SetPosition(new Vector2(25, 105));
 		optionButton.CustomMinimumSize = new Vector2(width - 50, 0);
+		// A long item (one with a warning) shows in full in the list.
+		optionButton.ClipText = true;
+		optionButton.FitToLongestItem = false;
 		AddChild(optionButton);
 
 		AddButton($"Zoom to {city.name}", 150, () => {

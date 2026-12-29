@@ -61,12 +61,29 @@ public partial class Popup : TextureRect {
 	// on what it tells of then, rather than while another popup is up.
 	public Action OnShown;
 
-	protected void AddButton(string label, int verticalPosition, Action action) {
+	// A message that wraps within the popup, `inset` in from its sides. The
+	// popup's contents go below it (see TextFit.Height).
+	protected Label AddMessage(string text, int popupWidth, int verticalPosition, int inset = 25) {
+		Label message = new() {
+			Text = text,
+			AutowrapMode = TextServer.AutowrapMode.WordSmart,
+			Size = new Vector2(popupWidth - 2 * inset, 0),
+		};
+		message.SetPosition(new Vector2(inset, verticalPosition));
+		// In the tree, so it's measured in the theme's font.
+		AddChild(message);
+		return message;
+	}
+
+	// Returns the button's height, more than a line's if the label is too
+	// long for the popup and wraps.
+	protected int AddButton(string label, int verticalPosition, Action action) {
 		const int HORIZONTAL_POSITION = 30;
 
 		Civ3MenuButton button = new() {
 			Text = label,
 			FontSize = 14,
+			MaxWidth = Mathf.Max(0, CustomMinimumSize.X - HORIZONTAL_POSITION - 25),
 		};
 		button.SetPosition(new Vector2(HORIZONTAL_POSITION, verticalPosition));
 		AddChild(button);
@@ -77,6 +94,7 @@ public partial class Popup : TextureRect {
 				ReleaseFocus();
 			}
 		};
+		return Mathf.CeilToInt(button.GetCombinedMinimumSize().Y);
 	}
 
 	protected void AddHeader(string text, int vOffset) {
@@ -103,6 +121,10 @@ public partial class Popup : TextureRect {
 		header.AnchorRight = 1.0f;
 		header.OffsetRight = 10;    // For some reason this isn't causing it to be indented 10 pixels from the right.
 		AddChild(header);
+		// In smaller type if it's too long for the popup.
+		if (CustomMinimumSize.X > 0) {
+			TextFit.OneLine(advisorType, text, CustomMinimumSize.X - 40, 24, 14);
+		}
 	}
 
 	private static void DrawRow(Image image, int vOffset, int width, Image left, Image center, Image right) {

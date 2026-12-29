@@ -49,40 +49,42 @@ public partial class ChoicePopup : Popup {
 
 		const int width = 560;
 		const int rowHeight = 25;
-		int messageLines = string.IsNullOrEmpty(message) ? 0 : message.Split('\n').Length;
-		int height = 110 + 20 * messageLines + rowHeight * choices.Count + (cancellable ? 30 : 0);
-		AddTexture(width, height);
-		AddBackground(width, height);
+		// The width is needed to lay out what's in the popup, and the height
+		// is known once that's done.
+		AddTexture(width, 0);
 		AddHeader(header, 10);
 
+		// The message and the choices wrap within the popup, which grows to
+		// hold them.
 		int vOffset = 55;
-		if (messageLines > 0) {
-			Label messageLabel = new() { Text = message };
-			messageLabel.SetPosition(new Vector2(25, vOffset));
-			AddChild(messageLabel);
-			vOffset += 20 * messageLines + 10;
+		if (!string.IsNullOrEmpty(message)) {
+			vOffset += TextFit.Height(AddMessage(message, width, vOffset)) + 10;
 		}
 
 		foreach (Choice choice in choices) {
+			int height;
 			if (choice.action == null) {
-				Label unavailable = new() {
-					Text = choice.label,
-					Modulate = new Color(0.4f, 0.4f, 0.4f),
-				};
-				unavailable.SetPosition(new Vector2(30, vOffset));
-				AddChild(unavailable);
+				Label unavailable = AddMessage(choice.label, width, vOffset, 30);
+				unavailable.Modulate = new Color(0.4f, 0.4f, 0.4f);
+				height = TextFit.Height(unavailable);
 			} else {
 				Action action = choice.action;
-				AddButton(choice.label, vOffset, () => {
+				height = AddButton(choice.label, vOffset, () => {
 					GetParent().EmitSignal(PopupOverlay.SignalName.HidePopup);
 					action();
 				});
 			}
-			vOffset += rowHeight;
+			vOffset += Math.Max(rowHeight, height + 3);
 		}
 
+		int popupHeight = vOffset + 45 + (cancellable ? 30 : 0);
+		AddTexture(width, popupHeight);
+		AddBackground(width, popupHeight);
+		// Behind the rest, which was added first to measure it.
+		MoveChild(GetChild(GetChildCount() - 1), 0);
+
 		if (cancellable) {
-			AddCancelButton(new Vector2(width - 30, height - 47));
+			AddCancelButton(new Vector2(width - 30, popupHeight - 47));
 		}
 	}
 }

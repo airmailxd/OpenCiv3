@@ -32,16 +32,11 @@ public partial class TributeDemandScreen : TextureRect {
 		});
 
 		string demand = $"Our armies are mighty, and yours are few.\nGive us {wanted} as tribute, or face the wrath of the {adjective}!";
-		Label message = new();
-		message.Theme = fontTheme;
-		message.SetPosition(new Vector2(0, 400));
-		AddChild(message);
-		message.SetTextAndCenterLabel(demand);
-
-		int offset = 500;
-		int gap = 20;
-		AddAnswer("Very well, we will pay.", offset, pay: true);
-		AddAnswer("We will never pay you tribute!", offset + gap, pay: false);
+		DiplomacyTextBox textBox = new();
+		AddChild(textBox);
+		textBox.Say(demand);
+		AddAnswer(textBox, "Very well, we will pay.", pay: true);
+		AddAnswer(textBox, "We will never pay you tribute!", pay: false);
 	}
 
 	private static string Describe(GameData gD, TradeOffer tribute) {
@@ -62,17 +57,12 @@ public partial class TributeDemandScreen : TextureRect {
 		return pieces.Count < 2 ? string.Concat(pieces) : string.Join(", ", pieces.SkipLast(1)) + " and " + pieces[^1];
 	}
 
-	private void AddAnswer(string text, int y, bool pay) {
-		Button answer = new();
-		answer.Text = text;
-		answer.SetPosition(new Vector2(512 - 205, y));
-		answer.Theme = fontTheme;
-		answer.Pressed += () => {
+	private void AddAnswer(DiplomacyTextBox textBox, string text, bool pay) {
+		textBox.AddAnswer(text, () => {
 			// Answer for the human this was put to, who in a hotseat game
 			// may not be the player the UI is following.
 			new MsgRespondToTributeDemand(pay) { playerID = humanPlayerId }.send();
 			GetParent<Diplomacy>().Hide();
-		};
-		AddChild(answer);
+		});
 	}
 }

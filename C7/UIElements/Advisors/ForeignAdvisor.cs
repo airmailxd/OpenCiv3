@@ -361,6 +361,7 @@ public partial class ForeignWeb : Control {
 		_headSize = Mathf.Clamp(spacing * 0.7f, 44, 90);
 		float labelWidth = Mathf.Clamp(spacing, 90, 150);
 
+		List<Label> names = new();
 		for (int i = 0; i < count; i++) {
 			Player civ = civs[i];
 			float angle = Mathf.Pi / 2 + Mathf.Tau * i / count;
@@ -420,10 +421,14 @@ public partial class ForeignWeb : Control {
 			// ringed twice, out to RingRadius + 4), which the names touched.
 			name.Position = position + new Vector2(-labelWidth / 2, RingRadius(_headSize) + 8);
 			name.Size = new Vector2(labelWidth, 30);
-			name.MouseFilter = MouseFilterEnum.Ignore;
 			// Outlined in the parchment's color, to read over the lines.
 			name.AddThemeColorOverride("font_outline_color", HeadBackdrop);
 			name.AddThemeConstantOverride("outline_size", 4);
+			names.Add(name);
+		}
+		// Over all the heads, so that with many civs a neighbor's head
+		// doesn't hide a name.
+		foreach (Label name in names) {
 			AddChild(name);
 		}
 		QueueRedraw();

@@ -145,16 +145,13 @@ public static class AdvisorUtils {
 	// by the caller).
 	public static Label MakeLabel(string text, int fontSize = 13, float width = 0,
 			HorizontalAlignment align = HorizontalAlignment.Left) {
-		Label label = new() {
-			Text = text,
-			HorizontalAlignment = align,
-			VerticalAlignment = VerticalAlignment.Center,
-			// Trimming makes a label's minimum width just the ellipsis, so
-			// only labels given a width trim their text.
-			ClipText = width > 0,
-			TextOverrunBehavior = width > 0 ? TextServer.OverrunBehavior.TrimEllipsis : TextServer.OverrunBehavior.NoTrimming,
-			CustomMinimumSize = new Vector2(width, 0),
-		};
+		// Trimming makes a label's minimum width just the ellipsis, so only
+		// labels given a width trim their text.
+		Label label = width > 0 ? new TrimmedLabel() : new Label();
+		label.Text = text;
+		label.HorizontalAlignment = align;
+		label.VerticalAlignment = VerticalAlignment.Center;
+		label.CustomMinimumSize = new Vector2(width, 0);
 		label.AddThemeFontSizeOverride("font_size", fontSize);
 		label.AddThemeColorOverride("font_color", Colors.Black);
 		return label;
@@ -230,6 +227,7 @@ public static class AdvisorUtils {
 	public static Button MakeCityButton(Control advisor, City city, float width) {
 		Button button = new() {
 			Text = city.name,
+			TooltipText = city.name,
 			Flat = true,
 			Alignment = HorizontalAlignment.Left,
 			ClipText = true,
