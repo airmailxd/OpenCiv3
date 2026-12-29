@@ -1277,6 +1277,41 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	private City SecondTown(City first, City theirs, int distance) => Found(us, first.location.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(first.location) == distance
 		&& t.IsAllowCities() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.continent == first.location.continent && t.DistanceTo(theirs.location) >= first.location.DistanceTo(theirs.location)), 3);
 
+	// Siege engines with nothing to do don't pile up in a town by the border
+	// that one or two soldiers hold: those beyond what they can answer for go to
+	// the next town that is safe, at peace too.
+	[Theory]
+	[InlineData(0, 1, 9)]
+	[InlineData(2, 1, 1)]
+	[InlineData(2, 3, 5)]
+	[InlineData(2, 6, 9)]
+	public async Task SiegeEnginesDontPileUpInAWeakTown(int park, int soldiers, int stay) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		City ours = Found(us, home, 5), theirs = FoundAt(them, home, 4, 4);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		City behind = Found(us, home.GetTilesWithinRankDistance(7).First(t => t.DistanceTo(home) >= 4 && t.DistanceTo(theirs.location) >= 8 && t.IsAllowCities() && IsOpenLand(t) && t.continent == home.continent), 3);
+		foreach (Tile t in gameData.map.tiles) {
+			us.tileKnowledge.AddTilesToKnown(t, false);
+		}
+		gameData.UpdateTileOwners();
+		Station(home, "Pikeman", soldiers);
+		Station(home, "Trebuchet", 9);
+		Station(behind.location, "Pikeman", 1);
+		foreach (Tile t in gameData.map.tiles.Where(t => t.IsLand() && t.DistanceTo(behind.location) < t.DistanceTo(theirs.location) && t.DistanceTo(home) <= 8 && !t.HasCity())) {
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
+		}
+		gameData.turn = 150;
+		AdvancedTuning.Override("GunPark=" + park);
+		for (int i = 0; i < 4; ++i) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.Equal(stay, home.unitsOnTile.Count(u => u.unitType.name == "Trebuchet"));
+		Assert.Equal(9, us.units.Count(u => u.unitType.name == "Trebuchet" && u.location.cityAtTile?.owner == us));
+	}
+
 	// We have been everywhere, and see who is in our own land, which goes four
 	// tiles out from the city.
 	private void SeeAllAbout(City city) {
@@ -1776,5 +1811,103 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Null(Civ3Talks.Answer(gameData, them, us, new TradeOffer { gold = 10 }, new TradeOffer { gold = 5 }));
 		us.isHuman = true;
 		Assert.Null(Civ3Talks.Answer(gameData, them, us, Call(price), theirs));
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// The United Nations
+
+	// Five civs with a town each, the rival's with the United Nations, on the
+	// turn of a vote. The last and biggest of the others stands against it. We
+	// and so many of the others like the rival well enough to vote for it, and
+	// the rest are at war with it.
+	private Player[] VoteNear(int friends) {
+		Player[] civs = gameData.players.Where(p => !p.isHuman && !p.IsIndependent).ToArray();
+		Player[] others = civs.Where(p => p != us && p != them).Take(3).ToArray();
+		foreach (Player p in gameData.players.Where(p => p.isHuman || !p.IsIndependent && p != us && p != them && !others.Contains(p))) {
+			p.defeated = true;
+		}
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Found(us, home, 3);
+		City capital = FoundAt(them, home, 4, 4);
+		foreach (Player p in others) {
+			FoundAt(p, home, 6, p == others[2] ? 5 : 3);
+		}
+		capital.AddBuilding(gameData.Buildings.First(b => b.allowDiplomaticVictory));
+		foreach (Player a in others.Append(us).Append(them)) {
+			foreach (Player b in others.Append(us).Append(them).Where(b => b != a)) {
+				a.EnsureRelationshipExists(b);
+				a.playerRelationships[b.id].hasEmbassy = false;
+			}
+		}
+		foreach (Player p in others.Take(friends).Append(us)) {
+			RegisterMultiTurnDeal(p, them, new MultiTurnDeal(DealType.DiplomaticAgreement, DealSubType.RightOfPassage, DealDetails.Exchange, 0, null, 0, 0, null));
+		}
+		gameData.turn = 300;
+		foreach (Player p in others.Skip(friends)) {
+			DeclareWar(them, p, false, gameData.turn);
+		}
+		us.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+		gameData.victoryConditions.AllowDiplomaticVictory = true;
+		gameData.unitedNations = new UnitedNationsState { votingTurn = gameData.turn };
+		return others;
+	}
+
+	// The Advanced AI doesn't cast the vote that makes a rival win. One that
+	// doesn't matter it casts as others do.
+	[Theory]
+	[InlineData(0, 1, true)]
+	[InlineData(1, 1, false)]
+	[InlineData(1, 0, true)]
+	[InlineData(1, 2, true)]
+	public void WeDontCastTheVoteThatElectsARival(int sway, int friends, bool expected) {
+		VoteNear(friends);
+		AdvancedTuning.Override("SwayVotes=" + sway);
+		UnitedNations.ElectionResult vote = UnitedNations.HoldElection(gameData);
+		Assert.Contains(them, vote.candidates);
+		Assert.DoesNotContain(us, vote.candidates);
+		Assert.Equal(5, vote.TotalVotes);
+		Assert.Equal(1 + friends + (expected ? 1 : 0), vote.VotesFor(them));
+		Assert.Equal(expected ? them : null, vote.ballots[us]);
+	}
+
+	// Where others would elect it, we go to war with it and pay them to join
+	// us: none votes for its enemy. No more of them than it takes.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void ARivalAboutToBeElectedIsKeptFromIt(int sway) {
+		Player[] others = VoteNear(2);
+		us.gold = 9000;
+		AdvancedTuning.Override("SwayVotes=" + sway);
+		Assert.Equal(them, UnitedNations.HoldElection(gameData).winner);
+		Votes.PlayTurn(us, gameData);
+		Assert.Equal(sway == 0 ? them : null, UnitedNations.HoldElection(gameData).winner);
+		Assert.Equal(sway == 1, AtWar(us, them));
+		Assert.Equal(sway, others.Take(2).Count(p => AtWar(p, them)));
+	}
+
+	// With too few of them to be had, we keep the peace.
+	[Fact]
+	public void WeDontGoToWarOverAVoteWeCantStop() {
+		Player[] others = VoteNear(3);
+		us.gold = 0;
+		foreach (Player p in others) {
+			DeclareWar(us, p, false, gameData.turn);
+		}
+		AdvancedTuning.Override("SwayVotes=1");
+		Votes.PlayTurn(us, gameData);
+		Assert.Equal(them, UnitedNations.HoldElection(gameData).winner);
+		Assert.False(AtWar(us, them));
+	}
+
+	// On other turns, or where we win ourselves, there is nothing to do.
+	[Fact]
+	public void NoWarOverAVoteThatIsntDue() {
+		VoteNear(2);
+		us.gold = 9000;
+		AdvancedTuning.Override("SwayVotes=1");
+		gameData.unitedNations.votingTurn = gameData.turn + 1;
+		Votes.PlayTurn(us, gameData);
+		Assert.False(AtWar(us, them));
 	}
 }

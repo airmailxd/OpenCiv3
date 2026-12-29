@@ -24,6 +24,7 @@ namespace C7Engine.AI.Advanced {
 	internal static partial class Conquest {
 		public const string GunCareKnob = "GunCare";
 		public const string WorkerCoverKnob = "WorkerCover";
+		public const string GunParkKnob = "GunPark";
 
 		private static bool MindsGuns(Player us) => AdvancedTuning.Get(us, GunCareKnob) >= .5;
 
@@ -84,6 +85,70 @@ namespace C7Engine.AI.Advanced {
 			}
 			Player lord = t.OwningPlayer();
 			return !reached && (lord == null || lord == us) && !NearOthers(s, us).ContainsKey(t);
+		}
+
+		// How many siege engines may stand idle in a town of ours. One near
+		// another civ's land can be taken on the first day of a war, with all of
+		// them in it. So there it is no more than its soldiers can answer for: one
+		// with a single guard, and so many more for each other soldier. (Against
+		// rivals of our own kind we lost some eleven a game, nearly all with a town
+		// that one to three soldiers held, 18 of them once; measured with
+		// tools/ai-ladder.)
+		private static int RoomForGuns(State s, Player us, Tile t) {
+			float each = (float)AdvancedTuning.Get(us, GunParkKnob);
+			if (each <= 0 || !NearOthers(s, us).ContainsKey(t) && !Danger.ForGuns(us).Threatens(t)) {
+				return int.MaxValue;
+			}
+			int soldiers = t.unitsOnTile.Count(u => u.owner == us && !u.IsLoaded() && u.CanDefendOnLand() && Health(u) >= ReadyHealth(us));
+			return soldiers == 0 ? 0 : 1 + (int)(each * (soldiers - 1));
+		}
+
+		private static int GunsAt(Player us, Tile t) => t.unitsOnTile.Count(u => u.owner == us && IsGun(u) && !u.IsLoaded());
+
+		// Where one in the open goes that has nothing to do: to the town it was
+		// sent to, or else the nearest.
+		private static City ParkOf(State s, Player us, MapUnit gun) =>
+			s.parking.TryGetValue(gun, out City town) && town.owner == us && town.location?.cityAtTile == town ? town : NearestCity(us, gun.location);
+
+		// How far they go for a better place, in movement.
+		private const float FurthestPark = 15;
+
+		// Takes those beyond that number to the nearest town that has room.
+		private static async Task ParkGuns(State s, Player us) {
+			if (!MindsGuns(us) || AdvancedTuning.Get(us, GunParkKnob) <= 0) {
+				return;
+			}
+			HashSet<MapUnit> busy = s.stacks.SelectMany(k => k.units).Concat(s.convoys.SelectMany(c => c.units)).ToHashSet();
+			foreach (MapUnit gun in s.parking.Keys.Where(u => !PlayerAI.IsStillOurs(u, us) || u.location?.cityAtTile?.owner == us || busy.Contains(u)).ToList()) {
+				s.parking.Remove(gun);
+			}
+			Dictionary<Tile, int> coming = s.parking.Values.GroupBy(c => c.location).ToDictionary(g => g.Key, g => g.Count());
+			foreach (IGrouping<Tile, MapUnit> on in us.units.Where(u => IsGun(u) && u.location?.cityAtTile?.owner == us && !u.IsLoaded() && u.movementPoints.canMove && !busy.Contains(u) && !IsRearming(s, u))
+					.GroupBy(u => u.location).OrderBy(g => g.Key.Id.ToString()).ToList()) {
+				int over = GunsAt(us, on.Key) - RoomForGuns(s, us, on.Key), gone = 0;
+				if (over <= 0) {
+					continue;
+				}
+				Reach reach = new(us, on.Key, true, FurthestPark);
+				List<Tile> towns = us.cities.Select(c => c.location).Where(t => t != on.Key && !float.IsInfinity(reach.CostOf(t))).OrderBy(reach.CostOf).ThenBy(t => t.Id.ToString()).ToList();
+				Tile last = null;
+				foreach (MapUnit gun in on.OrderByDescending(u => u.unitType.bombard).ThenBy(u => u.id.ToString()).Take(over).ToList()) {
+					if (towns.Find(t => RoomForGuns(s, us, t) - GunsAt(us, t) > coming.GetValueOrDefault(t)) is not Tile to) {
+						break;
+					}
+					gun.Wake();
+					await GoSafely(s, us, gun, to);
+					if (PlayerAI.IsStillOurs(gun, us) && gun.location != to) {
+						coming[to] = coming.GetValueOrDefault(to) + 1;
+						s.parking[gun] = to.cityAtTile;
+					}
+					++gone;
+					last = to;
+				}
+				if (gone > 0) {
+					log.Debug("{Player} takes {Guns} siege engines out of {City}, too many for its garrison, to {To}", us, gone, on.Key.cityAtTile.name, last.cityAtTile?.name);
+				}
+			}
 		}
 
 		// The turns it takes siege engines to get to a place if they spend every
@@ -368,7 +433,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			foreach (MapUnit u in us.units.Where(u => IsPrize(u) && u.location?.cityAtTile == null && u.movementPoints.canMove).ToList()) {
 				// (Those with a stack in the field stay with it.)
-				if (s.stacks.Exists(k => k.phase != Phase.Muster && k.at == u.location && k.units.Contains(u)) || NearestCity(us, u.location) is not City home) {
+				if (s.stacks.Exists(k => k.phase != Phase.Muster && k.at == u.location && k.units.Contains(u)) || ParkOf(s, us, u) is not City home) {
 					continue;
 				}
 				if (!IsSafe(s, us, u.location) || u.currentAI is not WarCampaign.MemberAI) {

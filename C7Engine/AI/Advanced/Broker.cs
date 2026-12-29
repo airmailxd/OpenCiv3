@@ -92,7 +92,7 @@ namespace C7Engine.AI.Advanced {
 		// What they ask to join our war on the enemy, in gold: nothing if they
 		// fight it already. Null if they won't. (An Advanced AI still answers
 		// by PactAI.)
-		private static int? PriceOf(GameData gameData, Player us, Player them, Player enemy) {
+		internal static int? PriceOf(GameData gameData, Player us, Player them, Player enemy) {
 			if (AtWar(us, them) || Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy) != null) {
 				return null;
 			}
@@ -111,7 +111,16 @@ namespace C7Engine.AI.Advanced {
 				: Pacts.HasDeal(enemy, them, DealSubType.MilitaryAlliance) ? "allied with it" : "unknown");
 		}
 
-		private static bool Hire(GameData gameData, Player us, Player them, Player enemy) {
+		// Whether they'd join us against it for a price, once we have an embassy
+		// with them.
+		internal static bool CanHire(GameData gameData, Player us, Player them, Player enemy) {
+			if (!Pacts.HasEmbassyEitherWay(us, them)) {
+				OpenEmbassy(gameData, us, them, purses.GetOrCreateValue(us));
+			}
+			return PriceOf(gameData, us, them, enemy) != null;
+		}
+
+		internal static bool Hire(GameData gameData, Player us, Player them, Player enemy) {
 			return PriceOf(gameData, us, them, enemy) is int price && Hire(gameData, us, them, enemy, price);
 		}
 

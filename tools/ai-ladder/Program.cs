@@ -54,6 +54,8 @@ namespace AiLadder;
 //                      (the seed, map and levels are the saved game's; give
 //                      --seed too, for the results)
 //   --tuning SPEC      the Advanced AI's knobs, "name=value,..."
+//   --own SPEC         the same for the Advanced civ alone, where the others are
+//                      Advanced AIs too (see --field)
 //   --share SPEC       its share of its level's bonuses, "production=50,
 //                      support=50,start=100,research=human" (or regent)
 //   --gift T:LIST      what things are worth: at turn T it gets a list such as
@@ -153,7 +155,7 @@ public static class Program {
 				gameData.random = new GameRandom(seed + 1000003 * dice);
 			}
 			civs = gameData.players.Where(p => !p.IsIndependent).ToList();
-			advanced = loaded ? civs.Find(p => p.aiType == AiType.Advanced) : civs[seed / 2 % civs.Count];
+			advanced = loaded && civs.Count(p => p.aiType == AiType.Advanced) == 1 ? civs.Find(p => p.aiType == AiType.Advanced) : civs[seed / 2 % civs.Count];
 			foreach (Player p in civs) {
 				p.isHuman = false;
 				if (!loaded) {
@@ -164,6 +166,12 @@ public static class Program {
 			home = loaded ? advanced.cities.GroupBy(c => c.location.continent).MaxBy(g => g.Count())?.Key ?? -1 : advanced.units.Find(u => u.location != null && u.location.IsLand())?.location.continent ?? -1;
 			if (!loaded) {
 				gameData.advancedAiDifficulty = Level(gameData.difficulties, Option("advanced", "Monarch"));
+			}
+			if (Option("own") is string own) {
+				advanced.advancedPolicy ??= new AdvancedPolicy();
+				foreach (string[] knob in own.Split(',').Select(k => k.Split('='))) {
+					advanced.advancedPolicy.knobs[knob[0].Trim()] = AdvancedTuning.Clamp(knob[0].Trim(), double.Parse(knob[1], System.Globalization.CultureInfo.InvariantCulture));
+				}
 			}
 			Watch();
 
@@ -865,9 +873,9 @@ public static class Program {
 				return;
 			}
 			List<object[]> units = new();
-			foreach (MapUnit u in advanced.units.Where(u => u.location != null && u.location != Tile.NONE && Empire.IsSoldier(u.unitType))) {
+			foreach (MapUnit u in advanced.units.Where(u => u.location != null && u.location != Tile.NONE && (Empire.IsSoldier(u.unitType) || u.IsArmy()))) {
 				Tile goal = C7Engine.AI.Advanced.Conquest.GoalOf(u);
-				units.Add([u.id.ToString(), u.unitType.name, u.location.XCoordinate, u.location.YCoordinate, u.hitPointsRemaining, u.maxHitPoints,
+				units.Add([u.id.ToString(), u.unitType.name, u.location.XCoordinate, u.location.YCoordinate, u.CompositeHitPoints(), u.CompositeMaxHitPoints(),
 					C7Engine.AI.Advanced.Conquest.ErrandOf(u) ?? (Garrisons.HasPost(u) ? null : u.currentAI?.GetType().Name), goal == null ? -1 : goal.DistanceTo(u.location), u.location.cityAtTile?.owner == advanced ? 1 : 0, Garrisons.HasPost(u) ? 1 : 0, Round(u.movementPoints.remaining)]);
 			}
 			File.AppendAllLines(path, [JsonSerializer.Serialize(new Dictionary<string, object> { ["seed"] = seed, ["turn"] = gameData.turn, ["units"] = units })]);

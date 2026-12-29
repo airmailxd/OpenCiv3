@@ -55,6 +55,7 @@ namespace C7Engine {
 			// Scouts that may meet someone go first, so that it can be traded with.
 			await C7Engine.AI.Advanced.LandExplorers.PlayTurn(player);
 			await C7Engine.AI.Advanced.SeaExplorers.PlayTurn(player);
+			C7Engine.AI.Advanced.Votes.PlayTurn(player, gameData);
 			C7Engine.AI.Advanced.Broker.PlayTurn(player, gameData);
 			MaybePickTechToResearch(player, techs);
 			GovernmentAI.PlayTurn(player, gameData);

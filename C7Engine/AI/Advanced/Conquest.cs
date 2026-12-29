@@ -194,6 +194,9 @@ namespace C7Engine.AI.Advanced {
 			public readonly Dictionary<Tile, bool> nearOthers = new(ReferenceEqualityComparer.Instance);
 			public readonly Dictionary<(Tile to, UnitPrototype type), SafeWays> safeWays = new();
 			public int nearOthersTurn = -99, safeTurn = -99;
+			// The towns those are on their way to that were too many for the one
+			// they stood in (see ParkGuns).
+			public readonly Dictionary<MapUnit, City> parking = new(ReferenceEqualityComparer.Instance);
 			// The towns where they wait for a defender to go with.
 			public readonly HashSet<Tile> stuck = new(ReferenceEqualityComparer.Instance);
 			// The enemies in the open that shut someone's only way, as of this
@@ -377,6 +380,7 @@ namespace C7Engine.AI.Advanced {
 			await PlaySea(s, player, targets);
 			await SpareArmies(s, player);
 			await CoverGuns(s, player);
+			await ParkGuns(s, player);
 		}
 
 		// Notes the cities lost to those we fight.
@@ -1649,6 +1653,9 @@ namespace C7Engine.AI.Advanced {
 				}
 				if (IsRearming(s, u)) {
 					to = s.rearming[u].town.location;
+				} else if (careful && IsGun(u) && to == rally && to != null && to != u.location && GunsAt(us, to) >= RoomForGuns(s, us, to)) {
+					// It follows once there are soldiers enough for it (see ParkGuns).
+					to = home ? null : ParkOf(s, us, u)?.location;
 				}
 				if (to != null && to != u.location) {
 					Tile from = u.location;
