@@ -151,6 +151,8 @@ namespace C7Engine.AI.Advanced {
 			// The civ to conquer after those we fight now, if that is soon (see
 			// LookAhead).
 			public Player next;
+			// The one the cities make soldiers against (see Foes).
+			public Player arming;
 			// The gold for peace, as reckoned this turn (see PeaceFund).
 			public int fundTurn = -1;
 			public (int asked, int fund) fund;
@@ -529,13 +531,15 @@ namespace C7Engine.AI.Advanced {
 			Player us = empire.player;
 			State s = states.GetOrCreateValue(us);
 			int cities = empire.cities.Count;
-			WarPlanner.Urgency urgency = empire.atWar ? WarPlanner.Urgency.War : s.wars.Count > 0 ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace;
-			if (s.wars.Count == 0) {
+			List<Player> foes = Foes(s, us);
+			s.arming = foes.FirstOrDefault();
+			WarPlanner.Urgency urgency = empire.atWar ? WarPlanner.Urgency.War : foes.Count > 0 ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace;
+			if (foes.Count == 0) {
 				return new WarPlanner.Needs(urgency, empire.atWar ? 4 + cities / 3 : cities / 4, 0, 0, empire.atWar ? 1.4f : .8f);
 			}
 			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
 			List<City> next = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).SelectMany(p => Within(us, p))
-				.Select(c => (city: c, distance: Distance(us, c))).Where(x => x.distance <= MaxDistance).OrderBy(x => x.distance + (s.WarOn(x.city.owner) != null ? 0 : MaxDistance))
+				.Select(c => (city: c, distance: Distance(us, c))).Where(x => x.distance <= MaxDistance).OrderBy(x => x.distance + (foes.Contains(x.city.owner) ? 0 : MaxDistance))
 				.Select(x => x.city).Take(Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget))).ToList();
 			// And of those overseas, if we mean to sail.
 			int more = Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget)) - next.Count;
@@ -566,7 +570,7 @@ namespace C7Engine.AI.Advanced {
 			if (attacker != null) {
 				bool byArmy = ByArmy(us);
 				float edge = byArmy ? ArmyEdge(us) * 1.15f : (float)AdvancedTuning.Get(us, ForceKnob);
-				float missing = s.wars.Max(w => edge * MightOf(us, w.enemy)) - us.CalculateMilitaryStrength();
+				float missing = foes.Max(p => edge * MightOf(us, p)) - us.CalculateMilitaryStrength();
 				int more_ = (int)Math.Ceiling(missing / StrengthOf(attacker));
 				fighters = Math.Max(fighters, byArmy ? us.units.Count(IsFighter) + more_ : Math.Min(2 * fighters, us.units.Count(IsFighter) + more_));
 			}
@@ -735,13 +739,13 @@ namespace C7Engine.AI.Advanced {
 		// Emperor's AIs before turn 300, the 60 with an edge under 1.2 lost us more
 		// cities than they brought, and the others brought four or five each,
 		// whatever else spoke for or against them; measured with tools/ai-ladder.)
-		private static bool TooStrong(Player us, Player them) => ByArmy(us) ? Force(us, them) < ArmyEdge(us) : Edge(us, them) < AdvancedTuning.Get(us, EdgeKnob);
+		private static bool TooStrong(Player us, Player them, bool abroad = false) => ByArmy(us) ? Force(us, them, abroad) < ArmyEdge(us) : Edge(us, them) < AdvancedTuning.Get(us, EdgeKnob);
 
 		// Whether we would rather have it on our side for now.
 		public static bool IsTooStrong(Player us, Player them) => On(us) && TooStrong(us, them);
 
 		// Our army beside theirs, as the military adviser reckons it.
-		private static float Force(Player us, Player them) => Math.Max(1, us.CalculateMilitaryStrength()) / Math.Max(1, MightOf(us, them));
+		private static float Force(Player us, Player them, bool abroad = false) => Math.Max(1, us.CalculateMilitaryStrength()) / Math.Max(1, MightOf(us, them, abroad));
 
 		// Whether our army is too weak beside theirs to begin a war, or go on
 		// with one. (With less than 1.3 times a victim's army we lost as many

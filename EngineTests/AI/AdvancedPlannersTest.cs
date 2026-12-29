@@ -159,6 +159,52 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.False(Garrisons.WaitsForEscort(settler, us, data));
 	}
 
+	// The first settler founds the capital where it stands, unless a place a
+	// step or two away feeds a town far better.
+	[Fact]
+	public void TheFirstSettlerWalksOnlyToAMuchBetterPlace() {
+		Tile start = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		foreach (Tile t in start.GetTilesWithinRankDistance(5).Where(t => t != Tile.NONE)) {
+			us.tileKnowledge.AddTilesToKnown(t);
+			// The same everywhere, but for wheat three tiles to the east.
+			(t.baseTerrainType, t.overlayTerrainType, t.Resource) = (start.baseTerrainType, start.overlayTerrainType, Resource.NONE);
+		}
+		Assert.Equal(start, FirstCity.Site(us, start));
+		Tile wheat = start.neighbors[TileDirection.EAST].neighbors[TileDirection.EAST].neighbors[TileDirection.EAST];
+		foreach (Tile t in new[] { wheat, wheat.neighbors[TileDirection.NORTH], wheat.neighbors[TileDirection.SOUTH] }) {
+			t.Resource = gameData.Resources.First(r => r.FoodBonus >= 2);
+		}
+		++gameData.turn;
+		Tile site = FirstCity.Site(us, start);
+		Assert.NotEqual(start, site);
+		Assert.True(site.DistanceTo(start) <= 2 && site.RankDistanceTo(wheat) <= 2, $"{site}");
+		AdvancedTuning.Override("FirstWalk=0");
+		Assert.Equal(start, FirstCity.Site(us, start));
+	}
+
+	// A town that would build a granary before its next settler makes twice the
+	// settlers with it, so the tech for it comes before all else, while there
+	// is land.
+	[Fact]
+	public void TheTechForGranariesComesFirst() {
+		AdvancedTuning.Override("GranaryTech=1");
+		City city = Found(us, Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 150), 1);
+		foreach (Tile t in city.location.GetTilesWithinRankDistance(8).Where(t => t != Tile.NONE)) {
+			us.tileKnowledge.AddTilesToKnown(t);
+		}
+		// With mines all around it food holds the town back, not shields.
+		foreach (Tile t in city.location.neighbors.Values.Where(t => t != Tile.NONE && t.IsLand())) {
+			t.overlays.Add(gameData.terrainImprovements.Single(ti => ti.key == Tile.TileOverlays.MINE));
+		}
+		Building granary = Building("Granary");
+		us.knownTechs.Remove(granary.requiredTech.id);
+		gameData.turn = 10;
+		Assert.Equal(granary.requiredTech, BuildPlanner.TechForGranaries(us));
+		Assert.Equal(granary.requiredTech, ResearchPlanner.Choose(us, gameData, us.GetAvailableTechsToResearch(gameData.techs).ToList()));
+		gameData.turn = 130;
+		Assert.Null(BuildPlanner.TechForGranaries(us));
+	}
+
 	// A city's only soldier has its post there, and none is left without one
 	// while another has two.
 	[Fact]
@@ -554,6 +600,73 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		}
 		Assert.All(us.units.Where(u => u.unitType.name == "Cavalry"), u => Assert.Equal((home.continent, false), (u.location.continent, u.IsLoaded())));
 		Assert.Contains(island.location.unitsOnTile, CanDefend);
+	}
+
+	// A town of theirs on an island, size 4, that a ship from our port can get to,
+	// and that port, at war.
+	private (City port, City island) AtWarOverseas(string garrison) {
+		bool IsPort(Tile t) => IsOpenLand(t) && t.IsAllowCities() && t.NeighborsOcean();
+		Tile home = gameData.map.tiles.Where(IsPort).GroupBy(t => t.continent).OrderByDescending(g => g.Count()).First().First();
+		City port = Found(us, home, 6);
+		Station(home, "Transport", 1);
+		MapUnit ship = us.units.First(SeaRoutes.IsTransport);
+		City island = Found(them, gameData.map.tiles.First(t => IsPort(t) && t.continent != home.continent
+			&& t.neighbors.Values.Any(IsOpenLand) && SeaRoutes.CanSailTo(ship, t.neighbors.Values.First(n => n != Tile.NONE && n.IsWater() && !n.isFreshWater))), 4);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		gameData.SpawnUnit(us, Unit("Infantry"), home).Fortify();
+		gameData.SpawnUnit(them, Unit(garrison), island.location).Fortify();
+		gameData.turn = 250;
+		DeclareWar(us, them, false, gameData.turn);
+		foreach (Tile t in island.location.GetTilesWithinRankDistance(3).Where(t => t != Tile.NONE)) {
+			us.tileKnowledge.AddTilesToKnown(t);
+		}
+		return (port, island);
+	}
+
+	// A convoy doesn't lie in port for long because the last few soldiers have
+	// no berth: with one ship for nine of them, six go.
+	[Fact]
+	public async Task AConvoySailsWithMostOfItsSoldiers() {
+		(City port, City island) = AtWarOverseas("Warrior");
+		Station(port.location, "Cavalry", 9);
+		Station(port.location, "Transport", 1);
+		for (int turn = 0; turn < 16 && !us.units.Exists(u => u.unitType.name == "Cavalry" && u.IsLoaded()); ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.Equal(6, us.units.Count(u => u.unitType.name == "Cavalry" && u.location.continent != port.location.continent));
+	}
+
+	// On a war footing nothing but soldiers can be begun until there is peace
+	// or an enemy is no more. So we take it up only for a war at home that
+	// takes many more of them, and not for one overseas.
+	[Theory]
+	[InlineData(true, 0, true)]
+	[InlineData(true, 80, false)]
+	[InlineData(false, 0, false)]
+	public async Task AWarFootingIsForABigWarAtHome(bool atHome, int soldiers, bool expected) {
+		(City ours, City theirs) = AtWarNear(6, 6, "Warrior", 4);
+		if (!atHome) {
+			// Most of our cities are on another continent, and none of theirs.
+			const int overseas = 99;
+			foreach (Tile t in Site(t => t.DistanceTo(ours.location) > 20).GetTilesWithinRankDistance(6)) {
+				t.continent = overseas;
+			}
+			for (int i = 0; i < 2; ++i) {
+				Found(us, Site(t => t.continent == overseas));
+			}
+		}
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(ours.location, "Horseman", soldiers);
+		await Conquest.PlayTurn(us, gameData);
+		BuildPlanner.PlayTurn(us);
+		foreach (City c in us.cities) {
+			c.ChangeProduction(Unit("Longbowman"));
+		}
+		Assert.True(Conquest.IsVictim(us, them));
+		Assert.Equal(expected, Conquest.Mobilizes(us));
 	}
 
 	////////////////////////////////////////////////////////////////////////

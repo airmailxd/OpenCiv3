@@ -24,6 +24,7 @@ namespace C7Engine.AI.Advanced {
 	// we have never seen.
 	internal static partial class Conquest {
 		public const string SeaSwitch = "sea-conquest";
+		public const string SeaForceKnob = "SeaForce";
 
 		private static bool Sails(Player us) => AiExperiments.Has(us, SeaSwitch);
 
@@ -53,9 +54,13 @@ namespace C7Engine.AI.Advanced {
 		// Odds).
 		private const float LandingOdds = 2;
 		// The most convoys to gather at once.
-		private const int MostGathering = 5;
+		private const int MostGathering = 5, MostWithForce = 10;
 		// The turns a convoy gathers before it sails with those there are.
 		private const int GatherTurns = 25;
+		// Until when it waits for all of them, and the share it does without for
+		// each turn from then on.
+		private const int PatientTurns = 3;
+		private const float LessATurn = .04f;
 		private const int MostTurnsAtSea = 40;
 		// The turns between two looks for somewhere to go.
 		private const int LookTurns = 3;
@@ -222,6 +227,21 @@ namespace C7Engine.AI.Advanced {
 			return best;
 		}
 
+		// The most fighters to bring to a landmass: a few for each city to take
+		// and, where whole civs live, enough to be clearly stronger than they
+		// are. (Forty at most were sent to a continent of forty cities, and
+		// hundreds stood idle at home; seen with tools/ai-ladder.)
+		private static int MostThere(Player us, int land, List<City> targets) {
+			int most = Math.Min(40, 6 + 2 * targets.Count);
+			float edge = (float)AdvancedTuning.Get(us, SeaForceKnob);
+			if (edge <= 0) {
+				return most;
+			}
+			float might = targets.Select(t => t.owner).Distinct().Sum(p => p.CalculateMilitaryStrength() * p.cities.Count(c => c.location.continent == land) / (float)p.cities.Count);
+			float each = us.units.Where(IsFighter).Select(u => StrengthOf(u.unitType)).DefaultIfEmpty(1).Average();
+			return Math.Max(most, (int)Math.Ceiling(edge * might / each));
+		}
+
 		// Where the units would do the most: at one of our cities overseas
 		// with enemies left on its landmass, or against a coastal city.
 		private static Goal ChooseGoal(State s, Player us, Sailing sea, List<MapUnit> units, List<City> targets, int home) {
@@ -230,7 +250,7 @@ namespace C7Engine.AI.Advanced {
 			// More for those already fighting there comes first.
 			foreach (var land in targets.GroupBy(t => t.location.continent).Where(g => g.Key != home)) {
 				int there = us.units.Count(u => IsFighter(u) && u.location?.continent == land.Key) + s.convoys.Where(c => c.target.location?.continent == land.Key).Sum(c => c.units.Count(IsFighter));
-				if (there >= Math.Min(40, 6 + 2 * land.Count())) {
+				if (there >= MostThere(us, land.Key, land.ToList())) {
 					continue;
 				}
 				foreach (City c in us.cities.Where(c => c.location.continent == land.Key && c.resisters == 0 && sea.reached.ContainsKey(c.location))) {
@@ -252,7 +272,7 @@ namespace C7Engine.AI.Advanced {
 			float attack = (float)fighters.Average(u => u.CombatBaseStrength(CombatRole.Attack));
 			int hp = Math.Max(1, (int)fighters.Average(u => u.CompositeHitPoints()));
 			foreach (Player p in EngineStorage.gameData.players) {
-				if (p == us || p.IsIndependent || p.defeated || !MayFight(us, p) || !(AtWar(us, p) || WarCampaign.CanDeclareWarOn(us, p) && !TooStrong(us, p))
+				if (p == us || p.IsIndependent || p.defeated || !MayFight(us, p) || !(AtWar(us, p) || WarCampaign.CanDeclareWarOn(us, p) && !TooStrong(us, p, abroad: true))
 						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until)) {
 					continue;
 				}
@@ -303,7 +323,7 @@ namespace C7Engine.AI.Advanced {
 
 		private static void PlanConvoy(State s, Player us, List<City> targets) {
 			int gathering = s.convoys.Count(c => !c.sailing && !c.returning);
-			if (gathering >= (Resolute(us) ? Math.Clamp(s.pool.Count(IsFighter) / ManyIdle, 2, MostGathering) : 2) || Turn - s.lookedOverseas < LookTurns || (BestShip(s, us) == null && !us.units.Exists(SeaRoutes.IsTransport))) {
+			if (gathering >= (Resolute(us) ? Math.Clamp(s.pool.Count(IsFighter) / ManyIdle, 2, AdvancedTuning.Get(us, SeaForceKnob) > 0 ? MostWithForce : MostGathering) : 2) || Turn - s.lookedOverseas < LookTurns || (BestShip(s, us) == null && !us.units.Exists(SeaRoutes.IsTransport))) {
 				return;
 			}
 			s.lookedOverseas = Turn;
@@ -516,7 +536,13 @@ namespace C7Engine.AI.Advanced {
 					s.homing.AddRange(rest.ships);
 				}
 			} else if (!all) {
-				if (Turn - c.since < GatherTurns) {
+				// The longer it takes, the fewer will do. (One convoy of 44 lay
+				// in port for 25 turns, seven ships with it, for want of a berth
+				// for the last two.)
+				int berths = c.ships.Where(x => x.location == port).Sum(x => x.Capacity()), ready = Math.Min(berths, c.units.Count(u => u.location == port));
+				bool most = AdvancedTuning.Get(us, SeaForceKnob) > 0 && Turn - c.since >= PatientTurns
+					&& ready >= c.units.Count * Math.Max(.5f, 1 - LessATurn * (Turn - c.since));
+				if (Turn - c.since < GatherTurns && !most) {
 					DigIn(c.units, us);
 					return;
 				}

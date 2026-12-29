@@ -18,6 +18,9 @@ namespace C7Engine.AI.Advanced {
 		public const string ArmyEdgeKnob = "ArmyEdge";
 		public const string BuildUpKnob = "BuildUp";
 		public const string RunawayKnob = "Runaway";
+		public const string FarArmyKnob = "FarArmy";
+		public const string ArmsOnKnob = "ArmsOn";
+		public const string AheadKnob = "ArmAhead";
 
 		private static bool ByArmy(Player us) => AdvancedTuning.Get(us, ByArmyKnob) >= .5;
 
@@ -40,13 +43,31 @@ namespace C7Engine.AI.Advanced {
 			foreach (Player p in gameData.players) {
 				if (p != us && p != them && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && Pacts.HasDeal(them, p, DealSubType.MutualProtectionPact)
 						&& PlayerRelationship.TryGetRelationship(p, us, out _) && !AtWar(us, p) && !gameData.AreInLockedPeace(p, us)) {
-					yield return (p, Within(us, p).Count > 0 ? 1 : FarProtector);
+					yield return (p, Within(us, p).Count > 0 ? ShareHere(us, p) : FarProtector);
 				}
 			}
 		}
 
-		// How strong an army we would meet in a war with them.
-		private static float MightOf(Player us, Player them) => them.CalculateMilitaryStrength() + Protectors(us, them).Sum(p => p.share * p.player.CalculateMilitaryStrength());
+		// How much of a civ's army we would meet on the landmasses where we have
+		// cities: it stands where its own cities are, and some of the rest comes
+		// over the sea. (Of 74 civs with land on our home continent and most of
+		// them some elsewhere, those with a quarter to half of their cities
+		// there had half of their army there, those with a tenth a twentieth;
+		// measured with tools/ai-ladder.)
+		private static float ShareHere(Player us, Player them) {
+			float far = (float)AdvancedTuning.Get(us, FarArmyKnob);
+			if (far >= 1 || them.cities.Count == 0) {
+				return 1;
+			}
+			HashSet<int> ours = us.cities.Select(c => c.location.continent).ToHashSet();
+			float here = them.cities.Count(c => ours.Contains(c.location.continent)) / (float)them.cities.Count;
+			return here + (1 - here) * far;
+		}
+
+		// How strong an army we would meet in a war with them, on our own
+		// landmasses or on theirs.
+		private static float MightOf(Player us, Player them, bool abroad = false) => (abroad ? 1 : ShareHere(us, them)) * them.CalculateMilitaryStrength()
+			+ Protectors(us, them).Sum(p => p.share * p.player.CalculateMilitaryStrength());
 
 		private static float CitizensOf(Player us, Player them) => them.cities.Sum(c => c.residents.Count) + Protectors(us, them).Sum(p => p.share * p.player.cities.Sum(c => c.residents.Count));
 
@@ -65,10 +86,13 @@ namespace C7Engine.AI.Advanced {
 			s.armies.RemoveAll(a => Turn - a.turn > WatchTurns || a.turn > Turn);
 		}
 
-		// How much stronger a rival's army gets each turn, of late.
-		private static float Arming(State s, Player them) {
+		// How much stronger a rival's army is likely to get each turn. (Armies
+		// grow in bursts: of what one gained a turn over the last ten to thirty,
+		// about two fifths went on over the next twenty; measured with
+		// tools/ai-ladder.)
+		private static float Arming(State s, Player us, Player them) {
 			(int turn, Dictionary<Player, float> strength) = s.armies.Find(a => a.strength.ContainsKey(them));
-			return strength == null || turn == Turn ? 0 : (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
+			return strength == null || turn == Turn ? 0 : (float)AdvancedTuning.Get(us, ArmsOnKnob) * (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
 		}
 
 		// The turns until our army could be strong enough to begin a war with
@@ -83,7 +107,7 @@ namespace C7Engine.AI.Advanced {
 				return float.PositiveInfinity;
 			}
 			float shields = Empire.Of(us).cities.Sum(c => c.shields) * BuildUpShare;
-			float gain = shields * StrengthOf(attacker) / Math.Max(1, us.ShieldCost(attacker)) - edge * Math.Max(0, Arming(s, them));
+			float gain = shields * StrengthOf(attacker) / Math.Max(1, us.ShieldCost(attacker)) - edge * Math.Max(0, Arming(s, us, them)) * ShareHere(us, them);
 			return gain <= 0 ? float.PositiveInfinity : missing / gain;
 		}
 
@@ -91,8 +115,23 @@ namespace C7Engine.AI.Advanced {
 		private static float StrengthOf(UnitPrototype u) => (3 + u.hpBonus) * (3 * u.attack + 2 * u.defense) + u.bombard;
 
 		// Whether it is no civ to pick a war with, even once we have armed for it.
+		// (What we have begun we don't drop as soon as it takes a little longer.)
 		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) =>
-			ByArmy(us) ? TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) : TooStrong(us, them);
+			ByArmy(us) ? TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1) : TooStrong(us, them);
+
+		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
+
+		// Whom the army is built up against: a victim or, with none, the one we
+		// mean to turn on once a treaty with it runs out or our last war with it
+		// is long enough ago. The army would shrink beside its army until then,
+		// and it would be too strong for us every time.
+		private static List<Player> Foes(State s, Player us) {
+			List<Player> foes = s.wars.Select(w => w.enemy).ToList();
+			if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && Within(us, s.next).Exists(c => Distance(us, c) <= MaxDistance)) {
+				foes.Add(s.next);
+			}
+			return foes;
+		}
 
 		// The cities a war with them would bring us within forty turns, fitted
 		// to the wars measured; and more for one with the biggest of our rivals:

@@ -103,6 +103,22 @@ namespace C7Engine.AI.Advanced {
 		// as when one is built for it: now, and once the city has grown.
 		public static float WorthOfOrder(CityFacts c) => plans.TryGetValue(c.city.owner, out Plan plan) ? -plan.ContentWorth(c, -1) : -c.Model.WorthOfFaces(-1, 0);
 
+		// The tech for granaries, if we lack it and a town of ours would build
+		// one before its next settler.
+		internal static Tech TechForGranaries(Player player) {
+			GameData gameData = EngineStorage.gameData;
+			if (!On(player) || gameData.turn > Plan.LastForesight || gameData.unitPrototypes.Find(u => u.isSettler) is not UnitPrototype settler
+					|| gameData.Buildings.Find(b => b.doublesCityGrowthRate && !b.IsGreatWonder() && !b.isSmallWonder && b.requiredTech != null && !player.knownTechs.Contains(b.requiredTech.id)) is not Building granary) {
+				return null;
+			}
+			Empire empire = Empire.Of(player);
+			if (!plans.TryGetValue(player, out Plan plan) || plan.empire != empire) {
+				plan = new Plan(empire);
+				plans.AddOrUpdate(player, plan);
+			}
+			return empire.cities.Exists(c => plan.WantsGranary(c, settler, granary)) ? granary.requiredTech : null;
+		}
+
 		// The army the cities were last planned for.
 		public static WarPlanner.Needs War(Player player) => plans.TryGetValue(player, out Plan plan) ? plan.war : null;
 
@@ -384,9 +400,11 @@ namespace C7Engine.AI.Advanced {
 						// On a war footing not even Wealth can be made. (The first
 						// on the list was a settler, who joined the city again: some
 						// two thousand of them in one game; seen with
-						// tools/ai-ladder.) What takes longest costs the least to
-						// keep.
-						best = list.OfType<UnitPrototype>().Where(u => u.populationCost == 0).MaxBy(u => u.shieldCost) ?? best;
+						// tools/ai-ladder.) More soldiers then, as many as we can
+						// keep; else what takes longest costs the least to keep.
+						best = (soldiersAffordable > 0 && AdvancedTuning.Get(player, Conquest.FootingKnob) > 0
+								? list.OfType<UnitPrototype>().Where(u => Empire.IsAttacker(u) && u.populationCost == 0).MaxBy(u => WarPlanner.AttackerWorth(empire, u)) : null)
+							?? list.OfType<UnitPrototype>().Where(u => u.populationCost == 0).MaxBy(u => u.shieldCost) ?? best;
 					}
 					if (best != c.city.itemBeingProduced) {
 						// Don't dither: what is under way is kept unless
@@ -452,6 +470,15 @@ namespace C7Engine.AI.Advanced {
 			private int TurnsToBuild(CityFacts c, IProducible item) {
 				int left = player.ShieldCost(item) - c.city.shieldsStored;
 				return left <= 0 ? 1 : (left + Math.Max(1, c.shields) - 1) / Math.Max(1, c.shields);
+			}
+
+			// The sites open for each city we have on the landmass.
+			private float LandFor(int continent) {
+				if (!sitesPerCity.TryGetValue(continent, out float land)) {
+					int sites = empire.SitesOn(continent).Count(s => s.worth >= MinSiteWorth);
+					sitesPerCity[continent] = land = Math.Max(0, sites - empire.idleSettlers) / (float)Math.Max(1, empire.cities.Count(c => c.city.location.continent == continent));
+				}
+				return land;
 			}
 
 			// The cities that can finish a settler soonest build one for each
@@ -609,7 +636,12 @@ namespace C7Engine.AI.Advanced {
 
 			private bool Foresees() => AdvancedTuning.Get(player, GranariesKnob) >= .5 && empire.turn <= LastForesight;
 			// The turn after which land is too short for this to matter.
-			private const int LastForesight = 120;
+			internal const int LastForesight = 120;
+
+			// Whether a granary would come before the city's next settler if we
+			// could build it.
+			internal bool WantsGranary(CityFacts c, UnitPrototype settler, Building granary) =>
+				!c.Has(b => b.doublesCityGrowthRate) && c.canGrow && new Settling(this, c, settler).WantsNow(granary);
 
 			// How a city would do that makes settlers from now on, played
 			// through turn by turn: it grows, makes one whenever it has the
@@ -633,7 +665,7 @@ namespace C7Engine.AI.Advanced {
 					this.settler = settler;
 					cost = Math.Max(1, plan.player.ShieldCost(settler));
 					box = Math.Max(1, c.city.FoodNeededToGrow());
-					float land = plan.sitesPerCity.GetValueOrDefault(c.city.location.continent);
+					float land = plan.LandFor(c.city.location.continent);
 					// Early on much of the land is still to be found.
 					sites = Math.Max(plan.empire.turn < 60 ? 4 : 0, (int)Math.Ceiling(land));
 					worth = (float)AdvancedTuning.Get(plan.player, SettlerWorthKnob);

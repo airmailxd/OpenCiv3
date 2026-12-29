@@ -51,6 +51,11 @@ namespace C7Engine.AI.Advanced {
 				log.Debug("{Player} takes {Tech} for nothing", player, prize.Name);
 				return prize;
 			}
+			if (AdvancedTuning.Get(player, GranaryKnob) >= .5 && BuildPlanner.TechForGranaries(player) is Tech stores && PathTo(player, gameData, stores) is HashSet<Tech> toStores
+					&& toStores.Sum(values.Cost) <= SmallTech * gameData.map.techRate / 10 && available.Find(toStores.Contains) is Tech first) {
+				log.Debug("{Player} researches {Tech} for its granaries", player, first.Name);
+				return first;
+			}
 			Tech best = null;
 			HashSet<Tech> bestPath = null;
 			float bestRatio = 0;
@@ -139,6 +144,15 @@ namespace C7Engine.AI.Advanced {
 
 		public const string GiftTurnKnob = "GiftTurn";
 		public const string ResaleKnob = "ResaleWorth";
+
+		// Whether the tech for granaries comes before all else while our towns
+		// would build one before their next settler: with two food a turn each
+		// makes twice the settlers with it. (Going straight for Philosophy, we
+		// learned Pottery on some maps no earlier than turn 50 to 70, though it
+		// takes only a few turns; seen with tools/ai-ladder.)
+		public const string GranaryKnob = "GranaryTech";
+		// The most it may cost, in Civ3's units: Pottery costs 2.
+		private const int SmallTech = 6;
 
 		// The turns the beakers take us, as our science grows: by .3 a turn in
 		// the first hundred (measured likewise).

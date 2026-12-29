@@ -32,7 +32,15 @@ namespace C7Engine {
 				settlerAiData.destination = firstSite;
 				ChooseRoute(unit, player, settlerAiData);
 				log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to found the first city inland at {firstSite}");
-			} else if (player.cities.Count == 0 && CanFoundCityHere(unit, player)) {
+			} else if (player.cities.Count == 0 && AI.Advanced.FirstCity.Site(player, unit.location) is Tile better && better != unit.location
+					&& !player.units.Exists(u => u != unit && u.currentAI is SettlerAI)) {
+				// The Advanced AI's first settler may walk to a much better
+				// place close by.
+				settlerAiData.destination = better;
+				ChooseRoute(unit, player, settlerAiData);
+				log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to found the first city at {better}");
+			} else if (player.cities.Count == 0 && CanFoundCityHere(unit, player)
+					&& !(player.IsAdvancedAi && player.units.Exists(u => u != unit && u.currentAI is SettlerAI { data.destination: Tile to } && to != Tile.NONE && to.DistanceTo(unit.location) <= 2))) {
 				//If it's the starting settler, have it settle in place.  Otherwise, use an AI to find a location.
 				settlerAiData.destination = unit.location;
 				log.Information("No cities yet!  Set AI for unit to settler AI with destination of " + settlerAiData.destination);
