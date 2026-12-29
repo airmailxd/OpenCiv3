@@ -41,6 +41,11 @@ powershell -ExecutionPolicy Bypass -File tools/advanced-ai-training/run-throttle
 - With `--saves trials`, each game is saved as it ended, to
   `trials/<name>/<name>-seed-<n>.json`, which the game loads like any other
   of its saves: you then play the Advanced AI's civ.
+- With `--spares 1041-1100`, a map that is too hard for the Advanced AI is
+  replaced by the first of these of its kind (Pangaea or Continents): each map
+  it fails on is played twice more with other dice (`--dice`), and one that
+  fails all three times is too hard. If a replay is a success, the first game
+  still counts as a failure. The result without any replacement is printed too.
 
 `ladder.py run NAME --advanced LEVEL --standard LEVEL ...` plays any other
 match, and `ladder.py show DIR/NAME ...` prints summaries again.

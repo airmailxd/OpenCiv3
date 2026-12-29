@@ -25,6 +25,8 @@ namespace AiLadder;
 //   --standard LEVEL   the game's level, which the Standard AIs play at
 //   --seed N           the map's seed; it also picks the Advanced civ, its
 //                      place among the starts and (unless --map) the landform
+//   --dice N           the same map and civs with other dice from the first
+//                      turn on, for each N above 0
 //   --map NAME         Pangaea, Continents or Archipelago (default: Pangaea
 //                      on even seeds, Continents on odd ones)
 //   --water N          60, 70 (default) or 80 percent water
@@ -147,6 +149,9 @@ public static class Program {
 			await CreateGame.createGame(save, _ => mode.behaviors);
 			gameData = EngineStorage.gameData;
 			gameData.observerMode = true;
+			if (Number("dice", 0) is > 0 and int dice) {
+				gameData.random = new GameRandom(seed + 1000003 * dice);
+			}
 			civs = gameData.players.Where(p => !p.IsIndependent).ToList();
 			advanced = loaded ? civs.Find(p => p.aiType == AiType.Advanced) : civs[seed / 2 % civs.Count];
 			foreach (Player p in civs) {
@@ -1007,6 +1012,7 @@ public static class Program {
 		public Dictionary<string, object> Describe() {
 			Dictionary<string, object> result = new() {
 				["seed"] = seed,
+				["dice"] = Number("dice", 0),
 				["map"] = landform,
 				["advancedLevel"] = Option("advanced", "Monarch"),
 				["standardLevel"] = Option("standard", "Monarch"),
