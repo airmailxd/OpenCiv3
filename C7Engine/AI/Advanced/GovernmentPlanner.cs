@@ -20,6 +20,7 @@ namespace C7Engine.AI.Advanced {
 		public const string WearyKnob = "WearyCare";
 		public const string PlacedKnob = "GovernmentPlaces";
 		public const string AheadKnob = "UnitsAhead";
+		public const string LaterKnob = "LaterPay";
 
 		// The anarchy must pay for itself in so many turns.
 		private const int PaybackTurns = 45;
@@ -52,7 +53,11 @@ namespace C7Engine.AI.Advanced {
 			if (gameData.AiBonusDifficulty(player)?.MaxAiGovernmentTransitionTime is int most and > 0) {
 				anarchy = Math.Min(anarchy, most);
 			}
-			return (then - now) * PaybackTurns > Math.Max(0, now) * (anarchy + 1) ? best : null;
+			if ((then - now) * PaybackTurns <= Math.Max(0, now) * (anarchy + 1)) {
+				return null;
+			}
+			tried.GetOrCreateValue(player).later = IsLater(player);
+			return best;
 		}
 
 		// The government to take when the anarchy ends. If that is Despotism
@@ -66,10 +71,16 @@ namespace C7Engine.AI.Advanced {
 			return Best(player, gameData);
 		}
 
+		// There is no way back into Despotism, however many units it keeps for
+		// nothing.
 		public static Government Best(Player player, GameData gameData) {
+			bool later = IsLater(player);
 			return player.GetAvailableGovernments(gameData).Where(g => !g.transitionType)
-				.OrderByDescending(g => Worth(player, gameData, g)).FirstOrDefault();
+				.OrderBy(g => later && g.hasTilePenalty).ThenByDescending(g => Worth(player, gameData, g)).FirstOrDefault();
 		}
+
+		// Whether we have left Despotism behind.
+		private static bool IsLater(Player player) => player.government.transitionType ? tried.GetOrCreateValue(player).later : !player.government.hasTilePenalty;
 
 		// What was worked out lately. Trying a government on takes placing all
 		// the citizens anew.
@@ -78,6 +89,8 @@ namespace C7Engine.AI.Advanced {
 			public Government under;
 			public readonly Dictionary<Government, float> worth = new();
 			public readonly HashSet<Government> turnedDown = new();
+			// Whether the last anarchy came after another government than Despotism.
+			public bool later;
 		}
 
 		private static readonly ConditionalWeakTable<Player, Tried> tried = new();
@@ -105,6 +118,9 @@ namespace C7Engine.AI.Advanced {
 
 		private static float Worth(Player player, GameData gameData, Government government, bool placed) {
 			Government current = player.government;
+			// Early on the army grows fast, but so do the cities and what each unit
+			// brings in; later on its whole pay counts.
+			float ahead = IsLater(player) ? (float)AdvancedTuning.Get(player, LaterKnob) - 1 : (float)AdvancedTuning.Get(player, AheadKnob);
 			float worth = 0;
 			int lostFaces = 0;
 			try {
@@ -132,7 +148,7 @@ namespace C7Engine.AI.Advanced {
 					int needed = Math.Max(0, city.residents.Count - 2 - city.GetLuxuries(gameData).Count);
 					lostFaces += Math.Max(0, needed - Math.Min(police, government.militaryPoliceLimit));
 				}
-				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, (float)AdvancedTuning.Get(player, AheadKnob));
+				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, ahead);
 			} finally {
 				player.government = current;
 				player.DoCorruptionCalculations(gameData);

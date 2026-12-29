@@ -383,6 +383,38 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(republic, GovernmentPlanner.RevolutionTarget(us, gameData));
 	}
 
+	// Once we are out of Despotism the pay of all our units counts when another
+	// government is weighed, and in the anarchy on the way to it: a big army
+	// costs a Republic more than its trade brings.
+	[Fact]
+	public void TheWholeArmysPayCountsForASecondRevolution() {
+		// Two citizens are content without soldiers in town.
+		City city = Found(us, Site(), 2);
+		Government republic = gameData.governments.First(g => g.name == "Republic"), monarchy = gameData.governments.First(g => g.name == "Monarchy");
+		us.knownTechs.UnionWith([republic.prerequisiteTech, monarchy.prerequisiteTech]);
+		// The more tiles make trade, the more a Republic makes of them.
+		foreach (Tile t in city.GetTilesWithinBorders().Where(t => t.IsLand())) {
+			t.overlays.Add(gameData.terrainImprovements.First(i => i.key == Tile.TileOverlays.ROAD));
+		}
+		while (us.units.Count(u => u.unitType.requiresSupport) < 10) {
+			gameData.SpawnUnit(us, Unit("Warrior"), city.location);
+		}
+		Government Best(string now) {
+			Govern(now);
+			// Worked out anew only every few turns.
+			gameData.turn += 10;
+			return GovernmentPlanner.Best(us, gameData);
+		}
+		AdvancedTuning.Override("UnitsAhead=-1,LaterPay=1");
+		Assert.Equal(republic, Best("Despotism"));
+		Assert.Equal(monarchy, Best("Republic"));
+		Assert.Equal(monarchy, GovernmentPlanner.RevolutionTarget(us, gameData));
+		us.government = gameData.governments.First(g => g.transitionType);
+		Assert.Equal(monarchy, GovernmentPlanner.AfterAnarchy(us, gameData));
+		AdvancedTuning.Override("UnitsAhead=-1,LaterPay=0");
+		Assert.Equal(republic, Best("Republic"));
+	}
+
 	////////////////////////////////////////////////////////////////////////
 	// Settlers and their escorts
 
@@ -943,6 +975,15 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Station(ours.location, "Javelin Thrower", 1);
 		MapUnit own = us.units.Single(u => u.unitType == javelin);
 		Assert.True(Conquest.KeepsAsHerald(own));
+		// Those overseas can't help here: they count neither for this one, which
+		// would lose its type, nor for the next.
+		Station(gameData.map.tiles.First(t => IsOpenLand(t) && t.continent != ours.location.continent), "Javelin Thrower", 3);
+		Assert.True(Conquest.KeepsAsHerald(own));
+		Assert.True(Worth() > 0);
+		// Better weapons that can't be used against anyone are none.
+		Assert.False(Conquest.StaysSoldier(Unit("Chasqui Scout"), Unit("Explorer")));
+		Assert.True(Conquest.StaysSoldier(Unit("Horseman"), Unit("Knight")));
+		Assert.True(Conquest.StaysSoldier(Unit("Catapult"), Unit("Trebuchet")));
 		Assert.True(Conquest.GoldenTechWorth(Empire.Refresh(us), Unit("Rider")) > Conquest.GoldenTechWorth(Empire.Of(us), Unit("Hoplite")));
 		Station(ours.location, "Javelin Thrower", 2);
 		Assert.Equal(0, Worth());
@@ -1339,6 +1380,93 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		gameData.InvalidateCachedTradeNetwork();
 		gameData.turn = 101;
 		return (luxury, theirs);
+	}
+
+	// Two neighbours joined by roads, with iron twice by their town and none by
+	// ours, which both know of.
+	private Resource FoundIronTraders() {
+		(_, City theirs) = FoundLuxuryTraders();
+		Resource iron = gameData.Resources.First(r => r.Key == "Iron");
+		foreach (Tile t in us.cities[0].location.neighbors.Values) {
+			t.Resource = Resource.NONE;
+		}
+		foreach (Tile t in theirs.location.neighbors.Values.Where(t => t.IsLand()).Take(2)) {
+			t.Resource = iron;
+		}
+		foreach (Player p in new[] { us, them }) {
+			p.knownTechs.Add(iron.Prerequisite);
+		}
+		gameData.InvalidateCachedTradeNetwork();
+		return iron;
+	}
+
+	// Iron that a neighbour has twice is bought for a few gold a turn, though
+	// all we take in goes to science and we have nothing to send for it.
+	[Theory]
+	[InlineData(1)]
+	[InlineData(2)]
+	public void IronWeLackIsBought(int buys) {
+		Resource iron = FoundIronTraders();
+		(us.scienceRate, us.taxRate, us.luxuryRate) = (10, 0, 0);
+		us.gold = 0;
+		Assert.DoesNotContain(iron, TradeReport.CapitalResources(gameData, us).Keys);
+		AdvancedTuning.Override("SwapResources=" + buys);
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(buys == 2, TradeReport.CapitalResources(gameData, us).ContainsKey(iron));
+		// It ends for both sides, so we owe them nothing.
+		Assert.False(Broker.Owes(us, them));
+	}
+
+	// Without a road to their capital there is no trade, so our workers lay one,
+	// through land that is nobody's.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void ARoadIsLaidToWhoHasIronToSpare(int roads) {
+		Resource iron = FoundIronTraders();
+		Tile home = us.cities[0].location;
+		List<Tile> between = home.GetTilesWithinRankDistance(8).Where(t => t != Tile.NONE && t.IsLand() && t.OwningPlayer() == null).ToList();
+		foreach (Tile t in between) {
+			t.overlays.Remove(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
+		}
+		us.tileKnowledge.AddTilesToKnown(them.cities[0].location);
+		gameData.InvalidateCachedTradeNetwork();
+		Assert.False(gameData.GetTradeNetwork().CapitalsConnected(us, them));
+		Assert.Equal([iron], Broker.WouldSend(gameData, us, them));
+
+		AdvancedTuning.Override("TradeRoutes=" + roads);
+		MapUnit worker = gameData.SpawnUnit(us, Unit("Worker"), home);
+		(Tile tile, Terraform job, _) = WorkerPlanner.Choose(worker, us, [], null).Value;
+		Assert.Equal(roads == 1, between.Contains(tile) && job.Improvement?.key == Tile.TileOverlays.ROAD);
+
+		// In their land too, if that is where it is missing.
+		TerrainImprovement road = gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD);
+		foreach (Tile t in between) {
+			t.overlays.Add(road);
+		}
+		List<Tile> theirs = them.cities[0].location.neighbors.Values.Where(t => t.IsLand()).OrderByDescending(t => t.DistanceTo(home)).ToList();
+		them.cities[0].location.Resource = iron;
+		for (int i = 0; i < theirs.Count; ++i) {
+			theirs[i].Resource = i == 0 ? iron : Resource.NONE;
+			foreach (Tile t in i == 0 ? between.Where(theirs[i].neighbors.ContainsValue) : [theirs[i]]) {
+				t.overlays.Remove(road);
+			}
+		}
+		gameData.InvalidateCachedTradeNetwork();
+		Assert.False(gameData.GetTradeNetwork().CapitalsConnected(us, them));
+		Assert.Equal([iron], Broker.WouldSend(gameData, us, them));
+		++gameData.turn;
+		us.cities[0].location.unitsOnTile.Remove(worker);
+		Tile border = between.Where(t => t.DistanceTo(them.cities[0].location) == 2).MinBy(t => t.DistanceTo(home));
+		(worker.location, worker.movementPoints) = (border, worker.movementPoints);
+		border.unitsOnTile.Add(worker);
+		(tile, job, _) = WorkerPlanner.Choose(worker, us, [], null).Value;
+		Assert.Equal(roads == 1, tile.OwningPlayer() == them && job.Improvement?.key == Tile.TileOverlays.ROAD);
+
+		// Not to those we are about to fight.
+		DeclareWar(us, them, sneakAttack: false, gameData.turn);
+		Assert.Empty(Broker.WouldSend(gameData, us, them));
+		Assert.DoesNotContain(iron, TradeReport.CapitalResources(gameData, us).Keys);
 	}
 
 	// A luxury we have twice goes to who lacks it, for the gold it has.

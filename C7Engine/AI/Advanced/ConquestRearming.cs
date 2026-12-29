@@ -65,7 +65,7 @@ namespace C7Engine.AI.Advanced {
 			foreach (MapUnit u in idle) {
 				(MapUnit unit, City town, float bargain, int cost, float turns) best = default;
 				foreach (City town in towns.Where(t => t.location.continent == u.location.continent).OrderBy(t => t.location.DistanceTo(u.location)).ThenBy(t => t.id.ToString()).Take(RearmTowns)) {
-					if (BetterIn(town, u.unitType) is not UnitPrototype better) {
+					if (BetterIn(town, u.unitType) is not UnitPrototype better || !StaysSoldier(u.unitType, better)) {
 						continue;
 					}
 					int cost = u.UpgradeCost(better);

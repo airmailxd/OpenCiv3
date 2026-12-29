@@ -180,7 +180,7 @@ namespace C7Engine.AI.Advanced {
 			bool byStrength = AdvancedTuning.Get(player, UpgradeKnob) >= .5;
 			Empire empire = Empire.Of(player);
 			foreach (MapUnit unit in player.units) {
-				if (unit.GetAvailableUpgrade() is not UnitPrototype better || Conquest.KeepsAsHerald(unit)) {
+				if (unit.GetAvailableUpgrade() is not UnitPrototype better || Conquest.KeepsAsHerald(unit) || !Conquest.StaysSoldier(unit.unitType, better)) {
 					continue;
 				}
 				int cost = unit.UpgradeCost(better);

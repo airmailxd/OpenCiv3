@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using C7Engine.AI.UnitAI;
+using C7Engine.Pathing;
 using C7GameData;
 
 namespace C7Engine.AI.Advanced {
@@ -1001,7 +1002,32 @@ namespace C7Engine.AI.Advanced {
 					bool first = !empire.cities.Exists(o => o != c && o.city.location.continent == c.city.location.continent && o.Has(x => x.allowsWaterTrade));
 					gain += first ? 4 : 0;
 				}
-				return gain;
+				return gain + (c.city == TradePort.city ? TradePort.gain : 0);
+			}
+
+			// The city for a harbor that joins us to a civ which would send us iron
+			// or horses when we have none, the one that has it soonest, and what
+			// that brings a turn (see WorkerPlanner, for the roads).
+			private (City city, float gain)? tradePort;
+			private (City city, float gain) TradePort => tradePort ??= FindTradePort();
+
+			private (City, float) FindTradePort() {
+				float share = (float)AdvancedTuning.Get(player, WorkerPlanner.TradeRoutesKnob);
+				TradeNetwork network = gameData.GetTradeNetwork();
+				Dictionary<City, float> worth = new();
+				foreach (Player them in share > 0 ? gameData.players : []) {
+					float gain = share * Broker.WorthOfRoute(gameData, player, them);
+					if (gain <= 0 || network.CapitalsConnected(player, them)) {
+						continue;
+					}
+					HashSet<Tile> water = network.WaterTo(player, them);
+					foreach (CityFacts c in water.Count == 0 ? [] : empire.cities.Where(c => network.ConnectedToCapital(player, c.city) && c.city.location.neighbors.Values.Any(water.Contains))) {
+						worth[c.city] = worth.GetValueOrDefault(c.city) + gain;
+					}
+				}
+				City best = worth.Keys.Where(c => c.itemBeingProduced is Building { allowsWaterTrade: true }).OrderByDescending(c => c.shieldsStored).FirstOrDefault()
+					?? worth.Keys.OrderByDescending(c => worth[c] * empire[c].shields).ThenBy(c => c.id.ToString()).FirstOrDefault();
+				return best == null ? (null, 0) : (best, worth[best]);
 			}
 
 			// Veterans win about a third more of their fights: for a city that

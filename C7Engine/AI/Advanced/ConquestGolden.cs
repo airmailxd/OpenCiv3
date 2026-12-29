@@ -63,7 +63,7 @@ namespace C7Engine.AI.Advanced {
 		internal static float HeraldWorth(Empire empire, CityFacts c, UnitPrototype type, int building) {
 			Player us = empire.player;
 			if (!StartsIt(type) || !Attacks(type) || !WantsGolden(us) || !(empire.atWar || Victim(us) != null) || !HasFoes(us, c.city.location.continent)
-					|| us.units.Count(u => StartsIt(u.unitType) && u.location?.continent == c.city.location.continent) + building >= Heralds) {
+					|| HeraldsOn(us, c.city.location.continent) + building >= Heralds) {
 				return 0;
 			}
 			// From near the front they are there soonest.
@@ -97,8 +97,17 @@ namespace C7Engine.AI.Advanced {
 			return s.golden = worth * empire.gameData.rules.GoldenAgeDuration;
 		}
 
-		// Whether it should keep its type until then.
-		internal static bool KeepsAsHerald(MapUnit u) => IsHerald(u) && u.owner.units.Count(o => StartsIt(o.unitType)) <= Heralds;
+		// How many of them we have on a landmass.
+		private static int HeraldsOn(Player us, int? land) => us.units.Count(u => StartsIt(u.unitType) && u.location?.continent == land);
+
+		// Whether it should keep its type until then. (Counted as for building
+		// them: with three of them overseas each new one at home was upgraded at
+		// once and the next one begun, thirty in twenty turns.)
+		internal static bool KeepsAsHerald(MapUnit u) => IsHerald(u) && HeraldsOn(u.owner, u.location?.continent) <= Heralds;
+
+		// Whether better weapons make a better soldier of it, and not a scout: a
+		// Chasqui Scout becomes an Explorer, who can't fight.
+		internal static bool StaysSoldier(UnitPrototype old, UnitPrototype better) => old.attack == 0 || better.attack > 0;
 
 		// They go along with whatever stack they can still reach in time.
 		private static void SendHeralds(State s, Player us, Stack k, List<MapUnit> pool, Dictionary<MapUnit, float> away) {

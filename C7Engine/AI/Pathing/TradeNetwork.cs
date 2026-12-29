@@ -367,6 +367,47 @@ namespace C7Engine.Pathing {
 			return true;
 		}
 
+		// The tiles the player's harbors can trade over now: those it has seen,
+		// has the techs for, and that no enemy blocks.
+		private static Func<Tile, bool> OpenWater(Player player, HashSet<Player> enemies) {
+			bool overSea = player.HasTechEnabling(C7GameData.Save.SaveTech.Flag.EnablesTradeOverSea) || player.HasSafeSeaTravel();
+			bool overOcean = player.HasTechEnabling(C7GameData.Save.SaveTech.Flag.EnablesTradeOverOcean);
+			TileKnowledge knowledge = player.tileKnowledge;
+			HashSet<Tile> blockaded = BlockadedTiles(enemies);
+			return t => knowledge != null && knowledge.isTileKnown(t) && CanTradeOver(t, overSea, overOcean)
+				&& !blockaded.Contains(t) && !InEnemyTerritory(t, enemies);
+		}
+
+		// The water beside which a harbor of the player's, joined to its
+		// capital, would connect it to the other's capital (see
+		// CapitalsConnected). None if the other has no harbor.
+		public HashSet<Tile> WaterTo(Player player, Player other) {
+			HashSet<Tile> result = new();
+			PlayerNetwork theirs = GetNetwork(other);
+			if (GetCapital(other, theirs) is not City capital || !theirs.cityToSegment.TryGetValue(capital, out TradeNetworkSegment segment)
+					|| !theirs.segmentWaterLabels.TryGetValue(segment, out HashSet<int> labels)) {
+				return result;
+			}
+			Func<Tile, bool> open = OpenWater(player, new(Enemies(player, gameData?.players)));
+			Queue<Tile> toCheck = new();
+			void Spread(Tile from) {
+				foreach (Tile n in from.neighbors.Values) {
+					if (theirs.waterLabel.TryGetValue(n, out int label) && labels.Contains(label) && open(n) && result.Add(n)) {
+						toCheck.Enqueue(n);
+					}
+				}
+			}
+			foreach (City c in other.cities) {
+				if (theirs.cityToSegment.TryGetValue(c, out TradeNetworkSegment s) && s == segment && HasWaterTrade(c)) {
+					Spread(c.location);
+				}
+			}
+			while (toCheck.TryDequeue(out Tile t)) {
+				Spread(t);
+			}
+			return result;
+		}
+
 		// Merges the road segments that harbors and airports link, and
 		// records which water the harbors reach (for CapitalsConnected).
 		private static void JoinByHarborsAndAirports(Player player, PlayerNetwork network, HashSet<Player> enemies) {
@@ -415,12 +456,7 @@ namespace C7Engine.Pathing {
 
 			Dictionary<City, HashSet<int>> harborLabels = new();
 			if (harbors != null) {
-				bool overSea = player.HasTechEnabling(C7GameData.Save.SaveTech.Flag.EnablesTradeOverSea) || player.HasSafeSeaTravel();
-				bool overOcean = player.HasTechEnabling(C7GameData.Save.SaveTech.Flag.EnablesTradeOverOcean);
-				TileKnowledge knowledge = player.tileKnowledge;
-				HashSet<Tile> blockaded = BlockadedTiles(enemies);
-				bool CanUse(Tile t) => knowledge.isTileKnown(t) && CanTradeOver(t, overSea, overOcean)
-					&& !blockaded.Contains(t) && !InEnemyTerritory(t, enemies);
+				Func<Tile, bool> CanUse = OpenWater(player, enemies);
 				Dictionary<Tile, int> label = network.waterLabel;
 				Dictionary<int, TradeNetworkSegment> labelSegment = new();
 				int nextLabel = 0;
@@ -434,7 +470,7 @@ namespace C7Engine.Pathing {
 						}
 						// "A visible water route": only water the player has
 						// seen.
-						if (knowledge == null || !CanUse(start)) {
+						if (!CanUse(start)) {
 							continue;
 						}
 						int id = nextLabel++;

@@ -68,4 +68,14 @@ Two experiments on Monarch against Emperor, 576 games each on 48 maps, to turn 2
 | Shields | 50% to none | −1.9 ± 2.7 |
 | Shields | 50% to 100% | −2.8 ± 2.7 |
 
-Free units count, probably because upkeep eats much of what a small empire earns. The shield discount makes no difference that can be measured, so it could go to nothing. (Measured before the later war rules.)
+Free units count, probably because upkeep eats much of what a small empire earns. The shield discount makes no difference that can be measured at this level, so it could go to nothing. (Measured before the later war rules.)
+
+One level higher, on Emperor against Demigod, both count. The same kind of experiment gave +13.1 ± 3.3 points for shields from 50% to 100% and +9.1 ± 3.2 for free units from 50% to 100%. In whole games, 48 maps each:
+
+| Shields | Free units | Successes | Games won | Average win |
+|---|---|---|---|---|
+| 50% | 50% | 35 (73%) | 29 | turn 318 |
+| 50% | 100% | 36 (75%) | 34 | turn 294 |
+| 100% | 100% | 41 (85%) | 36 | turn 285 |
+
+A success is a game won or, on a Continents map, the whole home continent conquered. (Measured before the later rules for settlers, trade and scouting.)

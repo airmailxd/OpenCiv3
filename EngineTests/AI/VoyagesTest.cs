@@ -8,6 +8,7 @@ using C7Engine.AI.Advanced;
 using C7Engine.AI.UnitAI;
 using C7GameData;
 using C7GameData.AIData;
+using C7GameData.Save;
 using EngineTests.Utils;
 using Xunit;
 
@@ -64,7 +65,7 @@ public sealed class VoyagesTest : IClassFixture<SaveGameFixture>, IDisposable {
 				open.Enqueue(water);
 			}
 		}
-		foreach (Tile shore in shores.Where(t => t.continent != continent)) {
+		foreach (Tile shore in shores.Where(t => t.continent != continent && t.neighbors.Values.Any(IsOpenLand))) {
 			foreach (Tile water in shore.neighbors.Values) {
 				Reach(water, 1, shore);
 			}
@@ -117,6 +118,53 @@ public sealed class VoyagesTest : IClassFixture<SaveGameFixture>, IDisposable {
 		AdvancedTuning.Override("TripTurns=0");
 		Assert.True(IsNear(overseas));
 		Assert.True(Voyages.Reaches(us, town, [overseas]));
+	}
+
+	// A harbor counts for more where it joins us to a civ overseas that has iron
+	// to spare, once that one has a harbor too.
+	[Fact]
+	public void AHarborReachesTheIronOverseas() {
+		(City port, Tile overseas) = Port();
+		City theirs = Found(stranger, overseas);
+		// It lost all it had when the map was cleared.
+		stranger.defeated = false;
+		us.EnsureRelationshipExists(stranger);
+		stranger.EnsureRelationshipExists(us);
+		Resource iron = gameData.Resources.First(r => r.Key == "Iron");
+		foreach (Tile t in gameData.map.tiles) {
+			t.Resource = Resource.NONE;
+			stranger.tileKnowledge.AddTilesToKnown(t);
+		}
+		theirs.location.Resource = iron;
+		Tile second = theirs.location.neighbors.Values.First(IsOpenLand);
+		second.Resource = iron;
+		second.overlays.Add(gameData.terrainImprovements.First(i => i.key == Tile.TileOverlays.ROAD));
+		foreach (Player p in new[] { us, stranger }) {
+			p.knownTechs.UnionWith(gameData.techs.Where(t => t.id == iron.Prerequisite || t.HasFlag(SaveTech.Flag.EnablesTradeOverSea) || t.HasFlag(SaveTech.Flag.EnablesTradeOverOcean)).Select(t => t.id));
+		}
+		gameData.UpdateTileOwners();
+		gameData.InvalidateCachedTradeNetwork();
+		Building harbor = gameData.Buildings.First(b => b.allowsWaterTrade);
+		float More() {
+			float Worth(int routes) {
+				AdvancedTuning.Override("TradeRoutes=" + routes);
+				Empire empire = Empire.Refresh(us);
+				return new BuildPlanner.Plan(empire).WorthOf(empire[port], harbor);
+			}
+			return Worth(1) - Worth(0);
+		}
+		Assert.Equal([iron], Broker.WouldSend(gameData, us, stranger));
+		Assert.Equal(0, More());
+
+		theirs.AddBuilding(harbor);
+		gameData.InvalidateCachedTradeNetwork();
+		Assert.Contains(port.location.neighbors.Values, gameData.GetTradeNetwork().WaterTo(us, stranger).Contains);
+		Assert.True(More() > 50, $"{More()} more");
+		Assert.False(gameData.GetTradeNetwork().CapitalsConnected(us, stranger));
+
+		port.AddBuilding(harbor);
+		gameData.InvalidateCachedTradeNetwork();
+		Assert.True(gameData.GetTradeNetwork().CapitalsConnected(us, stranger));
 	}
 
 	// A settler that gets nowhere in time becomes citizens of a town again.

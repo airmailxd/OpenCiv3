@@ -227,7 +227,8 @@ public static class Program {
 		// the two towns nearest to a rival's, settlers and workers in the four
 		// biggest, buildings in the biggest without them, a tech is the cheapest it
 		// may learn next. "map" shows it the landmasses it lives on, "contacts"
-		// introduces it to everyone there, and "world" to everyone.
+		// introduces it to everyone there, and "world" to everyone. A resource
+		// such as "Iron" turns up at its capital, joined to it by a road.
 		private void Give(int turn) {
 			if (Option("gift")?.Split(':', 2) is not [string when, string what] || when != turn.ToString()) {
 				return;
@@ -265,6 +266,13 @@ public static class Program {
 					foreach (City c in biggest) {
 						c.SetStoredShields(c.shieldsStored + count / biggest.Count);
 					}
+				} else if (gameData.Resources.Find(r => r.Key == item[0]) is Resource resource) {
+					Tile capital = (advanced.cities.Find(c => c.IsCapital()) ?? biggest[0]).location;
+					foreach (Tile t in capital.GetTilesWithinRankDistance(1).Where(t => t != Tile.NONE && t.IsLand() && t.Resource == Resource.NONE && t.OwningPlayer() == advanced).Take(count)) {
+						t.Resource = resource;
+						t.overlays.Add(gameData.terrainImprovements.First(i => i.key == Tile.TileOverlays.ROAD));
+					}
+					gameData.InvalidateCachedTradeNetwork();
 				} else if (gameData.unitPrototypes.Find(u => u.name == item[0]) is UnitPrototype unit) {
 					List<City> towns = unit.attack + unit.defense + unit.bombard > 0 ? advanced.cities.OrderBy(ToRival).ThenBy(c => c.id.ToString()).Take(2).ToList() : biggest.Take(4).ToList();
 					for (int i = 0; i < count; ++i) {

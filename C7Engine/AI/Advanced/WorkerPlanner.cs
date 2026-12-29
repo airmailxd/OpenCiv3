@@ -32,6 +32,9 @@ namespace C7Engine.AI.Advanced {
 		// What a turn's work on the railroads that join our cities is worth, in
 		// shields.
 		public const string RailNetKnob = "RailNet";
+		// How much of what a source of our own is worth a road or a harbor is, to
+		// a civ that would send us one.
+		public const string TradeRoutesKnob = "TradeRoutes";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& BuildPlanner.On(player) && !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
@@ -66,6 +69,10 @@ namespace C7Engine.AI.Advanced {
 			}
 			return at != unit.location && IsUnsafe(player, at);
 		}
+
+		// What our first source of a luxury, or of iron and the like, brings a turn
+		// to so many cities, in shields.
+		internal static float WorthOfSource(Resource resource, int cities) => resource.Category == ResourceCategory.LUXURY ? 1 + .8f * cities : 4 + .5f * cities;
 
 		// What finishing it brings over the horizon, in shields, and the turns
 		// it takes a common worker.
@@ -431,6 +438,12 @@ namespace C7Engine.AI.Advanced {
 			// The roads that would join each of our cities, and the resources
 			// in our borders, to the capital: every tile without one is worth
 			// its share of what the whole road brings.
+			// We lay them on nobody's land and our own, and to another civ's capital
+			// on that of any AI at peace with us too: "you can build roads without
+			// rights of passage in enemy territory" (justanick, 2022,
+			// https://forums.civfanatics.com/threads/connect-rival-civs-to-trade-network-by-road.674816/;
+			// a player's word, no test), and AIs put up with each other's units (see
+			// TerritoryDemands).
 			private void JoinUp(MapUnit worker) {
 				City capital = player.cities.Find(c => c.IsCapital()) ?? player.cities.FirstOrDefault();
 				if (capital == null) {
@@ -441,13 +454,21 @@ namespace C7Engine.AI.Advanced {
 					StepPenalty = t => t.OwningPlayer() is Player owner && owner != player ? ForeignStepCost : 0,
 				};
 				Dictionary<Tile, float> worth = new(ReferenceEqualityComparer.Instance);
-				void Road(Tile from, Tile to, float gain) {
+				void Road(Tile from, Tile to, float gain, bool abroad = false) {
 					TilePath path = algorithm.PathFrom(from, to, worker);
-					if (path == null) {
+					if (path == null || path.path.Count == 0) {
 						return;
 					}
-					List<Tile> missing = path.path.Append(from).Where(t => t.IsLand() && !t.HasRoad() && !t.HasCity() && (t.OwningPlayer() == null || t.OwningPlayer() == player)
-						&& !AIThreat.IsHostileTerritory(player, t)).Distinct().ToList();
+					bool MayLay(Tile t) => (t.OwningPlayer() is not Player owner || owner == player || (abroad && !owner.isHuman)) && !AIThreat.IsHostileTerritory(player, t);
+					List<Tile> missing = path.path.Append(from).Where(t => t.IsLand() && !t.HasRoad() && !t.HasCity()).Distinct().ToList();
+					if (abroad) {
+						if (!missing.TrueForAll(MayLay)) {
+							return;
+						}
+						log.Debug("{Player}'s road from {From} to {To}: {Tiles} tiles, {Missing} without a road, {Theirs} of them in others' land; worth {Gain:0.0} a turn", player, from, to, path.path.Count,
+							missing.Count, missing.Count(t => t.OwningPlayer() is Player owner && owner != player), gain);
+					}
+					missing.RemoveAll(t => !MayLay(t));
 					float turns = missing.Sum(t => Turns(road, t));
 					foreach (Tile t in missing) {
 						// By the turns each takes: all are needed for any of it.
@@ -486,11 +507,33 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						bool another = have.ContainsKey(t.Resource);
-						float gain = another ? .5f : t.Resource.Category == ResourceCategory.LUXURY ? 1 + .8f * cities : 4 + .5f * cities;
+						float gain = another ? .5f : WorthOfSource(t.Resource, cities);
 						if (joined.MinBy(j => j.DistanceTo(t)) is Tile nearest) {
 							Road(t, nearest, gain);
 						}
 					}
+				}
+				// A neighbour's too, if it has some to spare: there is no trade
+				// without a road from capital to capital.
+				float tradeRoutes = (float)AdvancedTuning.Get(player, TradeRoutesKnob);
+				foreach (Player them in tradeRoutes > 0 ? gameData.players : []) {
+					if (!them.cities.Exists(c => c.IsCapital() && c.location.continent == continent) || network.CapitalsConnected(player, them)) {
+						continue;
+					}
+					float gain = Broker.WorthOfRoute(gameData, player, them);
+					if (gain <= 0) {
+						continue;
+					}
+					// We can't walk into their cities: the road goes to one of theirs,
+					// or up to a city.
+					List<Tile> theirs = them.cities.Where(c => player.tileKnowledge.isTileKnown(c.location) && network.ConnectedToCapital(them, c))
+						.SelectMany(c => c.location.GetTilesWithinRankDistance(2).Where(t => t != Tile.NONE && t.IsLand() && !t.HasCity() && player.tileKnowledge.isTileKnown(t)
+							&& (network.JoinedToCity(them, c, t) || c.location.neighbors.ContainsValue(t)))).Distinct().ToList();
+					if (theirs.Count == 0 || joined.Count == 0) {
+						continue;
+					}
+					(Tile from, Tile to) = joined.SelectMany(j => theirs.Select(t => (j, t))).MinBy(p => p.j.DistanceTo(p.t) + (p.t.HasRoad() ? 0 : 1));
+					Road(from, to, tradeRoutes * gain, abroad: true);
 				}
 				foreach ((Tile t, float gain) in worth) {
 					AddTo(t, road, gain);

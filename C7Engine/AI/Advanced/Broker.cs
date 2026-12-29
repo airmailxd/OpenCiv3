@@ -705,8 +705,9 @@ namespace C7Engine.AI.Advanced {
 
 		// What we can use most of all they can spare, for a luxury of ours that
 		// they lack or, once we send them one, for a gold per turn: a Standard
-		// AI's terms for another AI (see Civ3Trades). We send no iron, horses
-		// or the like.
+		// AI's terms for another AI (see Civ3Trades). Iron, horses and the like
+		// it sells to anyone else too, for the few gold a turn that it values
+		// a spare one at (see TradeOffer.ResourceWorth). We send none of those.
 		private static bool SwapResource(GameData gameData, Player us, Player them) {
 			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, us);
 			Resource ours = Spare(gameData, us, them);
@@ -715,12 +716,40 @@ namespace C7Engine.AI.Advanced {
 					.Where(x => x.worth > 0).OrderByDescending(x => x.worth).Select(x => x.r)) {
 				TradeOffer weWant = new() { resources = { wanted.Key } };
 				if ((ours != null && Make(gameData, us, them, new TradeOffer { resources = { ours.Key } }, weWant))
-						|| Make(gameData, us, them, new TradeOffer { goldPerTurn = 1 }, weWant)) {
+						|| WithoutScience(us, () => Make(gameData, us, them, new TradeOffer { goldPerTurn = 1 }, weWant))
+						|| (wanted.Category == ResourceCategory.STRATEGIC && AdvancedTuning.Get(us, SwapKnob) >= 1.5
+							&& TradeOffer.ResourceWorth(gameData, them, wanted, given: true, counterpart: us) is int price
+							&& WithoutScience(us, () => Make(gameData, us, them, new TradeOffer { goldPerTurn = price }, weWant)))) {
 					log.Information("{Player} gets {Resource} from {Other} for {Ours}", us, wanted.Name, them, ours?.Name ?? "gold");
 					return true;
 				}
+				if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
+					TradeOffer weGive = new() { goldPerTurn = TradeOffer.ResourceWorth(gameData, them, wanted, given: true, counterpart: us) };
+					WithoutScience(us, () => {
+						log.Debug("{Player} can't have {Resource} from {Other}: {Problem}; income {Income}", us, wanted.Name, them,
+							TradeOffer.ProblemWithDeal(gameData, us, them, weGive, weWant) ?? (them.WouldAcceptDealFrom(gameData, us, weGive, weWant) ? "too dear" : "refused"), us.CalculateGoldPerTurn());
+						return true;
+					});
+				}
 			}
 			return false;
+		}
+
+		// What a road or a harbor that joins us to them would bring a turn, by the
+		// resources they would send us.
+		internal static float WorthOfRoute(GameData gameData, Player us, Player them) => WouldSend(gameData, us, them).Sum(r => WorkerPlanner.WorthOfSource(r, us.cities.Count));
+
+		// The iron, horses and the like that they would sell us, that we have none
+		// of and could use, and the luxuries they'd swap for one of ours. None if
+		// we mean to fight them.
+		internal static List<Resource> WouldSend(GameData gameData, Player us, Player them) {
+			if (them == us || !Handles(us, them) || them.defeated || !Civ3War.On(them) || AdvancedTuning.Get(us, SwapKnob) < 1.5 || !TryGetRelationship(us, them, out _) || AtWar(us, them)
+					|| Conquest.IsVictim(us, them) || Conquest.IsNext(us, them)) {
+				return [];
+			}
+			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, us);
+			return TradeOffer.TradableResources(gameData, them, us).Where(r => r.Category == ResourceCategory.STRATEGIC && !has.ContainsKey(r) && Civ3Trades.StrategicValue(gameData, us, r) > 0)
+				.Concat(Spares(gameData, them, us).Take(Spares(gameData, us, them).Count)).ToList();
 		}
 
 		public const string SellLuxuriesKnob = "SellLuxuries";
