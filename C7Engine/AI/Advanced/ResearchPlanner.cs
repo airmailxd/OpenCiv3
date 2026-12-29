@@ -27,7 +27,11 @@ namespace C7Engine.AI.Advanced {
 		// nothing: the first of the game is chosen before we have a city, and
 		// what we trade for changes what is best.
 		public static void Reconsider(Player player, GameData gameData) {
-			if (!On(player) || player.beakers > 0 || player.turnsResearched > 0 || player.freeTechsRemaining > 0 || player.currentlyResearchedTech == null) {
+			if (!On(player) || player.freeTechsRemaining > 0 || player.currentlyResearchedTech == null) {
+				return;
+			}
+			// (What we want no more is left whatever it has cost.)
+			if ((player.beakers > 0 || player.turnsResearched > 0) && !Conquest.HoldsOff(player, Tech.FindById(gameData.techs, player.currentlyResearchedTech))) {
 				return;
 			}
 			List<Tech> available = player.GetAvailableTechsToResearch(gameData.techs).ToList();
@@ -42,6 +46,9 @@ namespace C7Engine.AI.Advanced {
 		public static Tech Choose(Player player, GameData gameData, List<Tech> available) {
 			if (available.Count == 0) {
 				return null;
+			}
+			if (available.Exists(t => !Conquest.HoldsOff(player, t))) {
+				available = available.Where(t => !Conquest.HoldsOff(player, t)).ToList();
 			}
 			Values values = new(player, gameData);
 			// The free tech for the first to learn Philosophy: the dearest
@@ -97,7 +104,7 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				HashSet<Tech> path = PathTo(player, gameData, target);
-				if (path == null) {
+				if (path == null || path.Any(t => Conquest.HoldsOff(player, t))) {
 					continue;
 				}
 				float worth = path.Sum(values.Of), cost = path.Sum(values.Cost);

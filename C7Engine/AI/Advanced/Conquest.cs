@@ -208,6 +208,9 @@ namespace C7Engine.AI.Advanced {
 			// How far each of our cities is from the front (see WalkToFront).
 			public Dictionary<City, float> walks;
 			public int walksTurn = -99;
+			// The Great Library, as of this turn (see ConquestLibrary.cs).
+			public (Building wonder, City city, int techs) library;
+			public int libraryTurn = -99;
 			public readonly HashSet<City> waysFrom = new();
 
 			// At sea (see ConquestSea.cs): the convoys, the empty ships on
@@ -1377,13 +1380,13 @@ namespace C7Engine.AI.Advanced {
 				float turns = muster + march + (gait == Gait.Wheels ? 2 : .5f);
 				if (care > 0) {
 					// Whether it pays to wait for more of them.
-					float gain = (3 + city.residents.Count + (city.IsCapital() ? 2 : 0)) * CitizenShields * HomeWeight(us, city) + garrison.Sum(d => d.strength) * KillShields - care * LossesOf(us, force, garrison);
+					float gain = WorthOf(us, city) * CitizenShields * HomeWeight(us, city) + garrison.Sum(d => d.strength) * KillShields - care * LossesOf(us, force, garrison);
 					if (gain > 0 && (best == null || gain / (turns + 3) > best.score)) {
 						best = new Move(city, from, force, Odds(force, garrison), garrison.Count, muster, march, gain / (turns + 3));
 					}
 					continue;
 				}
-				float worth = (3 + city.residents.Count + (city.IsCapital() ? 2 : 0)) * HomeWeight(us, city) * Gaits[gait] * (gait == Gait.Wheels ? 1 : (float)AdvancedTuning.Get(us, GunlessKnob));
+				float worth = WorthOf(us, city) * HomeWeight(us, city) * Gaits[gait] * (gait == Gait.Wheels ? 1 : (float)AdvancedTuning.Get(us, GunlessKnob));
 				if (thrift > 0) {
 					// What these soldiers could take elsewhere meanwhile.
 					worth *= (float)Math.Pow(UsualForce / Math.Max(30f, force.Sum(u => u.unitType.shieldCost)), thrift);
@@ -1392,6 +1395,10 @@ namespace C7Engine.AI.Advanced {
 			}
 			return best;
 		}
+
+		// What taking a city is worth, in citizens: its own, its land and what
+		// else comes with it.
+		private static float WorthOf(Player us, City city) => 3 + city.residents.Count + (city.IsCapital() ? 2 : 0) + LibraryWorth(us, city);
 
 		// The shields' worth of soldiers sent against a city, about.
 		private const float UsualForce = 400;

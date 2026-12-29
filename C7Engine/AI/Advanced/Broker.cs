@@ -475,7 +475,7 @@ namespace C7Engine.AI.Advanced {
 		// techs of ours first, the ones the fewest shields would be sold for,
 		// with gold to make up the rest, or change in gold for us.
 		private static bool Buy(GameData gameData, Player us, Player them, List<Player> partners, ResearchPlanner.Values values) {
-			List<Tech> wanted = them.GetTechsTradableTo(us, gameData.techs);
+			List<Tech> wanted = them.GetTechsTradableTo(us, gameData.techs).Where(t => !Conquest.HoldsOff(us, t)).ToList();
 			if (wanted.Count == 0) {
 				return false;
 			}

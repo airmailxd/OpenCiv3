@@ -394,6 +394,69 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal([far], Conquest.NearEnough(us, [far]));
 	}
 
+	// Whoever takes the Great Library learns what two others know, but not one
+	// who knows Education: that is left alone while the city may be had,
+	// whether we could research it, buy it or be given it.
+	[Fact]
+	public void EducationWaitsWhileTheGreatLibraryCanBeTaken() {
+		Building library = Building("The Great Library");
+		Tech education = library.renderedObsoleteBy;
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		Found(us, home, 4);
+		City theirs = FoundAt(them, home, 5, 5);
+		us.knownTechs.UnionWith(ResearchPlanner.PathTo(us, gameData, education).Where(t => t != education).Select(t => t.id));
+		us.eraCivilopediaName = education.EraCivilopediaName;
+		foreach (Player p in new[] { them, third }) {
+			p.knownTechs.UnionWith(gameData.techs.Where(t => Player.EraIndex(t.EraCivilopediaName) is >= 0 and <= 1).Select(t => t.id));
+		}
+		List<Tech> open = us.GetAvailableTechsToResearch(gameData.techs).ToList();
+		Assert.Contains(education, open);
+		TradeOffer Gift(Tech tech) => new() { techs = { tech } };
+		Assert.False(Conquest.HoldsOff(us, education));
+		Assert.True(us.WouldAcceptDealFrom(gameData, them, Gift(education), new TradeOffer()));
+
+		theirs.AddBuilding(library);
+		++gameData.turn;
+		Assert.True(Conquest.HoldsOff(us, education));
+		Assert.NotEqual(education, ResearchPlanner.Choose(us, gameData, open));
+		Assert.False(us.WouldAcceptDealFrom(gameData, them, Gift(education), new TradeOffer()));
+		Assert.True(us.WouldAcceptDealFrom(gameData, them, Gift(open.First(t => t != education)), new TradeOffer()));
+		// With nothing else left to learn there is no point in waiting.
+		Assert.Equal(education, ResearchPlanner.Choose(us, gameData, [education]));
+		// Nor once it is late.
+		gameData.turn = AdvancedTuning.GetInt(us, Conquest.LibraryHoldKnob);
+		Assert.False(Conquest.HoldsOff(us, education));
+	}
+
+	// The library is a prize: of two neighbours alike, the one that has it is
+	// attacked. And it teaches its new owner what was expected of it.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheOwnerOfTheGreatLibraryIsTheOneToConquer(bool second) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		City ours = Found(us, home, 6);
+		City[] towns = [FoundAt(them, home, 5, 4), FoundAt(third, home, 5, 4)];
+		foreach (City c in towns) {
+			c.owner.knownTechs.UnionWith(gameData.techs.Where(t => Player.EraIndex(t.EraCivilopediaName) == 0).Select(t => t.id));
+			us.tileKnowledge.AddTilesToKnown(c.location);
+			DeclareWar(us, c.owner, false, gameData.turn);
+		}
+		City prize = towns[second ? 1 : 0];
+		prize.AddBuilding(Building("The Great Library"));
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(home, "Longbowman", 12);
+		gameData.turn = 100;
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsVictim(us, prize.owner));
+		Assert.False(Conquest.IsVictim(us, towns[second ? 0 : 1].owner));
+
+		List<Tech> expected = us.TechsTwoCivsKnow(gameData);
+		Assert.True(expected.Count > 10);
+		ours.AddBuilding(Building("The Great Library"));
+		Assert.Equal(expected, us.DoGreatLibraryUpdates(gameData));
+	}
+
 	// How far soldiers have to walk to where they fight, for the cities to be
 	// picked that make them.
 	[Fact]

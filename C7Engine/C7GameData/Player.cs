@@ -1084,6 +1084,11 @@ namespace C7GameData {
 			if (TradeOffer.ProblemWithDeal(gameData, other, this, theirOffer, ourOffer) != null) {
 				return false;
 			}
+			// Not even as a gift, while the Great Library may be ours: it is no
+			// use to one who knows Education.
+			if (theirOffer.techs.Exists(t => C7Engine.AI.Advanced.Conquest.HoldsOff(this, t))) {
+				return false;
+			}
 			if (WillAcceptCommunicationFrom(other, gameData.turn) && C7Engine.AI.Civ3Talks.Answer(gameData, this, other, theirOffer, ourOffer) is bool answer) {
 				return answer;
 			}
@@ -2015,6 +2020,36 @@ namespace C7GameData {
 			return !gameData.players.Any(p => p != this && !p.IsIndependent && p.knownTechs.Contains(tech.id));
 		}
 
+		// The civs whose techs the Great Library teaches us. Contact must run
+		// both ways: the C3X mod, sharing the library among hotseat humans, notes
+		// "we must mark that "this" has contacted the AIs and vice-versa otherwise
+		// the techs won't be granted" (patch_Leader_update_great_library_unlocks,
+		// https://github.com/maxpetul/C3X/blob/master/injected_code.c).
+		private List<Player> LibraryContacts(GameData gameData) => gameData.players.Where(p => p != this
+			&& !p.IsIndependent
+			&& !p.defeated
+			&& playerRelationships.ContainsKey(p.id)
+			&& p.playerRelationships.ContainsKey(id)).ToList();
+
+		private static bool IsTaughtByLibrary(Tech tech, ICollection<ID> known, List<Player> contacts) => !known.Contains(tech.id)
+			&& GetEraIndex(tech.EraCivilopediaName) >= 0
+			&& tech.Prerequisites.All(t => known.Contains(t.id))
+			&& contacts.Count(p => p.knownTechs.Contains(tech.id)) >= 2;
+
+		// The techs the Great Library would teach us at once if it were ours.
+		internal List<Tech> TechsTwoCivsKnow(GameData gameData) {
+			List<Tech> taught = new();
+			HashSet<ID> known = new(knownTechs);
+			List<Player> contacts = LibraryContacts(gameData);
+			foreach (Tech tech in gameData.techs) {
+				if (IsTaughtByLibrary(tech, known, contacts)) {
+					taught.Add(tech);
+					known.Add(tech.id);
+				}
+			}
+			return taught;
+		}
+
 		// The Great Library: each turn, while it is active, its owner learns
 		// every tech known by at least two other civs it has contact with.
 		//
@@ -2055,24 +2090,13 @@ namespace C7GameData {
 				return learned;
 			}
 
-			// Contact must run both ways: the C3X mod, sharing the library
-			// among hotseat humans, notes "we must mark that "this" has
-			// contacted the AIs and vice-versa otherwise the techs won't be
-			// granted" (patch_Leader_update_great_library_unlocks,
-			// https://github.com/maxpetul/C3X/blob/master/injected_code.c).
-			List<Player> contacts = gameData.players.Where(p => p != this
-				&& !p.IsIndependent
-				&& !p.defeated
-				&& playerRelationships.ContainsKey(p.id)
-				&& p.playerRelationships.ContainsKey(id)).ToList();
+			List<Player> contacts = LibraryContacts(gameData);
 			if (contacts.Count < 2) {
 				return learned;
 			}
 
 			foreach (Tech gained in gameData.techs.ToList()) {
-				if (knownTechs.Contains(gained.id) || GetEraIndex(gained.EraCivilopediaName) < 0
-						|| !gained.Prerequisites.All(t => knownTechs.Contains(t.id))
-						|| contacts.Count(p => p.knownTechs.Contains(gained.id)) < 2) {
+				if (!IsTaughtByLibrary(gained, knownTechs, contacts)) {
 					continue;
 				}
 				log.Information("{Player} learns {Tech} from the Great Library", this, gained.Name);

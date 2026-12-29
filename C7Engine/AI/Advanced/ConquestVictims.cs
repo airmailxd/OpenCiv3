@@ -151,10 +151,13 @@ namespace C7Engine.AI.Advanced {
 			List<float> strengths = near.Take(6).Select(x => GarrisonOf(s, us, x.city)).Where(g => g.Count > 0).Select(g => g.Average(d => d.strength)).ToList();
 			float quality = strengths.Count == 0 ? 1.5f : Math.Clamp(attacker.attack * UsualBonus / Math.Max(.5f, strengths.Average()), .3f, 3);
 			float cities = 5.5f * MathF.Log(Math.Clamp(force, .2f, 5)) + 5 * MathF.Log(near.Count + 1) + 2 * MathF.Log(quality) - 11;
-			cities = Math.Clamp(cities, .25f, near.Count);
+			cities = Math.Clamp(cities, .25f, near.Count) + near.Sum(x => LibraryWorth(us, x.city)) / CitizensACity;
 			float biggest = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).Max(SizeOf), size = SizeOf(them) / Math.Max(1, biggest);
 			return cities * (1 + (float)AdvancedTuning.Get(us, RunawayKnob) * size * size) * Nearness(us, near) * near.Average(x => HomeWeight(us, x.city)) * MathF.Pow(.97f, Math.Min(turns, 100));
 		}
+
+		// What the usual city is worth, in citizens (see WorthOf).
+		private const float CitizensACity = 9;
 
 		public const string HomeKnob = "HomeFirst";
 		// What a city on another landmass counts for beside one at home, while

@@ -165,6 +165,7 @@ public static class Program {
 				CountCaptures();
 				LookAbout();
 				CountMade();
+				TryOutWonder(turn);
 				LogSettlers();
 				if (turn % every == 0 || gameData.gameOver) {
 					LogState();
@@ -186,6 +187,20 @@ public static class Program {
 				WriteSave(savePath);
 			}
 			return Describe();
+		}
+
+		// What a wonder would be worth: "NAME@FROM-TO" stands it in our capital
+		// at turn TO, for all the shields the capital makes from turn FROM on.
+		private void TryOutWonder(int turn) {
+			if (Option("wonder")?.Split('@', 2) is not [string name, string when] || when.Split('-', 2) is not [string from, string to]
+					|| (advanced.cities.Find(c => c.IsCapital()) ?? advanced.cities.FirstOrDefault()) is not City at) {
+				return;
+			}
+			if (turn >= int.Parse(from) && turn < int.Parse(to)) {
+				at.SetStoredShields(0);
+			} else if (turn == int.Parse(to)) {
+				at.AddBuilding(gameData.Buildings.Find(b => b.name == name) ?? throw new ArgumentException($"No wonder {name}"));
+			}
 		}
 
 		private static string LuaDirectory() {
