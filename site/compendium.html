@@ -329,6 +329,10 @@ page-110 #2200, paraphrase).</li>
 <li><strong>Upgrading a unit heals it fully</strong> (community). Pyrrhos (thread 266551, #9): &quot;Now there remains only one, rarely used,
 way to heal even redlined troops in one turn to mention - to upgrade them.&quot; massa (thread 113864, #3), on the
 no-move rule for healing: &quot;Exceptions are upgrades and promotions.&quot;</li>
+<li><strong>A human's fortified unit wakes once fully healed (binary finding).</strong> Perez's decompile of the Conquests
+executable (<code>doc/perez-findings/Civ3_Findings.md</code>, Round 2b &quot;Units&quot;, <code>Unit_HealPerTurn</code>): &quot;A fully healed fortified
+unit of a human player wakes up.&quot; The owner ruled on 2026-11-12 that this finding is authoritative. AI units stay
+fortified.</li>
 <li><strong>Ships heal only in port; in C3C their passengers heal at sea</strong> (community). The Professor (thread 266551, #2):
 &quot;Ships can only heal in port&quot;. PaperBeetle (same thread, #11, C3C): passengers heal aboard; &quot;To get this healing, you
 need to be in friendly or neutral waters.&quot; UNVERIFIED by a test.</li>
@@ -636,6 +640,10 @@ single army count per player&quot;.</li>
 <hr />
 <h3 id="combat-15-retreat-withdrawal">1.5 Retreat (withdrawal)</h3>
 <ul>
+<li><strong>Barbarians never retreat from an attack (binary finding).</strong> Perez's decompile
+(<code>doc/perez-findings/Civ3_Findings.md</code>, 3.2 &quot;Combat&quot;): &quot;Retreat (only the attacker, never barbarians)&quot;; the owner
+ruled on 2026-11-12 that this is authoritative. The engine still lets a barbarian defender withdraw by the rules
+below (that part of the finding is not applied).</li>
 <li><strong>Fast units withdraw when losing, unless the opponent is also fast.</strong> PEDIA <code>PRTO_Horseman</code>: &quot;move fast and will
 [withdraw] from combat if losing (unless fighting another fast unit).&quot; (<code>PRTO_Cavalry</code> has the same wording.)</li>
 <li><strong>Since 1.17f, withdrawal is a die roll that depends on experience.</strong> README-V 1.17f: &quot;Mobile units now have to make
@@ -922,6 +930,12 @@ The printed manual (p. 110, quoted by royfurr in thread 7886): &quot;Terrain bon
 AND WALLS TAKE EFFECT.&quot;</p>
 </li>
 <li>
+<p><strong>Fortify needs movement points left (binary finding).</strong> Perez's decompile (<code>doc/perez-findings/Civ3_Findings.md</code>,
+3.2 &quot;Combat&quot;): &quot;the fortified bonus requires the unit to be fortified <em>and have movement points remaining</em>&quot;; the owner
+ruled on 2026-11-12 that this is authoritative. A unit that fortifies after spending its moves gets no bonus until
+its moves are restored at the start of the next turn.</p>
+</li>
+<li>
 <p><strong>Fortify.</strong> +25%; fortify, fortress and walls stack per EDHELP's &quot;cumulative&quot; wording. Some players believed the
 wall or fortress replaces fortify (https://forums.civfanatics.com/threads/defense-bonuses-question.21715). See
 Disputed. Which units cannot fortify is UNVERIFIED. Sentry gives the same bonus, per two C3X-THREAD posters
@@ -1165,6 +1179,20 @@ destroy enemy aircrafts while they are at their base by bombing the base.&quot;<
 <p><strong>Bombard can hit tile improvements outside cities, and PTW+ airfields, outposts and radar towers.</strong>
 README-PTW 1.01f: &quot;You can destroy through bombarding Airfields, Outposts and Radar Towers.&quot; README-PTW: &quot;Fixed bug
 where auto-bombard would not auto-bomb multiple terrain improvements in neutral territory.&quot;</p>
+</li>
+<li>
+<p><strong>Automated bombard fires at one chosen square every turn until nothing is left there</strong> (community). labels.txt
+(#UNIT_ACTIONS): &quot;Automate:^Bombard (Shift-B)&quot;, &quot;Automate:^Bombing (Shift-B)&quot;, &quot;Automate:^Precision Bombing
+(Shift-P)&quot;. https://forums.civfanatics.com/threads/stack-bombardment.87621: &quot;You press Shift-B then select your
+target. What it does is cause your bombard units to keep firing on that same target, turn after turn, until there is
+nothing left to bombard.&quot; Bucephalus (https://forums.civfanatics.com/threads/how-exactly-do-i-use-auto-bombard.276907/,
+#2): &quot;press the auto-bombard button then indicate the square you wish to bombard by clicking on it&quot;; Gosnork (#5):
+&quot;Auto-bombard just tells 1 Artillery to bombard the same square every turn.&quot; meriadoc
+(https://codehappy.net/apolyton/threads/71619-1.htm): &quot;until either the square can't be bombarded or you stop the
+unit&quot;; there &quot;Wake when next to enemy unit&quot; cancels it, and WarpStorm: &quot;It does work fine for ships and planes
+though.&quot; README-PTW: &quot;ICBM's can no longer auto-bombard.&quot; UNVERIFIED: whether it can hit a civ we're at peace with
+(C3 only fires at civs at war with us, owner's decision), and when in the turn it fires (C3: at once, then at the
+start of each turn).</p>
 </li>
 <li>
 <p><strong>Ships in port are extra vulnerable</strong> (C3C). PEDIA <code>GCON_Bombardment_in_Ports</code>: &quot;naval units &quot;in port&quot; (i.e., in a
@@ -1569,6 +1597,15 @@ https://apolyton.net/forum/civilization-series/civilization-iii/53195-some-quest
 loaded onto another transport-unit.&quot; Flintlock (post-16667922, page-114 #2273): &quot;transports are the
 only units that never stack&quot;, and (#2269) &quot;Units track what unit they're contained in but container
 units don't track what units are inside them.&quot;</p>
+</li>
+<li>
+<p><strong>A go-to doesn't board a ship at sea</strong> (community). Reviewing OpenCiv3's transport PR
+(https://github.com/C7-Game/OpenCiv3/pull/936), stavrosfa: to send a land unit onto a transport on a sea tile next
+to the shore &quot;I can't use the go-to (this is faithful to the original)&quot;; the last step is a manual move. C3 keeps it
+so. Loading asks which transport when several could take the unit (script.txt <code>SELECT_TRANSPORT</code>: &quot;What
+Transport?&quot;, &quot;Select a transport to board:&quot;), and unloading asks which units (script.txt <code>DISEMBARK</code>:
+&quot;Disembark?&quot;, &quot;Never mind.&quot;, &quot;Unload all.&quot;). UNVERIFIED: whether moving onto a tile with several transports asks too
+(C3 picks one).</p>
 </li>
 <li>
 <p><strong>Ships can enter a land tile only if it holds a city; doing so unloads everything</strong> (code reading). Flintlock
@@ -2006,6 +2043,8 @@ bomber is weighed against the attack of the fighter, just like in regular combat
 tile; whether a stealth fighter can intercept (MoonWolf, thread 86619: &quot;stealth fighters haven't the ability to
 shoot down incoming bombers/fighters&quot;).</li>
 <li>Nukes: whether &quot;2:1&quot; means a 2/3 or 1/2 kill chance; the fallout pattern; launch restrictions.</li>
+<li>Automated bombard: whether it may hit civs we're at peace with, when in the turn it fires, and whether it fires at
+once when ordered (§1.7). Whether a go-to can board a ship at sea rests on one review comment (§1.10).</li>
 <li>Capture: whether capturing counts as declaring war; whether a Leader caught alone is captured or killed.</li>
 <li>Pillage: order of improvements removed (one untested statement, Vasyl-67, §1.13).</li>
 <li>Capture: the nationality of units the AI captures. Spoonwood (C3X-THREAD post-16305156, page-41 #808): &quot;captured
@@ -2318,6 +2357,9 @@ community reports but untested.</li>
 </li>
 <li>
 <p><strong>Harbor</strong>: +1 food on Coast/Sea/Ocean tiles. <strong>Offshore Platform</strong>: +1 shield on them. <strong>Commercial Dock</strong> (C3C): +1 commerce on water tiles that already make 1. Source: [PEDIA] <code>#BLDG_Harbor</code>: &quot;Coastal, sea, and ocean squares produce one extra $LINK&lt;food=GCON_Food&gt;.&quot; <code>#BLDG_Offshore_Platform</code>: &quot;causes all worked coastal, sea, and ocean squares to produce one $LINK&lt;shield=GCON_Shields&gt;.&quot; <code>#BLDG_Commercial_Dock</code>: &quot;produce one extra Commerce in every water square that already produces one.&quot;</p>
+<ul>
+<li><strong>Only on bodies of water larger than 20 tiles</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, Economy, &quot;Tile yields&quot;): the Harbour, Offshore Platform and Commercial Dock classes give nothing on a lake of 20 tiles or fewer. This supersedes &quot;+1 on Coast/Sea/Ocean tiles&quot; for lake tiles.</li>
+</ul>
 </li>
 <li>
 <p><strong>Colossus</strong>: +1 commerce in its city's tiles that already make at least 1. Source: [PEDIA] <code>#BLDG_Colossus</code>: &quot;causes its city to produce one extra $LINK&lt;Commerce=GCON_Commerce&gt; in every square that already produces at least one.&quot;</p>
@@ -2438,7 +2480,12 @@ community reports but untested.</li>
 <li>Resisters do not eat. [RM129] 1.21f: &quot;Corrected Resistance Civilopedia chapter to reflect resisting citizens do not consume food.&quot;</li>
 </ul>
 </li>
-<li><strong>Civil disorder</strong> stops food storage, production and revenue. Source: [PEDIA] <code>#GCON_Disorder</code>: &quot;^* $LINK&lt;Production=GCON_Shields&gt; ceases, ^* No revenue comes in from $LINK&lt;commerce=GCON_Commerce&gt;, and ^* No excess $LINK&lt;food=GCON_Food&gt; is stored.&quot;</li>
+<li><strong>Starvation of a size 1 city destroys it</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, &quot;Food, growth, starvation&quot;): &quot;stock &lt; 0 =&gt; stock 0 and lose 1 citizen; if size reaches 0 the city is destroyed.&quot; The message is [SCRIPT] <code>#STARVE</code>: &quot;Starvation at $CITY0!&quot;. This supersedes the engine's earlier rule that a size 1 city cannot starve.</li>
+<li><strong>Civil disorder</strong> stops food storage, production and revenue. Source: [PEDIA] <code>#GCON_Disorder</code>: &quot;^* $LINK&lt;Production=GCON_Shields&gt; ceases, ^* No revenue comes in from $LINK&lt;commerce=GCON_Commerce&gt;, and ^* No excess $LINK&lt;food=GCON_Food&gt; is stored.&quot;
+<ul>
+<li><strong>In disorder the food surplus is exactly 0</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, &quot;Food, growth, starvation&quot;): &quot;In disorder upkeep = production, so surplus is 0.&quot; A city in disorder neither stores food nor starves. This supersedes the engine's earlier reading that a shortage still starves a city in disorder.</li>
+</ul>
+</li>
 <li><strong>Size limits</strong>: a town (size 1-6) needs an Aqueduct to pass 6, unless it is next to fresh water. A city (7-12) needs a Hospital to pass 12, and the Hospital needs size 7 or more. Shakespeare's Theatre also has the &quot;allows level 3&quot; flag. No cap is listed for metropolises. Sources:
 <ul>
 <li>[BIQ] RULE <code>MaximumLevel1CitySize=6</code>, <code>MaximumLevel2CitySize=12</code>, level names Town/City/Metropolis; Aqueduct <code>AllowsCitySize2</code>; Hospital and Shakespeare's Theatre <code>AllowsCitySize3</code>.</li>
@@ -2526,7 +2573,8 @@ community reports but untested.</li>
 <li><strong>Trait discounts lower the item's cost; they are not bonus shields (code reading).</strong> Flintlock ([C3X-THREAD] post-16831749, page-140 #2788): the base game handles trait bonuses &quot;to reduce the cost of a build instead of granting bonus shields&quot;, and (paraphrase from a summarised fetch) &quot;the function to determine the cost of something is given a building or unit ID and a player&quot;. (That fits §4: the gold price falls with the cost.)</li>
 <li><strong>Production can be changed at any time; an impossible wonder is switched off</strong> (code reading). Flintlock ([C3X-THREAD] post-16693789, page-118 #2346): &quot;In Civ 3 you can change production at any time&quot;; (page-117 #2331, post-16686149): (paraphrase from a summarised fetch) &quot;the game will switch production off a wonder that can't be completed&quot;.</li>
 <li><strong>Specialist shields count only for some builds.</strong> Flintlock ([C3X-THREAD] post-16341094, page-51 #1018, &quot;IIRC&quot;): &quot;the game just checks if the city's current build is an improvement or unit to determine whether shields from specialists can contribute&quot;. This fits the Civil Engineer rule above.</li>
-<li><strong>Accelerated Production</strong> (game option) halves the boxes only. tjs282 ([C3X-THREAD] post-16624265, page-107 #2130, &quot;As far as I can tell&quot;): it &quot;simply halves the capacity of every player's food- and shield-boxes&quot; and (paraphrase from a summarised fetch) &quot;It doesn't alter e.g. base-Worker-turns to complete tile improvements&quot;.</li>
+<li><strong>Accelerated Production</strong> (game option) halves the food and shield boxes <strong>and tech costs</strong>. Binary finding (Perez's decompile of the Conquests executable, <code>doc/perez-findings/Civ3_Findings.md</code>, Round 2b &quot;<code>g_VictoryFlags</code> is really the game-rule flag word&quot; and &quot;Costs&quot;): flag 0x200 &quot;halves the food box, unit cost, improvement cost and tech cost base&quot;; the cost base is shared by all of them, future techs included (<code>g_RuleFutureTechCost * base</code>). The owner ruled on 2026-11-12 that this finding is authoritative. <em>Superseded:</em> the earlier reading below, that it &quot;halves the boxes only&quot; and leaves commerce and research alone, is wrong for research; it stays right that tile yields (and commerce) are unchanged. tjs282 ([C3X-THREAD] post-16624265, page-107 #2130, &quot;As far as I can tell&quot;): it &quot;simply halves the capacity of every player's food- and shield-boxes&quot; and (paraphrase from a summarised fetch) &quot;It doesn't alter e.g. base-Worker-turns to complete tile improvements&quot;.</li>
+<li><strong>A unit costs at least 1 shield</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, Round 2b, Costs): &quot;Unit cost = base * PRTO.cost / 10, minimum 1.&quot;</li>
 </ul>
 <hr />
 <h3 id="economy-4-hurrying-production">4. Hurrying production</h3>
@@ -2563,6 +2611,8 @@ community reports but untested.</li>
 <li>https://forums.civfanatics.com/threads/how-is-pop-rush-done-now.128518/ (DBear, C3C 1.22): &quot;Pop rush costs 1 population per 20 shields or fraction thereof.&quot; and &quot;you cannot pop rush more than half your population at the same time.&quot;</li>
 <li>https://forums.civfanatics.com/threads/whipping-to-rush-vs-rushing-with-gold.257616/ (PaperBeetle): &quot;when you whip on an empty box, the <em>cost</em> is doubled, just as with cash rushing.&quot;</li>
 <li>Patch history, [RM129] 1.21f: &quot;The first citizen is now worth 20 shields instead of 40 shields, just like all the other citizens.&quot; and &quot;Draft anger and hurrying unhappiness reduced to 20 turns.&quot; (1.17f had raised it to 40.)</li>
+<li><strong>Confirmed by the binary</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, 3.4 Hurry): &quot;cost = ⌈remaining / shields-per-pop⌉, doubled with nothing invested&quot;. So 30 shields from an empty box is 4 citizens, not ⌈60/20⌉ = 3. Gold is linear: <code>goldPerShield × remaining</code>, ×2 from an empty box.</li>
+<li><strong>AI discount</strong>: the binary applies <code>k/(difficulty+3)</code> to the AI's hurry cost, gold or citizens (<code>City_AdjustHurryCostForAI</code>, 0x4bc0a0), with the difficulty 0 at Chieftain and <code>k</code> by the reason the AI hurries (its table, 0x4bc164): 2 a defender, 4 an improvement the city needs to grow, 5 its first culture or little culture yet, 5 a harbor or airport for a city not connected to the capital, 3 contentment, 4 a transport, 3 barracks, 3 anything else, 1 for a reason only Capture the Flag has. It never pays more than the full price, nor less than one citizen. So at Monarch most improvements cost it half. The Standard AI pays by it (<code>City.AiHurryPrice</code>); the Advanced AI pays as a human does.</li>
 </ul>
 </li>
 <li><strong>Wonders cannot be hurried with gold or population.</strong> Sources:
@@ -2874,6 +2924,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <li>Firaxis comment, relayed: BillChin (19922 #36) quotes a Soren Johnson chat on courthouses and police stations: &quot;they basically cut the difference in half and add 1/4 of the optimal # of cities&quot; and &quot;courthouses only effect the city they are in&quot;.</li>
 <li>Bug: maps of custom size use the Standard OCN. alexman (#39): &quot;the game uses the optimal number of cities for a standard-sized map, no matter what the size of your actual map&quot;.</li>
 <li>PTW rank exploit (fixed by the C3C model). Qitai, https://forums.civfanatics.com/threads/a-rank-corruption-discovery-and-exploit-to-negate-rank-corruption.62851/ (Aug 2003, tested on 1.29f): rank counts only &quot;Number of cities with distance FROM PALACE less than Fd&quot;. SirPleb (#5): &quot;can confirm that the effect you've discovered still exists in PTW 1.27.&quot; alexman (#19): &quot;for sure a bug&quot;.</li>
+<li><strong>C3C rounding, from the binary</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, Economy, <code>City_CalcCorruption</code>): the amount lost is rounded half up, <code>waste = ⌊x + ½⌋</code>, and then capped at <code>⌊amount × (9 − n) / 10⌋</code>, n = courthouse-class buildings. So 25 trade at the 90% cap loses 22 and keeps 3. Supersedes rounding the useful part to the nearest integer. The minimum of 1 useful still holds, but as a result of the cap (⌊0.9a⌋ ≤ a − 1), not a separate rule.</li>
 </ul>
 </li>
 <li>
@@ -2885,6 +2936,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <ul>
 <li><strong>Commerce sources</strong>: tiles (terrain, road, river, resources), the government trade bonus, Golden Age, Colossus, Commercial Dock, and trait center-tile bonuses (sections 1 and 9).</li>
 <li><strong>Order of operations</strong>: corruption is removed from raw commerce. The rest is split by the sliders, then each share gets its own multipliers. Bonuses add together (a percentage of the base, not compounded) and are rounded down. Specialists are not multiplied. Source: https://civfanatics.com/civ3/strategy/empire-management/multiplier-buildings-a-practical-primer/: &quot;Raw commerce has corruption taken off the top, with the remainder being allocated to science and luxury spending.&quot; Also: &quot;Note that the increase is not compound but simple as it adds to the base rate.&quot; Also: &quot;specialist output is never affected by city improvements&quot;.</li>
+<li><strong>Slider split, from the binary</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, Economy, <code>City_RecalcTrade</code>): <code>lux = (luxRate × net + 5) / 10</code>, <code>sci = (sciRate × net + 5) / 10</code>; if <code>lux + sci &gt; net</code> then <code>lux = net − sci</code> (science keeps its rounded share, luxury takes the shortfall); taxes get <code>net − sci − lux</code>. Net 5 at 50/50 is lux 2, sci 3, tax 0. Supersedes the engine's earlier order (luxury rounded first, science capped by what was left).</li>
 <li><strong>Multiplier buildings</strong> (+50% each, [BIQ] flags): tax = Marketplace, Bank, Stock Exchange; science = Library, University, Research Lab. Marketplace also raises luxury output. Source: [PEDIA] <code>#BLDG_Marketplace</code>: &quot;increases tax revenue allocated to the $LINK&lt;treasury=GCON_Commerce&gt; by 50%&quot;. The Marketplace's luxury-resource table is in [PEDIA] (1/2/4/6/9/12/16/20 happy faces for 1-8 luxuries).</li>
 <li><strong>Sliders move in 10% steps.</strong> Source: https://civfanatics.com/civ3/strategy/empire-management/effective-commericial-management/ (&quot;intervals of 10&quot;).</li>
 <li><strong>Rate cap</strong>: no default ruleset has a cap. Every government's <code>ScienceRateCap</code> is 10 (100%) in C3C, and also in [BIQ-V] and [BIQ-PTW] (all six governments, read at the C3C offset; the corruption, hurry and draft fields read at the same layout match the known values). [MANUAL] p.41 mentions only the overall limit: &quot;You can't allot more than 100%--no deficit spending!&quot; Source: [EDHELP] &quot;Rate Cap (Government Properties)&quot;: &quot;Determines the maximum science funding (0-10) that the selected government can engage in. Default is always 10 (100%).&quot; [BIQ] all 8 GOVT <code>ScienceRateCap=10</code>.</li>
@@ -2967,8 +3019,12 @@ The code reading postdates alexman's article and is the more exact source for th
 <li><strong>Correction (third round, code reading): the sell-then-disband-then-Wealth order is the C3X mod's option, not stock.</strong> The [C3X-INI] text quoted in earlier rounds (&quot;If a player can't afford to pay maintenance on their buildings and units, the game will forcibly lower expenses and raise money by (in order): 1. Selling buildings ... 2. Disbanding units, excluding free ones 3. Switching cities to building Wealth&quot;, and the AI alternation and research cut) is the description of the mod setting <code>aggressively_penalize_bankruptcy</code>, which defaults to <code>false</code>. The C3X <code>changelog.txt</code> (Release 14) lists it as a new feature: &quot;Option to aggressively penalize bankrupt players&quot; / &quot;Sells non-gold-generating buildings, non-free units, and switches city production to Wealth&quot;, and a later release adds that it &quot;now alternates between selling buildings or disbanding units first for bankrupt AI players and every third turn cuts their research spending&quot;. In <code>injected_code.c</code> (<code>patch_Leader_pay_unit_maintenance</code>) the stock <code>Leader_pay_unit_maintenance</code> runs whenever the option is off, and the order is implemented only in the mod's <code>charge_maintenance_with_aggressive_penalties</code>. So these steps are not evidence for stock 1.22.</li>
 <li>What the code does show for stock (C3X-SRC, Flintlock, C3C 1.22): the stock routine pays building and unit upkeep in a random order. The mod's comment says the building-maintenance sum &quot;is called in two places as part of the randomization of whether improv or unit maintenance gets paid first&quot;. The stock search for a unit to disband (<code>find_unsupported_unit</code>) skips only King units: the mod has to make support-free units look like Kings so that they are not disbanded under its own option (<code>patch_Unit_has_king_ability_for_find_unsupported</code>). Cutting a human's research to avoid bankruptcy is also a mod feature (&quot;Automatically cut research spending to avoid bankruptcy&quot;, <code>cut_research_spending_to_avoid_bankruptcy</code>). The AI's stock <code>ai_adjust_sliders</code> runs every turn and &quot;will already cut AI spending but maybe not all the way to zero&quot; (mod comment in <code>adjust_sliders_preproduction</code>).</li>
 <li>So the stock rule is what the game messages above say: a building is lost when its upkeep can't be paid (<code>#MAINTSHORT</code>) and a unit is disbanded when support can't be paid (<code>#NOSUPPORT</code>).</li>
-<li><strong>What is lost, from Flintlock's code readings ([C3X-THREAD]).</strong> Buildings: &quot;There's a method in the game whose job is to delete a building from a random city&quot; / &quot;The buildings are simply deleted.&quot; (post-16789620, page-134 #2669), so no gold is paid for them. Units: &quot;The game will only disband at most one unit per turn due to failure to pay maintenance.&quot; and (paraphrase from a summarised fetch) &quot;it will continue to gain units even after it can't pay for them.&quot; (post-16606869, page-103 #2042). Which unit (the stock routine for disbanding on bankruptcy, which C3X reuses): &quot;The game tries to pick the least valuable unit to disband&quot;, avoiding captured (upkeep-free) units, King units and armies, with ties broken by list order (post-16356899, page-55 #1081). Later he lists what the search skips: &quot;I can see that the function skips over units with the &quot;king&quot; and &quot;flag unit&quot; abilities at least.&quot; (post-16871456, page-154 #3073), and calls it &quot;surprisingly complicated&quot; with a gap: &quot;Someone wrote all those conditions but forgot about the requires support flag.&quot; (post-16874607, #3084). So a unit type without <code>RequireSupport</code> can still be disbanded (a stock bug). This also refines the C3X-SRC reading above that the search &quot;skips only King units&quot;: the valuation keeps captured units and armies at the back as well. Open question 7 is answered except for how the random city's building is picked.</li>
+<li><strong>What is lost, from Flintlock's code readings ([C3X-THREAD]).</strong> Buildings: &quot;There's a method in the game whose job is to delete a building from a random city&quot; / &quot;The buildings are simply deleted.&quot; (post-16789620, page-134 #2669), so no gold is paid for them. Units: &quot;The game will only disband at most one unit per turn due to failure to pay maintenance.&quot; and (paraphrase from a summarised fetch) &quot;it will continue to gain units even after it can't pay for them.&quot; (post-16606869, page-103 #2042). Which unit (the stock routine for disbanding on bankruptcy, which C3X reuses): &quot;The game tries to pick the least valuable unit to disband&quot;, avoiding captured (upkeep-free) units, King units and armies, with ties broken by list order (post-16356899, page-55 #1081). Later he lists what the search skips: &quot;I can see that the function skips over units with the &quot;king&quot; and &quot;flag unit&quot; abilities at least.&quot; (post-16871456, page-154 #3073), and calls it &quot;surprisingly complicated&quot; with a gap: &quot;Someone wrote all those conditions but forgot about the requires support flag.&quot; (post-16874607, #3084). So a unit type without <code>RequireSupport</code> can still be disbanded (a stock bug). This also refines the C3X-SRC reading above that the search &quot;skips only King units&quot;: the valuation keeps captured units and armies at the back as well. Open question 7 is answered, and how the building is picked is in the next bullet.</li>
+<li><strong>The code itself (decompile of Civ3Conquests.exe 1.22; settles the readings above).</strong> Each turn a player pays, in <code>FUN_0056c5a0</code>, unit upkeep first one time in four and building upkeep first otherwise. If the treasury is under the building upkeep it is set to 0 and <code>FUN_0056c370</code> runs once: going through the cities from a random one, it removes <strong>one</strong> building from the first city that has one to lose (<code>FUN_004c8b40</code>, which goes through the building list from a random place to the first that costs upkeep, leaving out palaces, great and small wonders, and the buildings that let a city grow: Aqueduct and Hospital). So at most one building is lost a turn, for no gold. If the treasury is under the unit upkeep, one unit is disbanded (<code>FUN_0056a070</code>) and the treasury is likewise emptied.</li>
 </ul>
+</li>
+<li>
+<p><strong>The low treasury warning.</strong> [SCRIPT] <code>#SUMMARY_LOW_TREASURY</code> (domestic advisor, sad): &quot;Our treasury is running dangerously low!&quot; The end of <code>FUN_0056c5a0</code>, after the palace's upgrades, shows it to the human each turn that the net gold per turn is below 0 and the treasury plus that net is below 10.</p>
 </li>
 <li>
 <p><strong>Obsolete buildings keep costing upkeep (stock bug).</strong> [C3X-INI]: &quot;Players are not supposed to pay maintenance for obsolete city improvements however they often do because the game does not recompute maintenance after a player unlocks a technology that obsoletes a city improvement.&quot; Flintlock ([C3X-THREAD] post-16441638, page-71 #1419): &quot;Firaxis intended for obsolete buildings to be maintenance-free&quot;. The intended rule (no upkeep once obsolete) is the one to follow. The related exploit: &quot;after triggering a recomputation of maintenance, players can then sell their obsolete buildings to have the maintenance deducted again, effectively getting credited for the cost of maintenance&quot;.</p>
@@ -3005,8 +3061,16 @@ The code reading postdates alexman's article and is the more exact source for th
 <li><strong>Whether shield output itself pollutes</strong>: disputed (Disputed 15). [MANUAL] p.88 names cities that are &quot;excessively productive (produces lots of shields)&quot;. roadcage (Apolyton 54339) instead models Civ3 as &quot;pollution = f3(facilities, pop, tech)&quot;, against Civ2's &quot;f2(shields, pop, tech)&quot;. The C3C [BIQ] and [PEDIA] list only buildings and population.</li>
 <li><strong>Where it lands, and the citizen on it.</strong> A citizen on a tile that becomes polluted is moved to a specialist. [C3X-INI]: &quot;keeps citizens working the tiles they've been assigned to when pollution spawns there instead of converting them to specialists&quot; (a mod option). Pollution can land on impassable tiles in stock (&quot;Stops the game from placing pollution on impassable tiles&quot; is a mod option). [C3X-INI]'s <code>pollution_spawn_effect</code> describes stock as &quot;standard&quot;, against mod modes that reduce population. The tile search starts at a random place in the city radius. C3X-SRC (<code>patch_rand_int_to_place_pollution</code>): &quot;Intercept the call where the game gets a random index at which to start searching for a suitable tile to become polluted. Normally, it passes 20 as the limit here.&quot; So stock rolls a start among the 20 radius tiles and takes the first suitable tile from there; what counts as &quot;suitable&quot; is not stated. The mod's own population-loss mode rolls <code>rand_int(100) &lt; pollution</code> (1% per pollution point). That is the mod's rule, so it does not settle the stock chance (open question 8).</li>
 <li><strong>Cleanup</strong>: Workers use &quot;Clear Damage&quot;. Source: [PEDIA] <code>#GCON_Worker_Jobs</code>: &quot;{Clear Damage (Shift-C)} ^Removes $LINK&lt;pollution=GCON_Pollution&gt;, including fallout from a $LINK&lt;volcanic eruption=GCON_Volcanic_Eruptions&gt;, and $LINK&lt;craters=GCON_Craters&gt;.&quot;</li>
-<li><strong>What a polluted tile yields</strong>: disputed (section 7, Disputed 6). [MANUAL] p.89: &quot;It reduces the production of food, raw materials, and commerce income to zero. Once the terrain is detoxified, production returns to pre-pollution levels.&quot; [PEDIA] <code>#GCON_Craters</code> says craters, &quot;Like pollution&quot;, reduce output &quot;by one&quot;. Apolyton 48566 (Dec 2001) has both claims, untested: Magician says &quot;Polluted tile produce nothing but waste&quot;, and Trachmyr says &quot;you still get the FOOD from the tile (that is polluted)&quot;.</li>
-<li><strong>Nuclear meltdown</strong> (tested, PTW 1.21f). It can happen only after a Nuclear Plant city has spent a full turn in disorder, and the chance is lower than the manual says. Catt, CFC power-plant article: &quot;the nuclear plant will never melt down on the turn that the host city enters into disorder&quot; and &quot;empirical testing indicates that the correct changes are about 10% - 15%&quot; (against the manual's 50%). [MANUAL] p.89: a meltdown destroys &quot;half of the city's population&quot;.</li>
+<li><strong>What a polluted tile yields</strong>: disputed (section 7, Disputed 6). [MANUAL] p.89: &quot;It reduces the production of food, raw materials, and commerce income to zero. Once the terrain is detoxified, production returns to pre-pollution levels.&quot; [PEDIA] <code>#GCON_Craters</code> says craters, &quot;Like pollution&quot;, reduce output &quot;by one&quot;. Apolyton 48566 (Dec 2001) has both claims, untested: Magician says &quot;Polluted tile produce nothing but waste&quot;, and Trachmyr says &quot;you still get the FOOD from the tile (that is polluted)&quot;.
+<ul>
+<li><strong>Resolved by the binary</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, Economy, &quot;Tile yields&quot;): pollution is &quot;-1&quot; on each yield, never below 0, as [PEDIA] <code>#GCON_Craters</code> implies. The [MANUAL]'s &quot;to zero&quot; is superseded.</li>
+</ul>
+</li>
+<li><strong>Nuclear meltdown</strong> (tested, PTW 1.21f). It can happen only after a Nuclear Plant city has spent a full turn in disorder, and the chance is lower than the manual says. Catt, CFC power-plant article: &quot;the nuclear plant will never melt down on the turn that the host city enters into disorder&quot; and &quot;empirical testing indicates that the correct changes are about 10% - 15%&quot; (against the manual's 50%). [MANUAL] p.89: a meltdown destroys &quot;half of the city's population&quot;.
+<ul>
+<li><strong>The binary</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, Round 2b): <code>Rand(100) &lt; 10</code> per Nuclear-Plant-class building, only while in disorder: 10% per plant. Supersedes the engine's earlier one in eight.</li>
+</ul>
+</li>
 <li><strong>Terrain decay</strong> from long-standing pollution. Per-terrain <code>PollutionEffect</code> in [BIQ]: Grassland→Plains, Plains→Desert. Forest and Jungle point to index 14, read as &quot;Base Terrain Type&quot;. Marsh points to index 11, which is Coast in the BIQ terrain order. This is how the values read; check it. Source: [EDHELP] &quot;Pollution Effect (Terrain Properties)&quot;: &quot;Selects the terrain type (if any) that a tile of the selected terrain type will become if pollution stays on that tile for an extended length of time. For example, grassland would become plains, and plains would become desert.&quot;</li>
 <li><strong>Global warming</strong>: world pollution (all city pollution plus nukes plus meltdowns) can trigger terrain loss. The trigger threshold and the number of tiles hit are UNVERIFIED (open question 9). Sources:
 <ul>
@@ -3017,6 +3081,7 @@ The code reading postdates alexman's article and is the more exact source for th
 </li>
 <li><strong>What drives warming, by player report.</strong> Pollution on the ground is said not to count; the risk follows the world's city pollution icons and nukes, from every civ. WarpStorm, https://codehappy.net/apolyton/threads/60991-1.htm (vanilla, Sep 2002), second-hand: &quot;Firaxis has said that polution on the ground does not affect global warming.&quot; Also: &quot;The risk of global warming is proportional to the little triangles in the cities of the world&quot; &quot;and the number of nukes dropped&quot;, and &quot;Global warming in Civ3 is caused by all civs not just yours.&quot; alexman, same thread: &quot;I believe the color of the sun depends on the total number of yellow polution triangles&quot;. This matches [PEDIA]'s &quot;World pollution is the sum of all city pollution, nuclear explosions, and meltdowns.&quot;</li>
 <li><strong>What warming does in practice.</strong> Forests and jungles are removed and terrain is downgraded. NJRBSA88, https://forums.civfanatics.com/threads/global-warming-doesnt-work.539761/ (Civ3 Complete, 2014): &quot;global warming only worked insofar that it eliminated forests and jungles.&quot; DRoseDARs, codehappy 60991: &quot;Grasslands near Such'N'Such City have turned into Plains due to Global Warming&quot;. The CFC FAQ (https://civfanatics.com/civ3/faq/): &quot;every few turns some grassland tiles might turn into plains, and plains into desert.&quot; The trigger level and the tiles per event are still UNVERIFIED. C3X-THREAD posters lean to forest and jungle only: churchillpines (post-16961916, page-184 #3677, hedged): &quot;It appears that global warming only affects forest and jungle tiles&quot;, &quot;This is also the case with Civ III Conquests version 1.22&quot;; Android Assembly (post-16824337, page-137 #2726) says the game does not make the BIQ's terrain changes and calls that a bug; tjs282 (post-16824434, #2727) mostly sees deforestation to base terrain, though he has seen &quot;Grass burnt to Plains (and Plains to Desert) due to nuclear fallout&quot;. If the BIQ changes are skipped in 1.22, that is a shipped bug; the intended rule is the [PEDIA] one above.</li>
+<li><strong>Global warming, from the 1.22 code (Civ3Conquests.exe <code>FUN_004fd670</code>, the interturn world update, after the volcanoes).</strong> World pollution W = the sum of every city's pollution icons (<code>FUN_004b8bc0</code>, the same size-over-limit and building count as Antal1987's function above) + N², where N counts nuclear detonations (<code>FUN_005c29d0</code>) and meltdowns (<code>FUN_004bb970</code>) since the game began (<code>DAT_00a74e90</code>). Ground pollution doesn't count, and no building has an effect of its own. Sun icon: 3 if W &gt; tiles/2, 2 if W &gt; tiles/4, 1 if W &gt; 0. Each round there are W/10 + 1 tries. Each strikes if <code>rand(tiles) &lt; W</code>, then picks any map tile with <code>rand(tiles)</code>. Water is skipped. The tile becomes its terrain's TERR <code>PollutionEffect</code> (14 = the terrain under the forest or jungle). An effect of -1 or ≥ 11 (water) does nothing, so Marsh→Coast never happens and <code>#GLOBALWARMING_RISING_COASTLINES</code> is unused. Desert next to a river becomes flood plain. On success, mines and irrigation are removed and the human who can see the tile now is told. The message is <code>#GLOBALWARMING</code> when the new terrain is desert, plains, grassland or tundra (so &quot;Global Warming has turned Forest into Grassland!&quot;), else <code>#GLOBALWARMING_FOREST_JUNGLE</code>. This settles open question 9. It goes against the forest-only reports above: grassland and plains are hit like any other tile. OpenCiv3: <code>C7Engine/C7GameData/GlobalWarming.cs</code>.</li>
 </ul>
 <hr />
 <h3 id="economy-9-golden-ages">9. Golden Ages</h3>
@@ -3121,7 +3186,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <ul>
 <li>[EDHELP] &quot;Join City&quot;: &quot;The population cost of the unit will then be added the city population, and the unit will disappear.&quot;</li>
 <li>[RMPTW] 1.01f: &quot;Workers can no longer join starving cities.&quot;</li>
-<li>Whether a join can push a city past its Aqueduct or Hospital cap is UNVERIFIED (open question 11).</li>
+<li><strong>Size caps, code reading</strong> (Civ3Conquests.exe 1.22, Ghidra): the Join City order is offered only to a unit with moves left, standing in a city that can still grow (FUN_004b8d50: below <code>MaximumLevel1CitySize</code>, or with fresh water or an unobsolete &quot;allows city level 2&quot; building, and below <code>MaximumLevel2CitySize</code> or with a &quot;level 3&quot; building) and whose food surplus is not negative (FUN_005d0670, order 0x20001000). The join (FUN_005c2320) adds the unit's <code>PopulationCost</code> one citizen at a time, each only while the city can still grow, so a join cannot pass a cap: the excess citizens are lost and the unit is removed anyway. Citizens take the unit's nationality. No message is shown. The order checks no city owner.</li>
 </ul>
 </li>
 <li><strong>Founding rules</strong> (terrain): cities can be built on Grassland, Plains, Desert, Flood Plain, Tundra, Hills, Forest and Jungle. They cannot be built on Mountains, Marsh, Volcano or water. Source: [BIQ] TERR <code>AllowCities</code>.</li>
@@ -3249,10 +3314,10 @@ The code reading postdates alexman's article and is the more exact source for th
 <li><strong>Pre-C3C corruption formula. RESOLVED (§5):</strong> alexman's vanilla/PTW formula (CFC 19922). Tavis (Firaxis) says C3C changed only the FP and ranking parts.</li>
 <li><strong>Vanilla/PTW science rate caps. RESOLVED (§6):</strong> none. [BIQ-V] and [BIQ-PTW] have <code>ScienceRateCap=10</code> for all governments.</li>
 <li><strong>Running out of gold. LARGELY RESOLVED (§7, C3X-THREAD code readings):</strong> a building is deleted from a random city with no gold paid; at most one unit is disbanded per turn, the least valuable one, skipping King and flag units (and wrongly not checking <code>RequireSupport</code>). Earlier text, kept for the record: REOPENED (§7, third round). The order earlier taken from [C3X-INI] (sell non-gold buildings, disband non-free units, switch to Wealth; AI alternation and research cut) describes the C3X option <code>aggressively_penalize_bankruptcy</code> (default off), not stock 1.22. The code shows only that stock pays building and unit upkeep in random order and that its disband search skips King units. Stock rule as sourced: a building is lost (<code>#MAINTSHORT</code>) and a unit is disbanded (<code>#NOSUPPORT</code>). Still open: whether the lost building is sold for gold, which building or unit is picked, and how many go per turn.</li>
-<li><strong>Pollution details.</strong> The per-turn chance per pollution point (1% is a hedged recollection), the yields of a polluted tile (zero per [MANUAL], −1 by the crater analogy) are still unsourced (§8; Disputed 15). <em>Third round:</em> the threshold has no tech term. Antal1987's disassembly of <code>class_City::Calculate_Pollution</code> uses <code>General_Settings.Max_City_Size</code> (12) only. The stock tile search starts at a random one of the 20 radius tiles (C3X-SRC).</li>
-<li><strong>Global warming.</strong> The trigger threshold, the number of tiles changed and the frequency are unsourced. Firaxis is reported second-hand to count only city pollution icons and nukes, not ground pollution (§8). The BIQ PollutionEffect for Marsh points at index 11 (Coast). [SCRIPT] <code>#GLOBALWARMING_RISING_COASTLINES</code> suggests that is intended.</li>
+<li><strong>Pollution details.</strong> The per-turn chance per pollution point (1% is a hedged recollection), the yields of a polluted tile (zero per [MANUAL], −1 by the crater analogy; <em>resolved 2026-11-12: −1, from the binary, §8</em>) are still unsourced (§8; Disputed 15). <em>Third round:</em> the threshold has no tech term. Antal1987's disassembly of <code>class_City::Calculate_Pollution</code> uses <code>General_Settings.Max_City_Size</code> (12) only. The stock tile search starts at a random one of the 20 radius tiles (C3X-SRC).</li>
+<li><strong>Global warming.</strong> Resolved from the 1.22 code (§8, &quot;Global warming, from the 1.22 code&quot;). Before that, the trigger threshold, the number of tiles changed and the frequency were unsourced. Firaxis is reported second-hand to count only city pollution icons and nukes, not ground pollution (§8). The BIQ PollutionEffect for Marsh points at index 11 (Coast). [SCRIPT] <code>#GLOBALWARMING_RISING_COASTLINES</code> suggests that is intended.</li>
 <li><strong>WLTKD under Despotism. RESOLVED (§10):</strong> no. Firaxis' WLTKD effect list (Magaha) has no tile-penalty item.</li>
-<li><strong>Joining past the size caps.</strong> Can a Settler or Worker join a city past its Aqueduct or Hospital cap? Is there a maximum city size in C3C? Not answered by CFC 121112 or 87448. Also open: what happens to surplus food in a city that is capped at 6 or 12.</li>
+<li><strong>Joining past the size caps. RESOLVED for joining (§11, code reading):</strong> no; a join fills the city to its cap and the rest is lost. Still open: is there a maximum city size in C3C (the add-citizen routine FUN_004c15d0 stops at 255)? Not answered by CFC 121112 or 87448. Also open: what happens to surplus food in a city that is capped at 6 or 12.</li>
 <li><strong>Minimum city distance. RESOLVED (§11):</strong> no city may be founded next to another ([MANUAL]).</li>
 <li><strong>Settler at small size, abandoning and razing. PARTLY RESOLVED (§11):</strong> a non-growing size-2 city that finishes a Settler offers to abandon itself (2005 reports), abandoned cities leave ruins, and razing gives slave Workers in C3C. Still open: the exact slave count per citizen, when the raze option is withheld, and the exact size test.</li>
 <li><strong>City center tile. LARGELY RESOLVED (§1):</strong> food is fixed at 2 (Agricultural +1), shields are at least 1 with +1 at size 7 and +1 more at 13 (Industrious +1 at 13 in PTW/C3C), and commerce follows a size table with a capital minimum. All of this is community-tested, with no Firaxis text. Still open: the exact Commercial bonus (Disputed 11).</li>
@@ -3260,6 +3325,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <li><strong>Golden Age edge cases. PARTLY RESOLVED (§9):</strong> two wonders can each supply one trait. Captured wonders count, but the check runs only when you build a wonder. Still open: whether a Golden Age that starts under Despotism carries over a revolution, and whether the C3C Age of Science really does nothing (CFC 104294).</li>
 <li><strong>Web search budget.</strong> In this pass one search was used (city-tile yield). Global warming thresholds and the pollution chance had no further search. The remaining unread sources are listed in <code>reading-log-02.md</code>.</li>
 <li><strong>Interturn order gaps (§13).</strong> Pollution falls in the per-city phase after gold and research (Flintlock, §13). Still open: where disease, starvation, volcano eruptions, global warming and the end of a Golden Age fall in the end-of-turn sequence.</li>
+<li><strong>Obsolete regular improvements.</strong> Civ3's editor offers &quot;Rendered Obsolete By&quot; for great wonders only (EDHELP <code>Rendered_Obsolete_By_Wonder_Properties</code>: &quot;This option is only available if the &quot;wonder&quot; category is selected&quot;), so no Conquests improvement or small wonder goes obsolete. A rule file can still set it, and the 1.22 code checks it for any building in two places: the luxury, science and tax multipliers skip a building whose obsoleting tech its owner knows (Perez's decompile, <code>Civ3_Findings.md</code>), and the from-scratch maintenance count &quot;does skip obsolete buildings&quot; (Flintlock, c3x-thread-notes-2). Whether the other effects (defence, content faces, production) are checked is not known; forum claims are about Civ4 or untested (&quot;As in Civ3, buildings continue to generate culture after obsolescence&quot;, pygbe, CFC 139139 #6). The engine takes the wonders' rule for every building: effects stop, culture continues, no upkeep (<code>Building.IsObsoleteFor</code>).</li>
 </ol>
 
 	<p class="top"><a href="#top">Back to the top</a></p>
@@ -3798,8 +3864,9 @@ The code reading postdates alexman's article and is the more exact source for th
 </ul>
 </li>
 <li><strong>Upkeep is still paid during disorder</strong> (play report). Kokuryutei (C3X-THREAD post-16941923, page-180 #3583): &quot;During riots, you don't receive any products or income from them, and the cost of maintenance doesn't go anywhere.&quot; Consistent with [PEDIA]'s list, which names no upkeep relief.</li>
-<li><strong>A riot destroys one improvement.</strong> The game's only riot message names a single improvement per event. The engine follows the owner's ruling: one random non-wonder improvement. No source was found on how the improvement is picked, or whether wonders are exempt.
+<li><strong>A riot destroys one improvement.</strong> The game's only riot message names a single improvement per event. The engine follows the owner's ruling: one random non-wonder improvement. <em>Superseded in part:</em> the binary settles the exemptions (below); how the improvement is picked is still open.
 <ul>
+<li><strong>The binary</strong> ([BINARY] Perez's decompile of the C3C executable, <code>doc/perez-findings/Civ3_Findings.md</code>, authoritative by the owner's ruling of 2026-11-12, &quot;Happiness, disorder, celebration&quot; and Round 2b): never in the capital; <code>Rand(100) &lt; g_RuleRiotIntensifyChance</code> (a percent), then for a town (size ≤ MaxTown) a second <code>Rand(100) &lt; 2×</code> that chance; then up to size + 20 tries of <code>Rand(bldgCount)</code>. Wonders, small wonders, flag-0x1 (palace-class) and aqueduct/sewer-class buildings are never destroyed. The engine reads the town roll as a second gate both must pass, and picks among the city's destroyable buildings rather than modelling the tries.</li>
 <li>script.txt <code>#CIVIL_DISORDER_INTENSIFIES</code>: &quot;Civil Disorder intensifies in $CITYNAME0! The mob has destroyed $IMPROVEMENT1!&quot;</li>
 <li>Civilopedia (C3C), <code>#GCON_Disorder</code>: &quot;Destruction of existing city improvements or even sabotage to ongoing projects by angry mobs.&quot; No source describes the &quot;sabotage to ongoing projects&quot; part (UNVERIFIED).</li>
 </ul>
@@ -4046,6 +4113,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <li>Tested by The Mad Monk, https://codehappy.net/apolyton/threads/76110-1.htm #13 (Feb 2003). He compared the same building in two cities, one just under and one just over 1000 years old: &quot;It's definately 1,000 years.&quot; / &quot;you will find that the one improment is now producing twice the culture of the newer one.&quot;</li>
 <li>The 1000 is counted in years. The C3X config (https://github.com/maxpetul/C3X/blob/master/default.c3x_config.ini): &quot;Buildings double their culture production this many years after they were built. For standard game rules, set to 1000.&quot;</li>
 <li>Corollary: with a 2050 AD end, anything built after 1050 AD never doubles.</li>
+<li><strong>Code (2026-11-12):</strong> Civ3 binary (Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code>), &quot;Culture and flipping&quot;: per-building culture is <code>BLDG.culture</code>, &quot;doubled when the building is 1000+ years old&quot;, so the doubling starts at exactly 1000 years (inclusive, as the tourism bands do). The owner ruled on 2026-11-12 that the decompile is authoritative; the engine uses <code>&gt;= 1000</code>. (An earlier save reading, a library from 620 AD still making 3 in 1620 AD, pointed to &quot;more than 1000&quot;; it is superseded.)</li>
 </ul>
 </li>
 <li>
@@ -4084,6 +4152,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <li>Renata, https://forums.civfanatics.com/threads/culture-expansion.52924: &quot;a city's original nine tiles&quot;.</li>
 <li>The C3C Civilopedia instead lists 20,000 as the fifth threshold (see Disputed).</li>
 <li>1.29f readme, Changes v1.16f: &quot;Editor: On General Settings, added Border Factor which controls border expansion.&quot;</li>
+<li><strong>Code (2026-11-12):</strong> Civ3 binary (Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code>), &quot;Culture and flipping&quot;: &quot;Culture level = 1 + number of times <code>g_RuleCultureBase</code> fits into the owner's city culture, max 6; it drives borders.&quot; The level is capped at 6, whatever the culture. The engine reads &quot;fits&quot; as successive powers of <code>RULE.BorderFactor</code>, as the editor help describes, and caps the level at 6 (<code>City.GetBorderExpansionLevel</code>). That <code>g_RuleCultureBase</code> is the Border Factor is our reading; the decompile does not name the BIQ field.</li>
 </ul>
 </li>
 <li>
@@ -4346,9 +4415,25 @@ The code reading postdates alexman's article and is the more exact source for th
 </ul>
 </li>
 <li>
-<p><strong>Formula.</strong> Per interturn, for each rival civ:</p>
+<p><strong>Formula from the binary (authoritative since 2026-11-12, used by the engine).</strong> Civ3 binary (Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code>), &quot;Appendix: culture flipping, exact math&quot; (<code>City_CheckCultureFlip</code>) and &quot;Round 2c: Culture flip: the setters&quot;. The owner ruled on 2026-11-12 that this decompile is authoritative; it supersedes the owner's 2026-10-20 ruling below. For each candidate civ X, in slot order (1..31, the owner skipped), with integer arithmetic:</p>
+<ol>
+<li><code>S = max(T - 2, 0) + resisters + nationals</code>, where T is the city's radius tiles (positions 1..20, centre excluded) inside X's borders, nationals are the citizens of X's nationality and resisters those of them who resist (so resisters count twice). Skip X if <code>S &lt;= 0</code>; cap S at 10.</li>
+<li><code>S *= 2</code> in civil disorder; <code>S *= 2</code> if X has more culture in this city than the owner; with A the owner's total culture and B X's: if <code>(A+1)*4 &lt; B+1</code> then <code>S &lt;&lt;= 2</code> (a fixed x4), else <code>S = (B+1)*S/(A+1)</code> (which can shrink S a lot); <code>S /= 2</code> while celebrating.</li>
+<li><code>G</code> = military land units of <strong>any owner</strong> on the city tile x the difficulty's <code>DIFF+0x78</code> (the BIQ's &quot;citizens quelled by military&quot;, <code>Difficulty.MilitaryLaw</code>; 0x78 = 0x44 + 13x4 in our <code>DIFF</code> layout). Skip X if <code>S - G &lt;= 0</code>, else <code>S -= G</code>.</li>
+<li><code>R = clamp(2000 * d(city, X's capital) / d(city, owner's capital), 500, 8000)</code>, and <strong>R = 2000 if either capital is missing</strong>. <code>d = max(dx,dy) - (((dx+dy)/2 - min(dx,dy)) + 1)/2</code> with absolute, wrap-aware dx and dy.</li>
+<li>The city flips to X if <code>Rand(R) &lt; S</code>. Each civ rolls in slot order and the <strong>first success wins</strong>.</li>
+</ol>
+<ul>
+<li><strong>Capitals never flip.</strong> A city whose flip cooldown is &gt;= 1 is skipped and the cooldown goes down by 1. <code>City_SetFlipCooldown(city, n)</code> sets it to n and raises every other owner's city within the first 76 city-radius offsets (about radius 5) to at least n. Founding sets 10; a flip or a peaceful transfer (trade, gift) sets 10; a plain military conquest sets 1, which is why &quot;a newly-captured town will <em>never</em> flip on the first interturn&quot;.</li>
+<li><strong>Open:</strong> when the owner lost its capital last turn (<code>Player+0x15c8</code>, <code>capitalLostTimer</code>, set to 1 by <code>City_Transfer</code> when a capital changes hands) S is replaced by a floating-point result whose formula Perez did not recover. Not implemented.</li>
+<li>The default per-unit quell value is not in the decompile; it is the BIQ's, 1 at every level in the standard rules.</li>
+<li>Example (Perez): 3 nationals, 5 foreign tiles: 3 + 3 = 6; more local culture: 12; equal totals: 12; 2 units x 2 quell: 8; R = 2000: 0.4% a turn. The largest chain gives S = 160: 8% a turn at R = 2000, 32% at R = 500.</li>
+</ul>
+</li>
+<li>
+<p><strong>Community formulas (superseded by the binary for the engine).</strong> Per interturn, for each rival civ:</p>
 <p><code>P = [(F + T) * Cc * H * (Cte / Cty) - G] / D</code> (the community calculators' form)</p>
-<p><code>P = [(F + T) * Cc * H - G * (Cty / Cte)] / D</code> (the owner's ruling, used by the engine). Here the ratio scales the garrison, as in Soren's worked example &quot;16 - (4 X 2) = 8&quot;. Both forms give zero chance at the same garrison.</p>
+<p><code>P = [(F + T) * Cc * H - G * (Cty / Cte)] / D</code> (the owner's ruling of 2026-10-20, <strong>superseded on 2026-11-12</strong> by the binary above). Here the ratio scales the garrison, as in Soren's worked example &quot;16 - (4 X 2) = 8&quot;. Both forms give zero chance at the same garrison. The binary confirms the calculators' shape (the ratio multiplies the influence, not the garrison) and adds the &quot;first two tiles&quot; rule, the cap of 10, the x4 cap on the ratio, integer math and the strict &gt; 0 test.</p>
 <p>Sources:</p>
 <ul>
 <li>Dan Magaha (Firaxis), https://forums.civfanatics.com/threads/culture-flipping-exposed.14337/. He describes the terms but not the arithmetic.</li>
@@ -4426,6 +4511,7 @@ The code reading postdates alexman's article and is the more exact source for th
 </li>
 </ul>
 <h4 id="culture-where-our-implementation-c7enginec7gamedatacultureflipcs-stands-against-the-sources">Where our implementation (<code>C7Engine/C7GameData/CultureFlip.cs</code>) stands against the sources</h4>
+<p>Since 2026-11-12 the engine follows the binary's formula above. Earlier rows that described the community model are superseded.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -4438,81 +4524,111 @@ The code reading postdates alexman's article and is the more exact source for th
 <tbody>
 <tr>
 <td>Formula shape and terms</td>
-<td>as above</td>
-<td>Same formula; F counts only that civ's nationals, resisters twice; T counts tiles within <code>MaxRankOfWorkableTiles</code> (21 by default, excluding the city tile)</td>
-<td>Matches.</td>
+<td>Binary (above)</td>
+<td>Binary: <code>max(T-2,0)</code> + nationals + resisters, cap 10, then the multipliers in the binary's order in integer math</td>
+<td>Matches the binary. T counts tiles within <code>MaxRankOfWorkableTiles</code> (21 by default, excluding the city tile).</td>
 </tr>
 <tr>
 <td>Where Cte/Cty applies</td>
-<td>Flip Calc and the Babylon II calculator (Chieftess, https://forums.civfanatics.com/threads/babylon-ii-civ3-culture-flip-calc.53181/ #1, &quot;P=[(F+T)<em>Cc</em>H*(Cte/Cty) - G]/D&quot;) multiply influence. Soren's example &quot;16 - (4 X 2) = 8&quot; instead scales the garrison.</td>
-<td>Scales the garrison by Cty/Cte (owner's ruling)</td>
-<td>Same zero point, but different slope when the ratio is far from 1. Flagged in code.</td>
+<td>Binary: on the influence, x4 at most, <code>(B+1)*S/(A+1)</code> otherwise</td>
+<td>Same</td>
+<td><em>Superseded:</em> the 2026-10-20 ruling that the ratio scales the garrison.</td>
 </tr>
 <tr>
-<td>Integer truncation of Cte/Cty</td>
-<td>Fitz speculated truncation (51715-3 #78); unconfirmed. DaveMcW's HTML Flip Calc 1.0 (https://forums.civfanatics.com/attachments/flipcalc1-0-html.34465/, from thread 53228) keeps it real-valued: <code>var P = ( (F + T) * Cc * H * CR - G ) / D</code>, with <code>CR</code> the enemy's culture over yours and no <code>Math.floor</code>. Its distance factor is a radio choice of 4, 2, 1, .5 or .25 (<code>D = 2000 * GetRadio(...)</code>), and it compounds over turns with <code>1 - Math.pow(1-P, turns)</code>.</td>
-<td>Real-valued</td>
-<td>UNVERIFIED (both calculators are community models).</td>
+<td>Integer truncation</td>
+<td>Binary: integer arithmetic throughout</td>
+<td>Integer</td>
+<td>Resolved.</td>
+</tr>
+<tr>
+<td>Garrison</td>
+<td>Binary: military land units of any owner x <code>DIFF+0x78</code></td>
+<td>Units with attack &gt;= 1 and defence &gt;= 1 (and armies holding one), any owner, x <code>Difficulty.MilitaryLaw</code></td>
+<td>Which units count as &quot;military&quot; (count mode 4) is our reading of Magaha.</td>
 </tr>
 <tr>
 <td>Distance metric</td>
-<td>Magaha: &quot;I would assume … pathfinding&quot;. Calculators use max+½min straight-line distance.</td>
-<td>Straight-line max+½min</td>
-<td>Disputed; flagged in code.</td>
+<td>Binary: <code>max - ((sum/2 - min) + 1)/2</code></td>
+<td>Same, integer</td>
+<td><em>Superseded:</em> real-valued max+½min. Pathfinding (Magaha's hedge) is ruled out.</td>
+</tr>
+<tr>
+<td>Missing capital</td>
+<td>Binary: R = 2000 if either capital is missing</td>
+<td>Same</td>
+<td><em>Superseded:</em> d capped at 4 (R = 8000) for a civ without a capital.</td>
 </tr>
 <tr>
 <td>Propaganda as a flip factor</td>
 <td>The Civilopedia lists &quot;The application of propaganda by the other civilization&quot; as making defection more likely</td>
 <td>Not modelled (propaganda handled as its own mission)</td>
-<td>Possibly only the propaganda mission itself, not a modifier. UNVERIFIED.</td>
+<td>Not in the binary's flip routine.</td>
 </tr>
 <tr>
 <td>Capitals</td>
-<td>No source exempts them; d is capped at 4. DeepO (62844 #16) had &quot;never heared of a capital flipping&quot;.</td>
-<td>Allowed, D = 8000</td>
-<td>UNVERIFIED either way.</td>
+<td>Binary: the owner's capital is skipped</td>
+<td>Never flip</td>
+<td>Resolved.</td>
+</tr>
+<tr>
+<td>Cooldown</td>
+<td>Binary: <code>City_SetFlipCooldown</code>; 10 on founding, flip or peaceful transfer, 1 on conquest, raised for other owners' cities within 76 offsets</td>
+<td><code>City.flipCooldown</code> (saved), counted down by each round's check</td>
+<td>The 76 offsets: rank &lt;= 4 plus the first 15 of rank 5 in our spiral order (Civ3's order within the ring is unknown).</td>
+</tr>
+<tr>
+<td>capitalLostTimer</td>
+<td>Binary: a float replacement for S, formula not recovered</td>
+<td>Not implemented</td>
+<td>Open.</td>
 </tr>
 <tr>
 <td>Refusal</td>
 <td>script.txt: the receiver may &quot;Rebuff the rebels&quot;; the AI may refuse too</td>
-<td>Not checked in this pass</td>
+<td>Human asked; AI refuses an ally's city (heuristic)</td>
 <td>See &quot;The receiving civ can refuse a flip&quot;.</td>
 </tr>
 <tr>
 <td>Dead civs</td>
-<td>Players never saw a flip to a destroyed civ (39825-2 #35, 39825-5 #130)</td>
-<td>Not checked in this pass</td>
-<td>Dead civs should be skipped.</td>
+<td>Binary: only active civs are candidates</td>
+<td>Defeated civs and barbarians skipped</td>
+<td>Matches.</td>
 </tr>
 <tr>
 <td>Courthouse</td>
 <td>Civilopedia: courthouse resists <em>propaganda</em> only</td>
 <td>No effect on flips</td>
-<td>Consistent with sources.</td>
+<td>Consistent with the binary.</td>
 </tr>
 <tr>
 <td>Order of rolls among several rivals</td>
-<td>No source</td>
-<td>Likeliest first</td>
-<td>UNVERIFIED.</td>
+<td>Binary: slot order, first success wins</td>
+<td>Player order, first success wins</td>
+<td><em>Superseded:</em> likeliest first.</td>
 </tr>
 <tr>
 <td>Free defender type</td>
 <td>&quot;The 'capturing' civ gets one free defender in the city&quot; (Halcyon, https://forums.civfanatics.com/threads/cultural-conversion-question.87425/ #2, re-fetched). A city cut off from the AI capital gets &quot;only … a Rifleman at best&quot; (anarres, 61562 #6).</td>
 <td>Best-defence buildable land unit</td>
-<td>Consistent if &quot;buildable&quot; means buildable in that city with its own resource connections. Exact type UNVERIFIED.</td>
+<td>Exact type UNVERIFIED.</td>
 </tr>
 <tr>
 <td>WLTKD and disorder</td>
-<td>×0.5 and ×2</td>
+<td>Binary: x2, then /2 after the culture scaling</td>
 <td>Same</td>
-<td>Matches. Civilopedia adds that &quot;prolonged&quot; disorder leads to defection; no extra factor is known.</td>
+<td>Matches.</td>
 </tr>
 <tr>
 <td>Fascism, Retain Culture, assimilation</td>
 <td>Change F and the culture totals over time</td>
 <td>Inputs only</td>
 <td>Make sure F, the city memory and Cte/Cty follow assimilation, Fascist xenophobia and capture rules (§3.10, §3.14).</td>
+</tr>
+<tr>
+<td>Timing</td>
+<td>Binary: at the start of each city's processing, in its owner's turn</td>
+<td>Once per round, after every player has played</td>
+<td>Kept from before.</td>
 </tr>
 </tbody>
 </table></div>
@@ -4554,10 +4670,10 @@ The code reading postdates alexman's article and is the more exact source for th
 <p>It is not a difference between the final patches. BIQ-V (1.29f) and BIQ-PTW (1.27f) have the same culture values as C3C for every wonder (Great Library 6, Sistine 6, Shakespeare 8, Newton 6, Cure for Cancer 3, JS Bach 6, Hoover 2; the shared buildings match too). The CFC page and the manual chart must reflect an earlier patch or an error. The BIQ values are the defaults in all three final versions.</p>
 </li>
 <li>
-<p><strong>Distance for flips.</strong> Pathfinding distance (Magaha, hedged: &quot;I would assume this is measured in tiles&quot;) vs straight-line max+½min distance (the calculators, and the border metric in §3.10).</p>
+<p>~~<strong>Distance for flips.</strong>~~ <em>Resolved 2026-11-12 by the binary:</em> a straight-line tile distance, <code>max - ((sum/2 - min) + 1)/2</code> (§3.15).</p>
 </li>
 <li>
-<p><strong>Where Cte/Cty applies in the flip formula</strong> (see the table above). The engine follows the owner's ruling.</p>
+<p>~~<strong>Where Cte/Cty applies in the flip formula.</strong>~~ <em>Resolved 2026-11-12 by the binary:</em> on the influence, capped at x4 (§3.15). The owner's 2026-10-20 ruling (on the garrison) is superseded.</p>
 </li>
 <li>
 <p><strong>Assimilation.</strong> The BIQ ships 1–4% chances (§3.14), and the Civilopedia describes assimilation. Two editor tests saw none, and the engine follows the owner's ruling that it never happens.</p>
@@ -4583,11 +4699,11 @@ The code reading postdates alexman's article and is the more exact source for th
 <li>What the civ-wide culture levels (Lvl. Multiplier: 1000, 2000 … 32000) do besides the labels.</li>
 <li>How much AI attitude depends on cultural opinion.</li>
 <li>The &quot;less than half the leader's culture&quot; condition for culture victory.</li>
-<li>Flip items: the order of rival rolls, whether capitals can flip, the free defender's exact type, propaganda as a flip modifier, integer truncation of the culture ratio, and how the AI decides to refuse a flip.</li>
+<li>Flip items: the free defender's exact type, how the AI decides to refuse a flip, and the floating-point flip formula used while <code>capitalLostTimer</code> is set (the turn after a civ loses its capital; not recovered from the binary, not implemented). The order of rolls, capitals, integer math and the cooldown are resolved by the binary (§3.15).</li>
 <li>Which nationality a drafted unit or citizen has, and whether foreign nationals are drafted or sacrificed first. Toasty (base game) says only your own nationals can be drafted; this is unconfirmed.</li>
 <li>Whether specialists count as content for the WLTKD &quot;happy vs content&quot; test.</li>
 <li>Whether WW points from different enemies are summed before the level is applied (<em>C3X-THREAD:</em> the anarchy test divides total WW by the number of contacts, §3.5; the per-city unhappiness rule is still not shown), or applied per enemy and then summed. The article and Larkin (for war happiness) say per enemy, rounded down, then added. MadScot (61628 #2, Aug 2003) said instead that &quot;the total active WWP for all civs is compared to the threshold values&quot;. Third round, code: the 1.22 player record stores war weariness per opponent, <code>int war_weariness[32];</code> in <code>struct Leader</code> (C3X's header for the exe, https://github.com/maxpetul/C3X/blob/master/Civ3Conquests.h). So the points are kept per enemy. That fits the per-enemy model but does not prove how the level is applied, since the code that reads the array is not published.</li>
-<li>Code-level field names that bear on this section (third round, same header, names given by C3X's reverse engineering, no logic): each city has <code>turns_of_flip_immunity</code>, so the stock game keeps a per-city timer during which the city can't flip (this fits &quot;a newly-captured town will <em>never</em> flip on the first interturn&quot;; the length is unknown). Each city has <code>Total_Cultures[32]</code>, a per-civ culture total, which is the city's memory of every civ's culture behind the flip formula's Cc term (C3X's culture code adds to <code>Total_Cultures[civ_id]</code> of the owner). The city's unhappiness breakdown has separate percentages for no reason, crowding, war weariness, &quot;Agresssion&quot; (the mother-country aggression term), propaganda, draft, oppression (pop rush) and this-city and other-city improvements, plus <code>UnhappyFacesDueToPropaganda</code>, <code>UnhappinessTurnsFromPopRushing</code>, <code>DraftCount</code> and <code>UnhappyTurnsDueToDrafting</code>. So mother-country aggression and enemy propaganda are separate unhappiness causes in the engine.</li>
+<li>Code-level field names that bear on this section (third round, same header, names given by C3X's reverse engineering, no logic): each city has <code>turns_of_flip_immunity</code>, so the stock game keeps a per-city timer during which the city can't flip (this fits &quot;a newly-captured town will <em>never</em> flip on the first interturn&quot;; the binary gives the lengths, 10 and 1, §3.15). Each city has <code>Total_Cultures[32]</code>, a per-civ culture total, which is the city's memory of every civ's culture behind the flip formula's Cc term (C3X's culture code adds to <code>Total_Cultures[civ_id]</code> of the owner). The city's unhappiness breakdown has separate percentages for no reason, crowding, war weariness, &quot;Agresssion&quot; (the mother-country aggression term), propaganda, draft, oppression (pop rush) and this-city and other-city improvements, plus <code>UnhappyFacesDueToPropaganda</code>, <code>UnhappinessTurnsFromPopRushing</code>, <code>DraftCount</code> and <code>UnhappyTurnsDueToDrafting</code>. So mother-country aggression and enemy propaganda are separate unhappiness causes in the engine.</li>
 </ul>
 
 	<p class="top"><a href="#top">Back to the top</a></p>
@@ -4651,6 +4767,7 @@ The code reading postdates alexman's article and is the more exact source for th
 <li><strong>Receiving the tech you are researching.</strong> MANUAL p.123 — &quot;If by chance you're given the civilization advance your scientists are currently researching, your Science Advisor immediately switches the research effort to a new topic of your choice.&quot; README-V (1.16f): &quot;Traded advances that cause an era transition, now allows the player to select the advance to research in the new era.&quot; Whether the stored beakers survive is disputed (Disputed, item 9).</li>
 <li><strong>Theory of Evolution discards stored beakers.</strong> https://forums.civfanatics.com/threads/theory-of-evolution-toe.60765 (Gengis Khan) — &quot;All beakers stored when the ToE is completed are lost.&quot;</li>
 <li><strong>Research is applied at turn start.</strong> Pedia GCON_Research — &quot;At the start of each turn, the science output of each city is added to the research project currently in progress&quot;.</li>
+<li><strong>A tech is learned the turn after it is paid for (binary finding).</strong> Perez's decompile of the Conquests executable (<code>doc/perez-findings/Civ3_Findings.md</code>, Round 2b &quot;Research&quot;): &quot;a tech is gained on the turn <em>after</em> progress &gt;= cost&quot;; <code>Player_GetTurnsToResearch</code> = ceil(remaining/bulbs), 9999 with no bulbs. The owner ruled on 2026-11-12 that this finding is authoritative. Engine reading: at each turn's processing the tech already paid for is learned first, then that turn's beakers go to the next tech (so no beakers are lost to the delay, and the excess over the cost is still lost); the turns shown to the player count that extra turn. TimTheEnchanter's description above, of the completing city's excess being lost and later cities feeding the next tech, is not modelled.</li>
 <li><strong>C3C scientists.</strong> https://forums.civfanatics.com/threads/civ3-conquests-additions-changes-list.104294/ (Arathorn) — &quot;Scientists now produce 3 beakers per turn instead of 1.&quot;</li>
 </ul>
 <h3 id="science-44-eras-required-vs-optional-techs">4.4 Eras: required vs optional techs</h3>
@@ -7305,9 +7422,16 @@ v1.29f: &quot;Fixed diplowin loophole involving renegotiating peace which allowe
 does the AI ask for peace (Soren?)&quot;,
 https://codehappy.net/apolyton/threads/41866-1.htm, post #27, Feb 11 2002,
 vanilla): &quot;The AI's willingness to discuss peace terms depends on&quot; &quot;how long
-the war has lasted&quot; and &quot;how much it is winning or losing the war.&quot; Also:
-&quot;the length of time factor is there to prevent people from war-jacking the
-AI&quot;. The minimum length is not given.</li>
+the war has lasted&quot; and &quot;how much it is winning or losing the war.&quot; He
+goes on: &quot;In other words, the longer the war has lasted and the more
+battles/cities/whatever the AI has lost relative to you, the more willing it
+will be to go to the negotiating table.&quot; Also: &quot;the length of time factor is
+there to prevent people from war-jacking the AI&quot;. So winning and losing is
+judged by what each side has lost in the war, not by the size of the
+armies. The minimum length, and how the two factors combine, are not given.
+Players in the same thread: Harovan (#3), the AI often asks for peace &quot;when
+it has no offensive units left&quot;; solo (#10), &quot;The number of turns since a
+war starts is definitely a factor.&quot; (re-read 2026-10-31)</li>
 <li><strong>The AI accepts peace under threat only if it is losing.</strong> <code>diplomacy.txt</code>
 <code>AIPEACETREATYTHREAT</code> (reply to &quot;Our troops approach your cities&quot;): &quot;Fool! Do
 you think we are frightened of your puny soldiers? Well, as fate would have
@@ -7887,7 +8011,39 @@ longer trades during the players turn.&quot;</p>
 <code>AIWEAKREJECT</code>/<code>AINEUTRALREJECT</code>/<code>AISTRONGREJECT</code>/<code>AITOTALREJECT</code>. Quotes:
 &quot;This deal will probably be acceptable.&quot;, &quot;We're getting close to a deal
 here.&quot;, &quot;I doubt they will accept this proposal.&quot;, &quot;They will probably be
-insulted by this deal.&quot;, &quot;They would never accept such a deal.&quot;</p>
+insulted by this deal.&quot;, &quot;They would never accept such a deal.&quot; Players
+quote the advisor so (wervdon, CFC &quot;When the AI refuses a deal that is too
+good&quot;, https://forums.civfanatics.com/threads/when-the-ai-refuses-a-deal-that-is-too-good.17044/:
+&quot;They would never accept such a deal!&quot;). No source gives the value gaps
+between the levels (OpenCiv3's are HEURISTIC, see CounterOfferAI).</p>
+</li>
+<li>
+<p><strong>diplomacy.txt's layout (read from the file).</strong> A label's <code>#civ 1</code> gives
+each civ its own group of lines, in the BIQ's RACE order (#AIFIRSTCONTACT
+has 32 lines, one per race; line 21 is the Celts' &quot;Céad Míle Fáilte&quot;, line
+29 the Dutch &quot;House of Orange&quot;); <code>#mood 1</code> or <code>#power 1</code> splits a group in
+three; <code>#random n</code> is the lines in each. So the reject labels have 192 = 32
+x 3 x 2 lines and #AICOUNTERPEACE 36 = 3 x 12. The three mood sets read
+friendly, then neutral, then hostile (UNVERIFIED which attitudes map to
+which). Placeholder numbers differ per label; the comments above each label
+say what they stand for.</p>
+</li>
+<li>
+<p><strong>The AI's counter-offers leave it a margin.</strong> Qitai (CFC &quot;A small trick to
+keep AI happy&quot;, Civ3, Jun 2003,
+https://forums.civfanatics.com/threads/a-small-trick-to-keep-ai-happy.57086/):
+&quot;Usually they give 10%-15% more of what they offer&quot;, and &quot;The limit is near
+when you find they are not giving everything they have&quot;. BiggN (Apolyton
+43227, &quot;Won't the AI offer anything?&quot;): asked what it would give for a map,
+the AI offered &quot;the 20-40 gold that they have in stock&quot;, sometimes with furs
+or silk. Counters can be inconsistent: Cleo refused a deal she had herself
+offered (Pyrodrew, Apolyton 43582, &quot;AI diplomacy flaws&quot;). The human's asks
+are <code>#USERASKFORCOUNTER</code> (&quot;What do you want for $GIVE0?&quot;) and
+<code>#USERASKFOREXCHANGE</code> (&quot;Would you care to offer something in exchange for
+$GIVE0?&quot;); the answers <code>#AICOUNTERPEACE</code> (&quot;How about this?&quot;) and
+<code>#AINOCOUNTERPEACE</code> (&quot;Regrettably, we don't see how a deal could be worked
+out...&quot;). UNSOURCED: the order the AI fills a counter-offer beyond gold
+first.</p>
 </li>
 <li>
 <p><strong>Selling techs for large GPT can drain the AI economy for 20 turns.</strong>
@@ -8055,10 +8211,59 @@ that &quot;the AI will only ask them to leave if it can see them&quot;.
 SayHayKid (post-16605848, page-101 #2017): (paraphrase from a summarised fetch) &quot;In standard game you
 can enter, but the other Civ will ask you to remove your forces.&quot; These are
 play reports, not tests.</li>
+<li><strong>The whole exchange, in Civ3's words (C3C <code>diplomacy.txt</code>, read
+2026-10-31).</strong> The AI's warning is <code>AIBORDERWARNING</code> (lines naming the
+AI's city near the troops, &quot;$CITY3&quot;); its &quot;leave or declare war&quot; is
+<code>AIBORDERWAR</code> (three lines; there &quot;$CIVNAME1&quot; and &quot;$CIVADJ2&quot; are the
+AI's own, per the file's comment). The human's answers: <code>USERWILLRETREAT</code>
+(&quot;We apologize for the mistake. We will move our troops out of your
+territory.&quot;), <code>USERWILLRETURNHOME</code> (&quot;Our mistake.&quot; &quot;&lt;Your troops will move
+automatically.&gt;&quot;) and <code>USERWAR</code> (&quot;That's it! Prepare for WAR!&quot;). The AI's
+replies on compliance are <code>AIDONTTEST</code> and <code>AIOVERLOOK</code> (&quot;Good. $CIVNAME1
+shall overlook your blunder for now.&quot;). The human's own demands are
+<code>USERBORDERWARNING</code> (&quot;Your forces are within our borders! You must
+withdraw them.&quot;) and <code>USERBORDERWAR</code>, answered by <code>AIWILLRETREAT</code> and
+<code>AIWILLRETURNHOME</code>. Which answers go with which prompt is inferred from the
+pairing of the names (WARNING/RETREAT, WAR/RETURNHOME) and the
+&quot;&lt;Your troops will move automatically.&gt;&quot; note: UNVERIFIED against a
+screenshot. <code>AIBORDERWARNING</code> and <code>AIDONTTEST</code> are marked &quot;#civ 1 #mood 1&quot;
+and have about 93 lines, three per civ, so Civ3 seems to pick a line by
+the AI's civ and mood (UNVERIFIED reading of the header).</li>
+<li><strong>Engine ruling (owner, 2026-10-31): the AI makes these demands of humans,
+in Civ3's form</strong> (warning, then leave or declare war the next turn; the AI
+never declares war over it itself). This reverses the owner's ruling of
+2026-10-22, under which an AI never told a human to leave.</li>
 <li><strong>When the &quot;leave or declare war&quot; option appears is unknown.</strong> Apolyton
 55198 (Jul 2002, 1.21f) has guesses only. Hurricane: &quot;The exact number of
 units required is still unresolved, AFAIK.&quot; Fitz: &quot;Contacting a
 settler/worker never brings up the war version of this demand.&quot;</li>
+<li><strong>Engine ruling (owner, as in GBiebs/OpenCiv3 9999221c): on peace, each
+side's units in the other's territory are moved out at once,</strong> by the same
+teleport as an ejection. The manual's peace terms (6.5: not to &quot;even enter
+the other's territory with military units&quot;) support it, but no Civ3 source
+was found that describes units moving on signing itself. Between two
+humans it doesn't happen (owner's ruling, 2026-11-13: &quot;That's something
+that doesn't happen in multiplayer (at least not with humans). Maybe it's
+an AI only mechanic&quot;). See open question 12.</li>
+<li><strong>A city may be founded inside another civ's borders, and at peace that is
+an act of war (community).</strong> Inverse Icarus (Apolyton &quot;combat settlers&quot;,
+https://apolyton.net/forum/civilization-series/civilization-iii/126826-combat-settlers
+#1, Mar 2004): &quot;Building a city in another civilizations land is an act of
+war, but it can be done.&quot; CommandoBob (CFC &quot;Anybody seen this?&quot;,
+https://forums.civfanatics.com/threads/anybody-seen-this.325883 #3, Jun
+2009): &quot;If you build a city inside someone else's border, and you are at
+peace, the act of building a city is considered an act of war&quot;, and
+&quot;you'll get a pop-up from the Foreign Advisor asking you to wimp-out and not
+build the city&quot; (that is <code>script.txt</code> <code>DECLARE_WAR</code>, &quot;this will cause war
+with the $CIVADJ0 people&quot;). wilbill (CFC &quot;other civs encrouching on my
+borders&quot;, https://forums.civfanatics.com/threads/other-civs-encrouching-on-my-borders.113953
+#17): &quot;Actually you can, but it's considered a declaration of war with the
+AI&quot;; Brain (#2): &quot;possible, but only if they are at war with you&quot;. Against:
+Grogs (#3): &quot;You can't build a city within another nation's borders&quot;;
+Zanzin (Apolyton 126826 #7, C3C) found the option missing in one game.
+The AI doesn't do it: SJ Frank (113953 #8): &quot;they will never settle on your
+land, not even during war&quot;; eldar (#20): except when &quot;reduced to a single
+settler, they will settle in place (if they can)&quot;. See open question 13.</li>
 </ul>
 <h3 id="diplomacy-611-espionage">6.11 Espionage</h3>
 <ul>
@@ -8186,6 +8391,39 @@ Elite 75%.</li>
 Technology&quot;
 (https://forums.civfanatics.com/threads/steal-technology.232487/post-5709659).
 Jazzmail, quote: &quot;You have to multiply the values in the table by 0.8.&quot;</p>
+</li>
+<li>
+<p><strong>Binary finding: the 80% roll is for the two thefts only, and a
+successful spy can still be exposed.</strong> Perez's decompile of the Conquests
+executable (<code>doc/perez-findings/Civ3_Findings.md</code>, Round 2d &quot;Espionage&quot;).
+The owner ruled on 2026-11-12 that this finding is authoritative.</p>
+<ul>
+<li>Success roll <code>Rand(100) &lt; successPct</code>; failing it is being caught.
+&quot;Second roll for Steal Tech and Steal World Map: after a successful first
+roll, <code>Rand(100) &lt; 80</code> completes the mission; the remaining 20% give
+&quot;mission failed&quot; without being caught.&quot; <em>Superseded:</em> the study's &quot;80% if
+not caught&quot; for every caught-able mission. Steal Plans, Sabotage
+Production and Expose Enemy Spy use the success roll alone, so their
+chance is the escape table itself (regular spy 60/75/85).</li>
+<li>&quot;Exposed afterwards (the spy is lost even though the mission worked):
+Steal Plans 10%, Sabotage Production 20%, Expose Mole 10%.&quot; Civ3's own
+messages for it are in <code>script.txt</code>
+(#ESPIONAGE_MISSION_STEAL_PLANS_SUCCESS_EXPOSED, &quot;However, our agent was
+caught and executed. $TITLE1 $LEADER2 is not pleased.&quot;;
+#ESPIONAGE_MISSION_SABOTAGE_PRODUCTION_SUCCESS_EXPOSED;
+#ESPIONAGE_MISSION_EXPOSE_MOLE_SUCCESS_EXPOSED). The engine counts the
+exposure as an incident because of the &quot;not pleased&quot; line (UNVERIFIED).</li>
+<li>&quot;The gold is charged first, always, and never refunded.&quot;</li>
+</ul>
+</li>
+<li>
+<p><strong>Binary finding: the final price</strong> (same source and ruling):
+<code>((2*size - nativesOfSpyCiv + 1) * (cost + (sizeClass+1)*DAT_009e5ce4)) / (2*size + 1)</code>, so a city full of the spy civ's own citizens is much cheaper.
+<code>(sizeClass+1)</code> is the study's &quot;level&quot;. The constant <code>DAT_009e5ce4</code> is not
+named by the decompile; the engine takes it to be the study's &quot;dist&quot; (the
+editor help above lists &quot;the distance of the target&quot; and &quot;the ratio of
+citizens between the initiating civ and the target civ&quot; among the
+modifiers). UNVERIFIED.</p>
 </li>
 <li>
 <p><strong>Plant Spy modifiers by agent level</strong> (Oystein, CFC 97042 page 3, Mar
@@ -8353,6 +8591,19 @@ AI propaganda attempt and spy plants. TimBentley (CFC 97042 page 4, Apr
 p.~157: &quot;Be aware that enemies can use all the same techniques against your
 civilization as you use against theirs.&quot;</p>
 </li>
+<li>
+<p><strong>How often the AI spies (binary finding).</strong> Perez's decompile
+(<code>doc/perez-findings/Civ3_Findings.md</code>, Round 2d, <code>AI_ConsiderEspionage</code>;
+authoritative per the owner's 2026-11-12 ruling): each turn, per civ,
+<code>Rand(range)</code> with range 200000, 20000, 2000, 200, 20 for relationship
+level 0..4, halved with an embassy (or &quot;a positive counter&quot;); 0-1 steal
+tech, 2 steal map, 3 steal plans, 4-5 propaganda, 6-7 sabotage, 8-9 expose
+mole; only allowed missions, and never one the target's government is
+immune to. The decompile does not decode which relationship gives which
+level. Engine reading (HEURISTIC): the AI's attitude, Gracious 0 to Furious
+4, so a furious AI with an embassy tries a mission every turn and a
+cautious one about 1 turn in 100.</p>
+</li>
 </ul>
 <h3 id="diplomacy-612-united-nations-brief">6.12 United Nations (brief)</h3>
 <ul>
@@ -8364,9 +8615,19 @@ elected, a candidate must win a majority of all votes.&quot;</li>
 candidates.&quot; A civ qualifies if it &quot;have built the UN&quot;, or controls &quot;at
 least 25% of the world's territory&quot;, or &quot;at least 25% of the world's
 population&quot;. If only one civ is eligible, &quot;the second candidate is the
-civilization with the largest population.&quot;</li>
-<li><strong>The UN owner decides whether to hold the vote, every 11 turns.</strong> Source:
-CivFanatics FAQ. Quote: the choice &quot;comes around every 11 turns&quot;. Also
+civilization with the largest population.&quot;
+<ul>
+<li><strong>Binary finding: more than 25%.</strong> Perez's decompile of the Conquests
+executable (<code>doc/perez-findings/Civ3_Findings.md</code>, Round 2 &quot;Victory
+conditions&quot;): candidates &quot;own a United-Nations-class wonder ... or more
+than 25% of land or population&quot;. The owner ruled on 2026-11-12 that this
+finding is authoritative. <em>Superseded:</em> the Civilopedia's &quot;at least 25%&quot;.</li>
+</ul>
+</li>
+<li><strong>The UN owner decides whether to hold the vote, every 10 turns.</strong> Binary
+finding (same source and ruling): &quot;vote every 10 turns&quot;. <em>Superseded:</em> the
+CivFanatics FAQ's &quot;comes around every 11 turns&quot;, and Turner's &quot;every 11
+turns&quot; below. Also
 <code>script.txt</code> <code>DIPLOVICTORYVOTEOPTION</code>: &quot;Would you like to hold elections for
 UN Secretary-General?&quot; and &quot;Election was inconclusive; no majority was
 found.&quot;</li>
@@ -8608,6 +8869,16 @@ demand comes on the second turn, and only for units the AI can see.)</li>
 <li><strong>Embassy-granting wonder</strong> (Marco Polo's Embassy): its presence and
 effect per version were not checked here. It belongs to the wonders
 section.</li>
+<li><strong>Whether signing peace itself moves units out of the other's territory.</strong>
+The engine does when an AI is one of the two, not between humans
+(owner's rulings, 6.10). Civ3 sources only describe units
+teleported out when told to leave; none was found for the signing. A test
+in Civ3 (make peace with units inside the AI's borders) would settle it.</li>
+<li><strong>Founding a city inside another civ's borders.</strong> The engine follows the
+community reports (6.10): allowed; at peace the Foreign Advisor asks
+(<code>DECLARE_WAR</code>) and founding declares war; the AI never does it. Two
+reports say it is impossible; Zanzin (C3C) saw the option missing once,
+possibly for another reason (spacing, terrain). Unverified in the game.</li>
 </ol>
 
 	<p class="top"><a href="#top">Back to the top</a></p>
@@ -9183,6 +9454,13 @@ PEDIA <code>#TERR_Ocean</code>: &quot;... until the discovery of Navigation or M
 <li>Sullla, https://sullla.com/Civ3/strat7.html: forests &quot;cannot be irrigated or mined, and they therefore get no benefit from rails.&quot; Deserts &quot;with railroads can actually manage 2 food&quot;.</li>
 <li><strong>Working rule:</strong> +1 food on an irrigated tile and +1 shield on a mined tile. No bonus on an unimproved or forest tile. A competing reading exists (Disputed).</li>
 </ul>
+<h4 id="map-44-worker-automation-commands">4.4 Worker automation commands</h4>
+<ul>
+<li><strong>The commands and their keys.</strong> LABELS <code>#UNIT_ACTIONS</code>: &quot;Road to (Ctrl-R)&quot;, &quot;Rail to (Ctrl-Shift-R)&quot;, &quot;Automate:^Build Trade (Ctrl-N)&quot;, &quot;Automate:^Irrigate to Nearest City (Ctrl-I)&quot;, &quot;Automate:^Clear Forest (Shift-F)&quot;, &quot;Automate:^Clear Wetlands (Shift-W)&quot;, &quot;Automate:^Clear Damage (Shift-D)&quot;, &quot;Automate:^This City Only (Shift-I)&quot;, &quot;Automate:^No (A)ltering (Shift-A)&quot;, &quot;Automate:^No Altering/This City Only (Ctrl-Shift-I)&quot;. Each has a cell in the unit buttons (NormButtons.PCX, in the same order). LABELS also has the preference &quot;Show Advanced Unit Action Buttons&quot;; that it is what shows these buttons is an engine reading (UNVERIFIED).</li>
+<li><strong>What they do.</strong> PEDIA <code>#GCON_Worker_Jobs</code>: Build Trade Network &quot;giving it the task of linking all cities to your capital city&quot;; Irrigate to Nearest City &quot;the task of irrigating the nearest city&quot;; Clear Forest &quot;clearing all nearby forests&quot;; Clear Wetlands &quot;all nearby jungle and/or marsh&quot;; Clear Damage &quot;all nearby pollution, including craters and fallout from a volcanic eruption&quot;; This City Only &quot;to improve the nearest city&quot;. <code>#GCON_Worker_Jobs_Advanced</code>: No Altering &quot;automated tasks that do not change existing tile improvements&quot;; Road to / Rail to &quot;Builds a road [railroad] to a particular destination.&quot; The hotkey list (<code>#GCON_Hotkeys_Units</code>) gives other names: &quot;Build Road/Rail Net Ctrl-N&quot;, &quot;Irrigate to city Ctrl-I&quot;, &quot;Improve Nearest City Shift-I&quot;, &quot;Improve Nearest City/Without Altering Ctrl-Shift-I&quot;, &quot;Automate Worker (virgin terrain) Shift-A&quot;.</li>
+<li><strong>With nothing left, the worker stops.</strong> tjs282 (C3X-THREAD p156 #3108): with no pollution left, &quot;any Workers on mop-up duty just go to sleep&quot;.</li>
+<li><strong>Engine reading (unsettled points, see open questions):</strong> &quot;nearby&quot; is taken as within our borders; &quot;nearest city&quot; is chosen when the order is given; Build Trade lays roads only, from each city cut off from the capital toward it; Irrigate to city irrigates each tile on the way from the worker to the city, and does not replace a mine; No Altering skips any job that replaces an improvement, or plants forest over irrigation or a mine.</li>
+</ul>
 <hr />
 <h3 id="map-5-worker-job-times">5. Worker job times</h3>
 <h4 id="map-51-base-turns-tfrm-turns-to-complete">5.1 Base turns (TFRM &quot;Turns to Complete&quot;)</h4>
@@ -9718,6 +9996,8 @@ The order is luxuries, then strategic resources, then bonus resources:</li>
 <li><strong>Flintlock confirms the bug and calls it unintended (C3X-THREAD, code reading).</strong> (post-16693789, page-118 #2346): &quot;the original developers called the wrong function.&quot; (post-16695019, #2354): &quot;The game simply checks for tech #8, which is the ninth tech in the list since the first one is #0.&quot; (Writing in the stock rules, as C3X-INI says.) / &quot;the original developers did not intend for it to work like that.&quot; Fixing it &quot;causes a lot more disease under the standard rules&quot; (post-16696797, page-119 #2363), since flood plains then stay unhealthy until Sanitation. Civinator (post-16955706, page-183 #3643): &quot;In original C3C you only have to learn Writing.&quot; haluu (post-16343544, page-51 #1020) saw the Sanitation flag fail to stop flood-plain disease. The intended rule (Sanitation, as PEDIA says) is the one to follow; the engine does not reproduce the Writing bug. tjs282 (post-16955698, #3642): (paraphrase from a summarised fetch) &quot;The pop-loss happens simply because the disease-causing terrain is (still) in the BFC.&quot;</li>
 <li><strong>Only fortified units die of disease (tested).</strong> Brain, https://forums.civfanatics.com/threads/death-by-jungle-fever.113653/ (C3C, Chieftain, Mar 2005): 50 warriors fortified in jungle lost 20 to disease over 510 turns (gaps of 3 to 73 turns, average 25.6). Then: &quot;I also ran the test with unfortified (but not moving) units and none of the 50 warriors had died after 200 turns.&quot; This matches PEDIA (&quot;Military units that fortify in these terrains are susceptible to disease&quot;).</li>
 <li><strong>Cities lose two citizens (community).</strong> CIVWIKI <code>Krankheit (Civ3)</code> (rev. 50341, 2014): a city with disease terrain in its radius and at least two citizens &quot;tötet diese stets <strong>zwei</strong> Bevölkerungspunkte, soweit möglich&quot; (&quot;always loses two population points, if possible&quot;), one in each of two consecutive turns. The chance is &quot;auf ca. 1% geschätzt&quot; (&quot;estimated at about 1%&quot;). morchuflex (CFC 102771, 2005): &quot;you always get exactly two turns of disease in your city, losing 2 citizens&quot; and &quot;abstaining from working floodplain tiles does NOT stop the disease.&quot; HellboundHeathcliff, https://forums.civfanatics.com/threads/cause-of-plague.120157 (2005): &quot;just the presence of disease causing terrain within the city radius will put that city/town at risk.&quot; Qitai, https://forums.civfanatics.com/threads/maya-flood-plain-start.74466/ (7 Jan 2004, C3C era): &quot;If you get hit by disease once. You will get it again the next turn 100% unless you are already at size 1.&quot; and &quot;The dice will be rerolled again on the 3rd turn.&quot; Those are community observations; the exact formula is still unknown.</li>
+<li><strong>Illness from the binary (authoritative since 2026-11-12, used by the engine).</strong> Civ3 binary (Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code>), &quot;Pollution and illness&quot; and Round 2b: a city falls ill on <code>Rand(0x300 - terrainDisease*512/100)</code> against its size; &quot;ill cities lose a citizen every turn and recover when <code>Rand(128) &gt; size</code>&quot;. The owner ruled on 2026-11-12 that the decompile is authoritative; it <strong>supersedes the owner's 2026-10-23 ruling</strong> (0.5% a turn, one citizen, then a 50% chance of a second, then 20 turns' immunity). The engine's reading (<code>C7Engine/C7GameData/Disease.cs</code>): terrainDisease is the strongest disease strength in the city's radius (50, so <code>Rand(512)</code>); the city falls ill when the roll is below its size (size 8: 1.6% a turn); the turn it falls ill costs a citizen, and each later ill turn costs one and then rolls for recovery against the new size. That gives the observed two citizens on two turns running (CIVWIKI, morchuflex, Qitai below). A size 1 city doesn't shrink. No building protects. The comparison direction and the ill-turn order are our reading; the decompile gives the rolls only.</li>
+<li><strong>Unit disease from the binary.</strong> Civ3 binary (Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code>), Round 2b, <code>Unit_StartOfTurn</code>: &quot;fortified land units with a zero PRTO field in jungle (terrain 8) are lost to disease with chance 1/1000&quot;. Only jungle, not flood plains or marsh, and not scaled by disease strength. This matches Brain's rate (below). The engine keeps workers immune (README-129) and keeps the cure-tech check (no tech cures jungle in the standard rules).</li>
 <li><strong>Plague (C3C).</strong> PEDIA <code>#GCON_Plague</code>: &quot;Plague, if and when it occurs, can wipe out city population and land units (except Kings). The effect of plague is exacerbated in larger cities, walled cities and cities with commerce and a trade network.&quot;</li>
 <li><strong>Plague is off in the standard rules.</strong> conquests.biq GAME section (read with QueryCiv3): <code>PermitPlagues=0</code>. The stored values, unused unless plague is enabled, are <code>PlagueName=Plague EarliestStart=-700 Variance=5 Duration=100 Strength=80 GracePeriod=1000 MaxOccurrences=3</code>. EDHELP &quot;Permit Plagues (Disasters)&quot; defines these fields (&quot;Grace Period: Indicates how long in years between each plague&quot;, and so on). Pounder (CFC 120157, 2005): &quot;As you can see the permit plague is not checked off in the random conquest game.&quot; bingen (same thread): &quot;plague is only enabled in some Conquests unless you enable it with the editor.&quot; So plague occurs only in scenarios that enable it, and is out of scope here.</li>
 <li><strong>No disasters in multiplayer.</strong> README-C3C: &quot;Disasters such as plague and volcanic eruption do not occur in multiplayer games.&quot;</li>
@@ -9878,6 +10158,15 @@ Community (Apolyton, https://codehappy.net/apolyton/threads/40765-1.htm): &quot;
 <li><strong>The cause is a bug in the executable.</strong> C3X-INI, &quot;BARBARIAN DIAGONAL BUG&quot;: &quot;Barbarians can only search for targets on adjacent tiles or on tiles that are up to 12 steps directly SE or NW of their position. The intended behavior was for them to search for targets on all surrounding tiles up to 6 steps away.&quot; Flintlock, https://forums.civfanatics.com/threads/c3x-exe-mod-including-bug-fixes-stack-bombard-and-much-more.666881/page-70#post-16434678 (Mar 2023), reading the code of <code>ai_move_barbarian</code>: &quot;The error is that it's adding the dx distance to both the unit's x &amp; y coordinates, instead of adding dx to x and dy to y.&quot;</li>
 <li><strong>Version history (tested by BlueSox14).</strong> https://forums.civfanatics.com/threads/hunting-down-the-barbarian-nw-se-axis-bug.674365 (2021): in vanilla 1.29f &quot;barbarian ai would appear to 'see' units up to and including six tiles away&quot; in all directions. BlueSox14 says the bug appeared with PTW, was fixed in a later PTW patch, and &quot;resurfaced again with Conquests&quot; (his recollection, not a test). In C3C &quot;This behaviour and distance was the same between the sedentary and raging barbarian settings.&quot;</li>
 <li><strong>NoAIPatrol.</strong> HellboundHeathcliff (CFC 100704, 2004): &quot;Absence of NoAIPatrol flag is the same as NoAIPatrol=1 for C3C only.&quot; and &quot;PTW defaults to =0, C3C defaults to =1.&quot; With NoAIPatrol=1, barbarians with no target fortify in place.</li>
+</ul>
+</li>
+<li><strong>What the C3C 1.22 code does (decompiled; beats the community figures above where they differ).</strong>
+<ul>
+<li>Nothing happens on Sedentary, nor before there are twice as many cities as civs (0x56c5a0).</li>
+<li>Each turn each camp has a 1 in 8 chance of a new land unit, while there are fewer than 2 × level × civs of them (level 1 Roaming, 2 Restless, 3 Raging). With more than 4 cities per civ it is the advanced unit, and camps by a sea of 21 tiles or more also launch ships, 1 in 8, up to half of level × civs (0x56ba60).</li>
+<li>While there are fewer camps than civs, new ones are tried on random tiles: on a landmass of 75 tiles or more that has a city, away from borders and other camps by a distance that grows with the map, with no civ's soldiers within 2 tiles (0x56bda0). Whether anyone sees the tile doesn't matter. A new camp starts with 2 units.</li>
+<li>When exactly two civs are in an era, camps are filled up to one per civ and each gets 8 × level advanced units (8, 16 or 24) and by the sea a ship (0x56a220).</li>
+<li><code>NoAIPatrol</code> is 1 unless <code>conquests.ini</code> sets it (0x578be5).</li>
 </ul>
 </li>
 <li><strong>Code readings on barbarians (C3X-THREAD, Flintlock, C3C 1.22).</strong>
@@ -10320,7 +10609,7 @@ Community (Apolyton, https://codehappy.net/apolyton/threads/40765-1.htm): &quot;
 <li><strong>Hut unit status.</strong> How &quot;Conscript&quot; or &quot;skilled&quot; status is set for a hut unit is unknown. So is which of the two barbarian units is given when both qualify.</li>
 <li>~~<strong>Whether rivers alone connect resources or cities for trade.</strong>~~ <em>Resolved in the third round (code re-implementation): no.</em> PEDIA <code>#GCON_Trade</code> lists only road, rail, harbour and airport. Flintlock's Trade Net X (https://github.com/maxpetul/C3X/blob/master/Trade%20Net%20X/TradeNetX.cpp), which re-implements the stock 1.22 &quot;Trade Net&quot; road-network fill for speed, adds a tile to the network only if it has a road overlay (<code>has_road = tile-&gt;Overlays &amp; 1</code>) and is not in the territory of a civ at war with the owner. Rivers play no part. See <code>02-city-economy.md</code> §6.</li>
 <li><strong>Global warming:</strong> the trigger thresholds and the per-turn odds. Only the inputs (city pollution and nukes, worldwide) and the sun icon are sourced. Mad Bomber (Apolyton https://codehappy.net/apolyton/threads/76575-1.htm, Feb 2003): &quot;One tile is affected by GW for every 9 tiles where pollution is present at the end of a turn&quot;, which he says is carried over from Civ2, so it is not used. What warming does (play reports, Apolyton https://codehappy.net/apolyton/threads/60246-2.htm and -3.htm, Aug 2002): Skanky Burns, &quot;If global warming happens to a forest square, the forest dies rather than demoting the unerlying terrain.&quot;; Tiberius, &quot;Forest to grassland to plains to desert, then increasing size of deserts&quot;; planetfall, the terrain change can be switched off per terrain in the editor (&quot;change global warming effect to none for the terrain type&quot;).</li>
-<li><strong>Disease:</strong> the per-turn chance formula (<code>DiseaseStrength=50</code>). Community estimates are about 1% per city per turn (CIVWIKI) and, for fortified units, 20 deaths among 50 units over 510 turns (Brain).</li>
+<li>~~<strong>Disease:</strong> the per-turn chance formula.~~ <em>Resolved 2026-11-12 by the binary (§7):</em> <code>Rand(0x300 - strength*512/100)</code> against size to fall ill, <code>Rand(128) &gt; size</code> to recover, 1/1000 a turn for units fortified in jungle. Still open: the exact comparison direction and order within an ill turn, and which PRTO field spares a unit.</li>
 <li><strong>Volcano eruption details:</strong> the damage radius (Disputed 10) and what an eruption does to a city. The period (5000 years) is now sourced (§8).</li>
 <li><strong>Barbarian units by era</strong> in the standard rules (C3X-THREAD: Flintlock's code reading has only the basic-to-advanced switch at four cities per player, §11.2. Ares de Borg and Civinator, post-16753791 and post-16754741, page-130 #2594/#2600, are about era graphics for barbarian units, not unit types; Civinator says the normal game shows era-1 graphics all game): any upgrade beyond Warrior, Horseman and Galley. Vanilla/PTW players say there is none (§11.2, Apolyton 95755); no C3C source.</li>
 <li><strong>Uprising trigger and size.</strong> INFOC (&quot;second time a civ enters a new age&quot;), CIVWIKI (&quot;when two of the civs enter a new era&quot;) and Jaybe's second-hand Soren Johnson quote (&quot;the time the 2nd civ advances to a new age&quot;) agree; none is a test. The size (CIVWIKI &quot;10-20 Barbarenreiter&quot;; Apolyton &quot;stacks of about 24&quot; on Raging) depends on the activity level by an unknown rule. A second-hand Industrial-era trigger for unsettled land (Konquest02, §11.2) is unconfirmed.</li>
@@ -10328,6 +10617,9 @@ Community (Apolyton, https://codehappy.net/apolyton/threads/40765-1.htm): &quot;
 <li><strong>The <code>RULE.Slave</code> field.</strong> conquests.biq has <code>Slave=1</code>, and unit 1 is the Worker, so captured units become Workers. The 50% speed is the &quot;nonnational&quot; factor in the community formula (§5.2a), not the unit's Worker Strength field.</li>
 <li><strong>Hills irrigation.</strong> PEDIA, BIQ, Sullla and MANUAL-CMPL (Hills irrigation &quot;–&quot;) all say hills cannot be irrigated. No counter-source was found. Listed here only because the question is commonly asked. A separate C3C quirk: irrigation can be carried <em>through</em> a city built on a hill. Apolyton &quot;Irrigation through Hills with Cities?&quot; (https://apolyton.net/forum/miscellaneous/archives/civ3-strategy-archive/121265-irrigation-through-hills-with-cities, Dec 2003): ToeTruck, &quot;Under PTW, Hills and Mountains blocked irrigation. Period.&quot;, but in C3C &quot;the city allowed the water to cross the hill&quot;; Arrian: &quot;You can irrigate through a city built on a hill in Conquests.&quot; Catt calls it &quot;most probably a bug&quot;. MrWhereItsAt (page 2) says PTW 1.27f allows it too; ToeTruck disputes that.</li>
 <li><strong>Ocean yield in play</strong> (Disputed 12) and <strong>lake size</strong> (Disputed 13).</li>
+<li><strong>The worker automation commands' details</strong> (§4.4). How far &quot;nearby&quot; reaches for the clearing orders (our borders, the city radius, or a distance); whether Build Trade (&quot;Road/Rail Net&quot; in the hotkey list) also lays railroad, or joins resources and cities on other landmasses; which way Irrigate to city runs (from the worker toward the city, as implemented, or from the city out), and what it does at a mine or a tile that can't be irrigated; whether &quot;nearest city&quot; is re-chosen as the worker moves; and whether a finished order sleeps the worker (tjs282's &quot;go to sleep&quot;) or hands it back for orders, as the engine does.</li>
+<li><strong>Colony and radar tower sight.</strong> No Civ3 text says a colony or radar tower clears fog of war; PEDIA gives a sight range only for the outpost. For radar towers, WarpStorm (Apolyton &quot;Answers on radar towers&quot;, https://apolyton.net/forum/miscellaneous/archives/civ3-play-the-world/86998-answers-on-radar-towers, #14): &quot;The radar towers give visibility 2 tiles out (not including the center square).&quot; For colonies there is only GBiebs/OpenCiv3's reading of Civ3 saves, whose per-tile &quot;seen by structures&quot; bit covers the 3x3 around every colony (on hills and mountains too) and the 5x5 around every radar tower. The engine follows that (<code>Tile.HoldingSightRange</code>): colony 1, radar tower 2, on any terrain. Needs an in-game check.</li>
+<li><strong>Plague mechanics.</strong> Sourced: the scenario settings and their meanings (EDHELP &quot;Permit Plagues (Disasters)&quot;: Earliest Start year; Variance &quot;how close in years to the earliest start the plague actually arrives, specified as a percentage of the plague Grace Period&quot;; Duration in years; Strength 0-100; Grace Period in years between plagues; Max Occurrences), the factors (PEDIA <code>GCON_Plague</code>: larger, walled and trading cities suffer more, Sanitation &quot;much reduced&quot;, Kings spared), and the 1.22 code's outline (Perez's decompile: processed once a round before global warming, &quot;skipped in network mode; countdown with ±50 % jitter&quot;). Conquests' scenarios: Middle Ages has the Black Death (start 1346, variance 50, duration 50, strength 100, grace 100, max 1), Fall of Rome a plague (350, 20, 10, 30, 50, 4); the others have it off. Not sourced: how the variance and jitter combine, the per-city chance, and what a strike costs. Players' reports (CivFanatics 471693) are from memory: it &quot;affects all players at the same time&quot; and hits both population and units in cities. The engine (<code>Plague.cs</code>) uses GBiebs/OpenCiv3's guesses for the strike: strength% × (1 + town-plus size + walls + trade link to the capital)/4 a turn per city, halved by Sanitation; a strike costs a citizen and kills each land unit with a quarter of that chance.</li>
 </ul>
 
 	<p class="top"><a href="#top">Back to the top</a></p>
@@ -11850,7 +12142,7 @@ bought, &quot;he wont ask to renegotiate the deal with me&quot;.</li>
 </tr>
 <tr>
 <td>Domination</td>
-<td>66% of the land <strong>and</strong> 66% of the population. Ocean tiles don't count. Sea tiles count for score but not for domination.</td>
+<td>More than 66% of the land <strong>and</strong> more than 66% of the population (binary finding: &quot;land % and population % both strictly above&quot; the thresholds, Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code> Round 2 &quot;Victory conditions&quot;; authoritative per the owner's 2026-11-12 ruling, superseding a reading of &quot;66%&quot; as &quot;at least&quot;). Ocean tiles don't count. Sea tiles count for score but not for domination.</td>
 <td>BIQ-C3C GAME <code>DominationTerrain=66</code>, <code>DominationPopulation=66</code>. PEDIA-V: &quot;Have 66% of the world's land surface within your borders as well as 66% of the world's population within your cities.&quot; MANUAL p.31: &quot;conquering and controlling two-thirds of the world's territory&quot;. PEDIA-PTW and PEDIA-C3C say &quot;70%&quot; instead; the C3C rule file says 66, so the PTW/C3C text is out of date (or never matched). FAQ: &quot;66% of the land AND population&quot;. BIQ GAME <code>DominationTerrain</code> / <code>DominationPopulation</code> (<code>Game.cs</code>). https://civfanatics.com/civ3/strategy/game-mechanics/maximizing-your-score/: &quot;Ocean does not matter here, it is not included in your territory nor in the domination limit.&quot; and &quot;Sea is important though – it counts toward increasing your territory but does not count towards the domination limit.&quot;</td>
 </tr>
 <tr>
@@ -11860,7 +12152,7 @@ bought, &quot;he wont ask to renegotiate the deal with me&quot;.</li>
 </tr>
 <tr>
 <td>Diplomatic (UN)</td>
-<td>The UN builder is offered an election and may decline it (every 11 turns per the FAQ). Candidates: the UN builder, and any civ with 25% of the land <strong>or</strong> population; if only one is eligible, the most populous other civ joins. One vote per civ, and winning needs a majority of all votes; otherwise &quot;Election was inconclusive&quot;. Details in <code>06-diplomacy-and-espionage.md</code> 6.12.</td>
+<td>The UN builder is offered an election and may decline it every <strong>10</strong> turns (binary finding: &quot;vote every 10 turns&quot;, Perez's decompile, Round 2 &quot;Victory conditions&quot;; authoritative per the owner's 2026-11-12 ruling; <em>superseded:</em> the FAQ's &quot;every 11 turns&quot;). Candidates: the UN builder, and any civ with <strong>more than</strong> 25% of the land <strong>or</strong> population (same binary finding: &quot;more than 25% of land or population&quot;; <em>superseded:</em> &quot;at least 25%&quot;); if only one is eligible, the most populous other civ joins. One vote per civ, and winning needs a majority of all votes; otherwise &quot;Election was inconclusive&quot;. Details in <code>06-diplomacy-and-espionage.md</code> 6.12.</td>
 <td>PEDIA-C3C: &quot;There are always two, and sometimes three, candidates&quot;, &quot;have built the UN&quot;, &quot;control at least 25% of the world's territory&quot;, &quot;control at least 25% of the world's population&quot;, &quot;If only one civilization is eligible, then the second candidate is the civilization with the largest population.&quot; SCRIPT <code>#DIPLOVICTORYVOTEOPTION</code>: &quot;Would you like to hold elections for UN Secretary-General?&quot;; <code>#NODIPLOVICTORY</code>: &quot;Election was inconclusive; no majority was found.&quot; FAQ: &quot;a majority of the votes in the election&quot;; &quot;25% of the land OR population&quot;; &quot;every 11 turns&quot;</td>
 </tr>
 <tr>
@@ -11870,7 +12162,7 @@ bought, &quot;he wont ask to renegotiate the deal with me&quot;.</li>
 </tr>
 <tr>
 <td>Histographic (time)</td>
-<td>Highest score at the end of the game (2050 AD on default timescale)</td>
+<td>Highest score at the end of the game (2050 AD on default timescale). The players are warned 20 turns before the last turn (binary finding: &quot;a warning 20 turns before <code>g_LastTurn</code>, final result at <code>g_LastTurn</code>&quot;, Perez's decompile, <code>doc/perez-findings/Civ3_Findings.md</code> Round 2 &quot;Victory conditions&quot;; authoritative per the owner's 2026-11-12 ruling), in SCRIPT <code>#RETIREWARNING</code>'s words: &quot;MANDATORY RETIREMENT YEAR! GAME WILL END AT $YEAR0&quot;.</td>
 <td>PEDIA-C3C: &quot;[Civilization III] runs until the year 2050.&quot;; &quot;The civilization that generated the highest score -- on average -- wins. Being powerful in Ancient Times is just as valuable as being powerful in the Modern Era.&quot; SCRIPT <code>#TIMELIMIT</code>: &quot;WINNER BY SCORE: $CIVNAME1&quot;. FAQ: &quot;have the highest score at the end of the game&quot;</td>
 </tr>
 <tr>
@@ -12093,7 +12385,10 @@ PTW): &quot;landing parties sail back and forth between targets and never are ab
 <li>
 <p><strong>UN election interval.</strong> CFC FAQ: every 11 turns. Jaybe, https://codehappy.net/apolyton/threads/93177-1.htm
 (29 Jul 2003), correcting a &quot;20 turns IIRC&quot; post: &quot;11 turns, actually.&quot; Other recollections in
-https://codehappy.net/apolyton/threads/51960-1.htm (Jun 2002) say 4, 10, 20 or 40, all hedged. Lean: 11.</p>
+https://codehappy.net/apolyton/threads/51960-1.htm (Jun 2002) say 4, 10, 20 or 40, all hedged. Lean: 11.
+<strong>Resolved (2026-11-12): 10.</strong> Perez's decompile of the Conquests executable
+(<code>doc/perez-findings/Civ3_Findings.md</code>, Round 2 &quot;Victory conditions&quot;) has the vote &quot;every 10 turns&quot;; the
+owner ruled that this finding is authoritative. The FAQ's and Jaybe's 11 is superseded.</p>
 </li>
 <li>
 <p><strong>AI city spacing.</strong></p>
