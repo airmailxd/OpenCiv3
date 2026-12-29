@@ -32,11 +32,8 @@ namespace C7Engine.AI.Advanced {
 		public const string RelieveKnob = "RelieveAttackers";
 		public const string SecondStandInKnob = "SecondStandIn";
 		public const string LoneWaitKnob = "LoneWait";
-		public const string WaryKnob = "WaryGuard";
 		public const string MostKnob = "MostGuards";
 		public const string SurplusKnob = "LetGoSurplus";
-		public const string AheadKnob = "GuardsAhead";
-		public const string CareKnob = "GuardCare";
 		public const string FreeKnob = "FreeSoldiers";
 		public const string BorderKnob = "BorderRisk";
 		public const string SparesKnob = "SpareWarriors";
@@ -166,7 +163,7 @@ namespace C7Engine.AI.Advanced {
 			int modern = LeastDefence(empire);
 			(int army, int armyLeast) = Conquest.EscortsMissing(player);
 			int lent = 0;
-			bool relieve = AdvancedTuning.Get(player, RelieveKnob) >= .5, careful = IsCareful(player);
+			bool relieve = AdvancedTuning.Get(player, RelieveKnob) >= .5;
 			// While there is someone to conquer the attackers hold only cities
 			// with no one else in them, or with the enemy near. (Of 20 Swordsmen
 			// given to it on turn 96 the AI kept 5 as second guards or beside a
@@ -191,7 +188,7 @@ namespace C7Engine.AI.Advanced {
 				foreach (MapUnit u in here) {
 					bool counts = !StandsIn(u) && u.unitType.defense >= least;
 					// The army needs it more than a city with another.
-					if (lent < army && counts && have >= 1 && u.unitType.defense >= armyLeast && c.SoldiersNear == 0 && !(careful && exposed && have < wanted)) {
+					if (lent < army && counts && have >= 1 && u.unitType.defense >= armyLeast && c.SoldiersNear == 0) {
 						++lent;
 						plan.lent.Add(u);
 						continue;
@@ -306,7 +303,7 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					int there = have.GetValueOrDefault(c.city.location);
-					float worth = (IsCareful(empire.player) ? WorthOf(c, there) : GapWorth(c, 1, 0) / Math.Max(1, there)) * (float)Math.Pow(.95, turns);
+					float worth = GapWorth(c, 1, 0) / Math.Max(1, there) * (float)Math.Pow(.95, turns);
 					if (worth > bestWorth) {
 						(best, bestWorth) = (c, worth);
 					}
@@ -343,19 +340,12 @@ namespace C7Engine.AI.Advanced {
 		// an Archer beats a Spearman in a town once in three.
 		private static (int wanted, bool real) Wanted(CityFacts c) {
 			int n = c.SoldiersNear;
-			if (IsCareful(c.empire.player)) {
-				int most = AdvancedTuning.GetInt(c.empire.player, MostKnob), wanted = 0;
-				while (wanted < most && WorthOf(c, wanted) >= LeastWorth * c.empire.GuardCost) {
-					++wanted;
-				}
-				return wanted > 0 ? (wanted, true) : (c.BanditsNear >= 3 ? 2 : 1, c.RivalDistance <= CloseBy + 1);
-			}
 			if (n > 0) {
 				return (Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob))), true);
 			}
 			float danger = Danger(c);
 			if (danger >= .3f) {
-				return (AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy || Wary(c) > 0 && c.MenaceDistance <= CloseBy ? 2 : 1, true);
+				return (AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy ? 2 : 1, true);
 			}
 			return (c.BanditsNear >= 3 ? 2 : 1, danger >= .1f);
 		}
@@ -366,38 +356,15 @@ namespace C7Engine.AI.Advanced {
 		public static bool AtTheFront(CityFacts c) => c.SoldiersNear > 0 || c.EnemyDistance <= AdvancedTuning.Get(c.empire.player, FrontKnob);
 
 		// What walls are worth to the city, in shields.
-		public static float WallsWorth(CityFacts c) {
-			if (!IsCareful(c.empire.player)) {
-				return (c.empire.atWar || c.SoldiersNear > 0) && AtTheFront(c) ? GapWorth(c, 1, 0) : 0;
-			}
-			return AdvancedTuning.Get(c.empire.player, CareKnob) is double care && Exposed(c)
-				? (float)care * Periods * Price(c) * (Risk(c, 1, false) - Risk(c, 1, true)) : 0;
-		}
+		public static float WallsWorth(CityFacts c) => (c.empire.atWar || c.SoldiersNear > 0) && AtTheFront(c) ? GapWorth(c, 1, 0) : 0;
 
 		// Whether an army may come for the city before long.
 		public static bool IsExposed(Player player, City city) => city != null && Exposed(Empire.Of(player)[city]);
 
-		private static bool Exposed(CityFacts c) => IsCareful(c.empire.player) ? WorthOf(c, 0) >= LeastWorth * c.empire.GuardCost : Danger(c) >= .3f;
-
-		// What an upgrade of a soldier at its post is worth to the city he
-		// holds, in shields: where only up-to-date ones will do, that of one
-		// guard more.
-		public static float UpgradeWorth(Player player, MapUnit unit, UnitPrototype better) {
-			if (!IsCareful(player) || !HasPost(unit) || unit.location.cityAtTile is not City city || city.owner != player) {
-				return 0;
-			}
-			Empire empire = Empire.Of(player);
-			int least = LeastDefence(empire);
-			return unit.unitType.defense >= least || better.defense < least || !Exposed(empire[city]) ? 0
-				: WorthOf(empire[city], city.location.unitsOnTile.Count(u => u.owner == player && HasPost(u) && !StandsIn(u) && u.unitType.defense >= least));
-		}
+		private static bool Exposed(CityFacts c) => Danger(c) >= .3f;
 
 		////////////////////////////////////////////////////////////////////
 		// What a guard is worth
-
-		// Whether guards are weighed by what our cities have come to, near
-		// whom, and held by how many (see Risk).
-		private static bool IsCareful(Player player) => AdvancedTuning.Get(player, CareKnob) > 0;
 
 		// The chance that a city of ours falls within ten turns, held by so many
 		// up-to-date guards. Fitted to 90,000 records of games against Emperor's
@@ -425,16 +392,10 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// What a city is worth, in the shields an army spends to take one like
-		// it late in the game, and the tens of turns a guard is of use to it.
-		private const float TownPrice = 900, Periods = 3;
+		// it late in the game.
+		private const float TownPrice = 900;
 
 		private static float Price(CityFacts c) => TownPrice * (.4f + .15f * c.size) * (c.city.IsCapital() ? 2 : 1);
-
-		// What one more up-to-date guard is worth to the city, with so many there.
-		private static float WorthOf(CityFacts c, int have) {
-			bool walls = c.Has(b => b.providesWalls);
-			return (float)AdvancedTuning.Get(c.empire.player, CareKnob) * Periods * Price(c) * (Risk(c, have, walls) - Risk(c, have + 1, walls));
-		}
 
 		// What one more defender there for a night is worth, in shields: that is a
 		// tenth of the time Risk speaks of.
@@ -443,14 +404,12 @@ namespace C7Engine.AI.Advanced {
 			return Price(c) * (Risk(c, guards, walls) - Risk(c, guards + more, walls)) / 10;
 		}
 
-		// The least a guard must be worth for each shield he costs.
-		private const float LeastWorth = 1.5f;
-
-		// The chance that an army comes for the city before long.
+		// The chance that an army comes for the city before long. (A person may
+		// come at any time.)
 		private static float Danger(CityFacts c) => c.SoldiersNear > 0 ? .9f
-			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach ? .3f
-			: Math.Max(c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob) : c.RivalDistance <= CloseBy + 1 ? .1f : .04f,
-				Wary(c) > 0 && c.MenaceDistance <= InReach ? Wary(c) : 0);
+			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach || c.PersonDistance <= CloseBy + 1 ? .3f
+			: c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob)
+			: c.RivalDistance <= CloseBy + 1 ? .1f : .04f;
 
 		// The turn from which neighbours at peace with us, that no alliance or
 		// pact binds, may come for a city near theirs. (Of the towns we founded
@@ -458,8 +417,6 @@ namespace C7Engine.AI.Advanced {
 		// them three to six tiles from a rival's town, held by a Warrior, in the
 		// first days of a war; measured with tools/ai-ladder.)
 		private const int BorderTurn = 80;
-
-		private static float Wary(CityFacts c) => (float)AdvancedTuning.Get(c.empire.player, WaryKnob);
 
 		// What the first guard of a city is worth where only bandits come.
 		public const float FirstGuardWorth = 90;
@@ -471,9 +428,6 @@ namespace C7Engine.AI.Advanced {
 		// those held by three or more; with four soldiers near or more it was
 		// 36%, 11% and 8% (141,000 records of tools/ai-ladder).
 		public static float GapWorth(CityFacts c, int have, int standIns) {
-			if (IsCareful(c.empire.player)) {
-				return Math.Max(WorthOf(c, have), have > 0 ? 0 : standIns > 0 ? FirstGuardWorth / 3 : FirstGuardWorth);
-			}
 			float city = 150 + 60 * c.size + (c.city.IsCapital() ? 200 : 0);
 			float danger = Danger(c);
 			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 ? .35f : .1f)

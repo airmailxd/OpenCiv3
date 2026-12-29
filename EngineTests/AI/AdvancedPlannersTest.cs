@@ -555,6 +555,22 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, Garrisons.WallsWorth(empire[ours]) > 0);
 	}
 
+	// A person may come at any time, so a town near one of theirs has a proper
+	// guard from the start.
+	[Theory]
+	[InlineData(true, 5, true)]
+	[InlineData(true, 10, false)]
+	[InlineData(false, 5, false)]
+	public void ATownNearAPersonsIsHeldFromTheStart(bool person, int distance, bool expected) {
+		Tile site = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		City ours = Found(us, site, 2);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, site, distance, 2).location);
+		them.isHuman = person;
+		gameData.turn = 30;
+		Empire.Refresh(us);
+		Assert.Equal(expected, Garrisons.IsExposed(us, ours));
+	}
+
 	// An Aqueduct also brings the pay of the units a city keeps for free and a
 	// town doesn't, where units cost gold.
 	[Theory]
@@ -823,6 +839,38 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(Conquest.IsVictim(us, them));
 		Assert.Equal(0, Conquest.WalkToFront(us, ours));
 		Assert.InRange(Conquest.WalkToFront(us, behind), 3, 20);
+	}
+
+	// So the town near the front makes the soldiers, even if one far behind makes
+	// a little more.
+	[Theory]
+	[InlineData("NearBuilds=0", false)]
+	[InlineData("NearBuilds=0.3", true)]
+	public async Task TheTownsNearTheFrontMakeTheArmy(string near, bool expected) {
+		(City ours, City theirs) = AtWarNear(3, 4, "Warrior", 1);
+		City behind = Found(us, ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) == 6 && t.DistanceTo(theirs.location) >= 8
+			&& IsOpenLand(t) && t.IsAllowCities() && t.continent == ours.location.continent), 6);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(ours.location, "Longbowman", 6);
+		await Conquest.PlayTurn(us, gameData);
+		// One of the two makes enough for the whole army.
+		AdvancedTuning.Override("ArmyShields=0.1," + near);
+		Empire empire = Empire.Refresh(us);
+		BuildPlanner.Plan plan = new(empire);
+		Assert.InRange(empire[behind].shields, empire[ours].shields * .5, empire[ours].shields * 2);
+		Assert.True(plan.BuildsArmy(ours) != plan.BuildsArmy(behind));
+		Assert.Equal(expected || empire[ours].shields > empire[behind].shields, plan.BuildsArmy(ours));
+	}
+
+	// A war with few towns left to take in it doesn't keep us from another.
+	[Theory]
+	[InlineData(true, 0, true)]
+	[InlineData(true, 1, false)]
+	[InlineData(false, 1, true)]
+	public void AWarNearlyWonLeavesRoomForAnother(bool begun, int few, bool busy) {
+		AtWarNear(4, 3, "Spearman", 1);
+		AdvancedTuning.Override("FewCities=" + few);
+		Assert.Equal(busy, Conquest.KeepsBusy(us, new Conquest.War { enemy = them, atWar = begun }));
 	}
 
 	// With nobody left we are a match for, the army is built up all the same,

@@ -709,9 +709,7 @@ namespace C7Engine.AI.Advanced {
 			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
 			WatchArmies(s, us);
 			LookAhead(s, us, gameData, attacker, gun);
-			// (A war with little left to take in it doesn't keep us from another.)
-			int few = AdvancedTuning.GetInt(us, FewCitiesKnob), fought = s.wars.Count(w => !w.atWar || Within(us, w.enemy).Count > few);
-			bool enough = fought >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob))) && AdvancedTuning.Get(us, IdleWarKnob) < .5;
+			bool enough = s.wars.Count(w => KeepsBusy(us, w)) >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob))) && AdvancedTuning.Get(us, IdleWarKnob) < .5;
 			if (Turn < (int)AdvancedTuning.Get(us, FirstWarKnob) || s.wars.Count >= MaxWars || enough || (s.wars.Count > 0 && s.idle < IdleTurns)) {
 				return;
 			}
@@ -746,6 +744,9 @@ namespace C7Engine.AI.Advanced {
 			s.wars.Add(new War { enemy = best, chosen = Turn, atWar = AtWar(us, best), lastGain = Turn, since = Turn });
 			s.idle = 0;
 		}
+
+		// Whether the war keeps us from another: not with little left to take in it.
+		internal static bool KeepsBusy(Player us, War w) => !w.atWar || Within(us, w.enemy).Count > AdvancedTuning.GetInt(us, FewCitiesKnob);
 
 		// Whether a war goes on while it can be won, and the next one is made
 		// ready before it ends (see IsHopeless and LookAhead).

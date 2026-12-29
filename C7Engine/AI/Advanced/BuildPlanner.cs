@@ -283,6 +283,9 @@ namespace C7Engine.AI.Advanced {
 				return result;
 			}
 
+			// Whether the city is one of those.
+			public bool BuildsArmy(City city) => armyCities.Contains(city);
+
 			// The workers wanted: enough to improve within WorkerTurns the
 			// tiles the citizens work, and will soon.
 			private const float JobTurns = 9;

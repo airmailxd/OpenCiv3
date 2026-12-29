@@ -192,7 +192,7 @@ namespace C7Engine.AI.Advanced {
 				if (Conquest.MayLead(player, unit)) {
 					worth *= EliteShare;
 				}
-				options.Add((cost <= 0 ? 99 : Math.Max(worth * shields, Garrisons.UpgradeWorth(player, unit, better)) / cost, cost, Conquest.IsRearming(player, unit), () => unit.UpgradeTo(better)));
+				options.Add((cost <= 0 ? 99 : worth * shields / cost, cost, Conquest.IsRearming(player, unit), () => unit.UpgradeTo(better)));
 			}
 			int keep = KeepFor(player, gameData), keepForArms = KeepForArms(player);
 			// (The gold for those still on their way to a town with Barracks isn't

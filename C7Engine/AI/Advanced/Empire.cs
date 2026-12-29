@@ -200,18 +200,6 @@ namespace C7Engine.AI.Advanced {
 		// The civs we could fight: alive, known to us, not barbarians.
 		public IEnumerable<Player> Rivals => gameData.players.Where(p => p != player && !p.IsIndependent && !p.defeated && p.cities.Count > 0);
 
-		private readonly Dictionary<Player, bool> menaces = new();
-
-		// Whether a civ at peace with us has the bigger army, and no alliance
-		// or pact with us.
-		public bool Menaces(Player rival) {
-			if (!menaces.TryGetValue(rival, out bool yes)) {
-				menaces[rival] = yes = rival.CalculateMilitaryStrength() > player.CalculateMilitaryStrength()
-					&& !Broker.Allied(gameData, player, rival) && !Pacts.HasDeal(player, rival, DealSubType.MutualProtectionPact);
-			}
-			return yes;
-		}
-
 		private readonly Dictionary<Player, bool> tied = new();
 
 		// Whether an alliance or a protection pact keeps a civ from attacking us.
@@ -383,15 +371,15 @@ namespace C7Engine.AI.Advanced {
 			foreach (Tile t in city.location.GetTilesWithinRankDistance(LeanGarrison.EnemyNearRadius)) {
 				if (t != Tile.NONE && t.unitsOnTile.Count > 0 && AIFogOfWar.SeesUnitsOn(empire.player, t)) {
 					foreach (MapUnit u in t.unitsOnTile) {
-						if (!u.IsLandUnit() || !u.CanAttack() || u.IsLoaded()) {
+						if (!u.IsLandUnit() || u.IsLoaded()) {
 							continue;
 						}
 						if (AIThreat.IsHostile(empire.player, u.owner)) {
-							if (u.IsSeenBy(empire.player)) {
+							if (u.CanAttack() && u.IsSeenBy(empire.player)) {
 								++found;
 								banditsNear += u.owner.isBarbarians ? 1 : 0;
 							}
-						} else if (MayGather(u.owner) && u.IsSeenBy(empire.player)) {
+						} else if (MayGather(u.owner) && (Empire.IsAttacker(u.unitType) || Empire.IsSiege(u.unitType)) && u.IsSeenBy(empire.player)) {
 							++gathered;
 						}
 					}
@@ -401,10 +389,11 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// A person gathers an army by the town it is for before declaring war, and
-		// so many soldiers at peace with us are taken for one. (The AIs don't:
-		// theirs come one by one, and those that stand by our towns in peace tell
-		// us nothing; measured with tools/ai-ladder.)
-		private const int AnArmy = 3;
+		// so many attackers and guns at peace with us are taken for one: two while
+		// a town is held by a Warrior or so, three later. (The AIs don't: theirs
+		// come one by one, and those that stand by our towns in peace tell us
+		// nothing; measured with tools/ai-ladder.)
+		private int AnArmy => empire.turn < 80 ? 2 : 3;
 		private int gathered;
 		private bool MayGather(Player other) => other.isHuman && other != empire.player && !empire.IsTied(other) && !empire.gameData.AreInLockedPeace(other, empire.player);
 
@@ -414,14 +403,13 @@ namespace C7Engine.AI.Advanced {
 		public int BanditsNear => EnemiesNear > 0 ? banditsNear : 0;
 		public int SoldiersNear => EnemiesNear - BanditsNear + (gathered >= AnArmy ? gathered : 0);
 
-		private (int enemy, int rival, int menace, int stranger, float might)? distances;
-		// How far the nearest city is of a civ at war with us, or that we are
-		// about to attack, of any other civ, and of one at peace with us that
-		// has the bigger army and no alliance or pact with us, on this
-		// landmass and known to us.
+		private (int enemy, int rival, int person, int stranger, float might)? distances;
+		// How far the nearest city is of a civ at war with us, of any other civ,
+		// and of a person at peace with us who could attack, on this landmass and
+		// known to us.
 		public int EnemyDistance => (distances ??= FindDistances()).enemy;
 		public int RivalDistance => (distances ??= FindDistances()).rival;
-		public int MenaceDistance => (distances ??= FindDistances()).menace;
+		public int PersonDistance => (distances ??= FindDistances()).person;
 		// How far the nearest city is of a civ at peace with us that no
 		// alliance or pact keeps from attacking.
 		public int StrangerDistance => (distances ??= FindDistances()).stranger;
@@ -432,11 +420,10 @@ namespace C7Engine.AI.Advanced {
 		private const int MightDistance = 10;
 
 		private (int, int, int, int, float) FindDistances() {
-			int enemy = int.MaxValue, rival = int.MaxValue, menace = int.MaxValue, stranger = int.MaxValue;
+			int enemy = int.MaxValue, rival = int.MaxValue, person = int.MaxValue, stranger = int.MaxValue;
 			float might = 0;
-			bool ahead = AdvancedTuning.Get(empire.player, Garrisons.AheadKnob) >= .5;
 			foreach (Player p in empire.Rivals) {
-				bool atWar = PlayerRelationship.AtWar(empire.player, p) || ahead && Conquest.IsVictim(empire.player, p), menaces = !atWar && empire.Menaces(p);
+				bool atWar = PlayerRelationship.AtWar(empire.player, p);
 				foreach (City theirs in p.cities) {
 					if (theirs.location.continent != city.location.continent || !AIFogOfWar.KnowsTile(empire.player, theirs.location)) {
 						continue;
@@ -445,8 +432,8 @@ namespace C7Engine.AI.Advanced {
 					rival = Math.Min(rival, d);
 					if (atWar) {
 						enemy = Math.Min(enemy, d);
-					} else if (menaces) {
-						menace = Math.Min(menace, d);
+					} else if (MayGather(p)) {
+						person = Math.Min(person, d);
 					}
 					if (atWar || !empire.IsTied(p)) {
 						stranger = atWar ? stranger : Math.Min(stranger, d);
@@ -454,7 +441,7 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 			}
-			return (enemy, rival, menace, stranger, might);
+			return (enemy, rival, person, stranger, might);
 		}
 
 		private int? guards;
