@@ -388,10 +388,13 @@ public partial class LowerRightInfoBox : Civ3TextureRect {
 		unitPlaceholder.Position = unitSpritePosition;
 		unitTintPlaceholder.Position = unitSpritePosition;
 
-		// Added last, so they are drawn over the rest of the box.
+		// Over the box but under its text, so that the unit doesn't cover a
+		// long unit or city name.
 		if (unitPlaceholder.GetParent() == null) {
-			AddChild(unitPlaceholder);
-			AddChild(unitTintPlaceholder);
+			boxRightRectangle.AddChild(unitPlaceholder);
+			boxRightRectangle.AddChild(unitTintPlaceholder);
+			boxRightRectangle.MoveChild(unitPlaceholder, 0);
+			boxRightRectangle.MoveChild(unitTintPlaceholder, 1);
 		}
 
 		unitGraphicShown = true;

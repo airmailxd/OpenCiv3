@@ -390,6 +390,9 @@ namespace C7Engine {
 			}
 			new MsgStartTurn(player).send();
 			PalaceUpgrades.AnnounceToHuman(player);
+			if (player.isHuman && player.IsTreasuryRunningLow()) {
+				new MsgShowLowTreasury(player).send();
+			}
 			UnitedNations.AskHumanToVote(gameData, player);
 			CultureFlip.AskHuman(gameData, player);
 		}

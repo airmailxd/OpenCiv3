@@ -121,6 +121,8 @@ public class SaveTests : IClassFixture<SaveGameFixture> {
 			case MsgCityProductionCompleted:
 			// The human's palace may have earned upgrades in the first turn.
 			case MsgShowPalaceUpgrade:
+			// Or its treasury may be running out.
+			case MsgShowLowTreasury:
 			// A scenario within twenty turns of its turn limit warns the
 			// human that the game will end (TimeLimitVictory.MaybeWarn).
 			case MsgShowDomesticAdvisorPopup:

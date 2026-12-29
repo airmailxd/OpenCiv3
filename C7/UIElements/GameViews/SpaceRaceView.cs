@@ -48,18 +48,31 @@ public partial class SpaceRaceView : Control {
 		};
 		_status.AddThemeFontSizeOverride("font_size", 16);
 		_status.AddThemeColorOverride("font_color", new Color(0.1f, 0.08f, 0.05f));
-		sheet.AddChild(_status);
+		_statusArea = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+		_statusArea.AddChild(_status);
+		sheet.AddChild(_statusArea);
 		background.AddChild(sheet);
 	}
 
+	// The most of the background the summary may take, down.
+	private const float MaxStatusHeight = 600;
+
 	private Label _status;
+	private ScrollContainer _statusArea;
 
 	public void ShowView() {
 		Show();
 
 		EngineStorage.ReadGameData((GameData gameData) => {
 			Player player = gameData.GetUIControllerPlayer();
-			_status.Text = DescribeSpaceRace(gameData, player);
+			_status.Size = _status.CustomMinimumSize;
+			_status.Text = DescribeSpaceRace(gameData, player).TrimEnd();
+			// The sheet is as tall as the summary, which scrolls if there
+			// are too many rivals for the screen. The width leaves room for
+			// the scroll bar.
+			_statusArea.CustomMinimumSize = new Vector2(_status.CustomMinimumSize.X + 12, Mathf.Min(TextFit.Height(_status), MaxStatusHeight));
+			_statusArea.ScrollVertical = 0;
+			_statusArea.GetParent<Control>().ResetSize();
 		});
 	}
 

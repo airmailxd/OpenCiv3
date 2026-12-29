@@ -350,8 +350,8 @@ public partial class Game : Node {
 			if (C7Engine.PlayLog.PlayLogFolders.LogIsAhead(gameData)) {
 				int last = C7Engine.PlayLog.PlayLogFolders.LastLoggedTurn(C7Engine.PlayLog.PlayLogFolders.LogPath(gameData.playLog)) ?? 0;
 				popupOverlay.ShowPopup(new ChoicePopup("Play Log",
-					$"The play log of \"{gameData.playLog.name}\" already goes on to turn {last},\n"
-						+ $"and this save is from turn {gameData.turn}. Logging this game\n"
+					$"The play log of \"{gameData.playLog.name}\" already goes on to turn {last}, "
+						+ $"and this save is from turn {gameData.turn}. Logging this game "
 						+ "will break the log's sequence: the turns from here repeat in it.",
 					[
 						new ChoicePopup.Choice("Continue (keep logging)", RecordPlayLogInFolder),
@@ -807,13 +807,14 @@ public partial class Game : Node {
 		box.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		dimmer.AddChild(box);
 
-		lanReconnectLabel = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
+		lanReconnectLabel = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		lanReconnectLabel.AddThemeFontSizeOverride("font_size", 24);
 		lanReconnectLabel.AddThemeColorOverride("font_color", Colors.White);
 		box.AddChild(lanReconnectLabel);
 
 		Button menu = new() { Text = "Return to main menu", SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
 		menu.AddThemeFontSizeOverride("font_size", 18);
+		TextFit.LightText(menu);
 		menu.Pressed += () => {
 			LanSession.Client?.StopReconnecting();
 			OnRetire();
@@ -902,6 +903,11 @@ public partial class Game : Node {
 		}
 		// So do the messages held for our other players.
 		foreach (Queue<MessageToUI> held in heldMessages.Values) {
+			foreach (MessageToUI msg in held) {
+				RebindToGame(msg, gameData);
+			}
+		}
+		foreach (List<MessageToUI> held in endOfOpening.Values) {
 			foreach (MessageToUI msg in held) {
 				RebindToGame(msg, gameData);
 			}
@@ -1251,6 +1257,7 @@ public partial class Game : Node {
 	// A spectator hears about the world's events without having to answer
 	// a popup for each: they show for a while in a list down the left.
 	private VBoxContainer spectatorNews;
+	private const float SpectatorNewsWidth = 560;
 
 	private void ShowSpectatorNews(string text) {
 		if (spectatorNews == null) {
@@ -1268,6 +1275,11 @@ public partial class Game : Node {
 		label.AddThemeColorOverride("font_color", Colors.White);
 		label.AddThemeFontSizeOverride("font_size", 16);
 		spectatorNews.AddChild(label);
+		// Long news wraps rather than crossing the map and the scoreboard.
+		if (label.GetCombinedMinimumSize().X > SpectatorNewsWidth) {
+			label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+			label.CustomMinimumSize = new Vector2(SpectatorNewsWidth, 0);
+		}
 		while (spectatorNews.GetChildCount() > 8) {
 			Node oldest = spectatorNews.GetChild(0);
 			spectatorNews.RemoveChild(oldest);
@@ -1454,6 +1466,9 @@ public partial class Game : Node {
 					if (heldMessages.TryGetValue(player.id, out Queue<MessageToUI> held)) {
 						news.AddRange(held);
 					}
+					if (endOfOpening.TryGetValue(player.id, out List<MessageToUI> last)) {
+						news.AddRange(last);
+					}
 					PlayByEmail.KeepNews(gameData, player.id, news);
 				}
 				System.IO.Directory.CreateDirectory(folder);
@@ -1600,6 +1615,16 @@ public partial class Game : Node {
 		// for a message that's held for another player.
 		UpdateMapForMessage(msg);
 
+		// A city risen up for us is news of the cities, which comes after the
+		// research question (see endOfOpening); the engine asks before it.
+		if (msg is MsgShowCultureFlipOffer && (msg.recipient ?? controller) is Player offeredTo && !LanSession.IsSpectator && !WatchingAiGame) {
+			HoldMessage(offeredTo.id, msg);
+			return;
+		}
+		if (HoldForEndOfOpening(msg)) {
+			return;
+		}
+
 		// Hold messages for a human player who isn't at the screen (for
 		// example barbarians raiding them during the AI turns) until they are.
 		// On a LAN that is only one of this machine's players. A deal another
@@ -1653,6 +1678,59 @@ public partial class Game : Node {
 			}
 		}
 		held.Enqueue(msg);
+	}
+
+	// A turn opens with Civ3's screens in Civ3's order, one at a time, before
+	// the first unit is selected (Civ3Conquests.exe 1.22):
+	//   1. the era splash, what to research, and whether to have a revolution
+	//      (FUN_0056d9e0, called from FUN_0056e370);
+	//   2. the cities' news and what they build next (FUN_0056c120, which
+	//      goes city by city; ours tells the news first, then asks);
+	//   3. the new government, once anarchy is over (FUN_00568c20);
+	//   4. the palace's upgrades, then the warning of a low treasury (the end
+	//      of FUN_0056c5a0);
+	//   5. the United Nations (FUN_004fad70, once the round is over);
+	//   6. the units (FUN_004e8540).
+	// The engine sends 4 and 5 along with the start of the turn, so they are
+	// kept here, by player, until the cities are done.
+	private readonly Dictionary<ID, List<MessageToUI>> endOfOpening = new();
+
+	// Whether the turn's opening screens may not all have been shown yet.
+	private bool turnOpening = false;
+	private bool governmentPromptDue = false;
+
+	private bool HoldForEndOfOpening(MessageToUI msg) {
+		if (msg is not (MsgShowPalaceUpgrade or MsgShowLowTreasury or MsgShowUnitedNationsElectionOffer or MsgShowUnitedNationsVote)
+			|| LanSession.IsSpectator || WatchingAiGame || (msg.recipient ?? controller) is not Player player) {
+			return false;
+		}
+		if (!endOfOpening.TryGetValue(player.id, out List<MessageToUI> held)) {
+			held = new();
+			endOfOpening[player.id] = held;
+		}
+		held.Add(msg);
+		return true;
+	}
+
+	// Shows the next of the opening's last screens, once the ones before have
+	// been answered. Called each frame.
+	private void ShowEndOfOpening() {
+		if (CurrentState != GameState.PlayerTurn || hotseatHandoff != null || controller == null
+			|| shownProductionPopup != null || PendingProductionPopupsFor(controller.id).Count > 0 || !MayShowTurnStartPopup()) {
+			return;
+		}
+		if (governmentPromptDue) {
+			governmentPromptDue = false;
+			EngineStorage.ReadGameData(PromptForGovernmentIfDue);
+			return;
+		}
+		if (endOfOpening.TryGetValue(controller.id, out List<MessageToUI> held) && held.Count > 0) {
+			MessageToUI next = held.Find(m => m is MsgShowPalaceUpgrade) ?? held.Find(m => m is MsgShowLowTreasury) ?? held[0];
+			held.Remove(next);
+			ShowEngineMessage(next);
+			return;
+		}
+		turnOpening = false;
 	}
 
 	// What a message changes on the map, done when the message arrives.
@@ -1952,14 +2030,14 @@ public partial class Game : Node {
 				TemporaryPopup.Show(this, mSTP.message, pos);
 				break;
 			case MsgUnitMoved mUUAAB:
-				EmitSignal(SignalName.UnitMoved, new ParameterWrapper<MapUnit>(mUUAAB.Unit));
+				RefreshSelectedUnitInfo(mUUAAB.Unit);
+				unitSelector.NoteUnitChanged(mUUAAB.Unit);
 				if (mUUAAB.Unit == unitSelector.CurrentlySelectedUnit) {
 					ShowTutorialForSelectedUnit();
 				}
 				break;
 			case MsgTransportUnloaded mTU:
-				// UnitMoved is enough to refresh UI
-				EmitSignal(SignalName.UnitMoved, new ParameterWrapper<MapUnit>(mTU.Unit));
+				RefreshSelectedUnitInfo(mTU.Unit);
 				break;
 			case MsgDisplayAbandonCityPopup mDACP:
 				// The menu greys the order out for a city that can't be
@@ -2061,9 +2139,8 @@ public partial class Game : Node {
 				}
 				break;
 			case MsgDealResult mDR:
-				if (diplomacy.Visible) {
-					diplomacy.OnDealResult(mDR);
-				} else if (mDR.opponent.isHuman) {
+				// Told in a popup if we've gone on to talk to someone else.
+				if (!diplomacy.OnDealResult(mDR) && mDR.opponent.isHuman) {
 					string answer = mDR.accepted ? "accepted" : "refused";
 					popupOverlay.ShowPopup(
 						new InformationalPopup($"{mDR.opponent.civilization.leader} {answer} our offer."),
@@ -2071,9 +2148,7 @@ public partial class Game : Node {
 				}
 				break;
 			case MsgWithdrawalDemandResult mWDR:
-				if (diplomacy.Visible) {
-					diplomacy.OnWithdrawalDemandResult(mWDR.opponent.id, mWDR.withdrew);
-				} else if (mWDR.withdrew) {
+				if (!diplomacy.OnWithdrawalDemandResult(mWDR.opponent.id, mWDR.withdrew) && mWDR.withdrew) {
 					popupOverlay.ShowPopup(
 						new InformationalPopup($"The {mWDR.opponent.civilization.noun} withdrew their units from our territory."),
 						PopupOverlay.PopupCategory.Advisor);
@@ -2112,6 +2187,12 @@ public partial class Game : Node {
 					InterestingEvent();
 					break;
 				}
+			case MsgShowLowTreasury:
+				// Civ3's words (script.txt, SUMMARY_LOW_TREASURY).
+				popupOverlay.ShowPopup(
+					new InformationalPopup("Our treasury is running dangerously low!", AdvisorHead.Advisor.Domestic, AdvisorHead.Mood.Sad),
+					PopupOverlay.PopupCategory.Advisor);
+				break;
 			case MsgShowPalaceUpgrade: {
 					// Civ3's popup (script.txt, PALACE_VIEW_UPGRADE), after
 					// which the palace view opens to place the upgrade (Civ3
@@ -2162,7 +2243,7 @@ public partial class Game : Node {
 						: $"The loyal citizens of {city.name} have overthrown their oppressors and have pledged allegiance to us!\n"
 							+ "They yearn to be with us.";
 					popupOverlay.ShowPopup(
-						new ChoicePopup(city.name, Embassies.Wrap(message),
+						new ChoicePopup(city.name, message,
 							[
 								new ChoicePopup.Choice(wonder ? "Wow! Install a new governor." : "Great! Install a new governor.",
 									() => new MsgAnswerCultureFlip(city, true).send()),
@@ -2203,7 +2284,7 @@ public partial class Game : Node {
 					// The Espionage screen shows the new embassy, spy and treasury.
 					advisor.RefreshEspionage();
 					popupOverlay.ShowPopup(
-						new ChoicePopup(Espionage.Describe(mER.mission), Embassies.Wrap(mER.message ?? ""),
+						new ChoicePopup(Espionage.Describe(mER.mission), mER.message ?? "",
 							[new ChoicePopup.Choice("Very well.", () => {
 							if (showCapital) {
 								// The city is shown on the map, under the
@@ -2300,7 +2381,9 @@ public partial class Game : Node {
 	// popup is up, another is waiting its turn, or the city screen is open.
 	// The unit selector holds off until they're done, so the camera stays
 	// on the city rather than moving to the next unit.
+	// Nor does it start until the turn's opening screens are done.
 	public bool IsChoosingProduction => shownProductionPopup != null
+		|| turnOpening
 		|| cityScreen.Visible
 		|| (controller != null && pendingProductionPopups.TryGetValue(controller.id, out LinkedList<MsgCityProductionCompleted> pending) && pending.Count > 0);
 
@@ -2398,6 +2481,7 @@ public partial class Game : Node {
 			&& !popupOverlay.Claims.Any
 			&& !cityScreen.Visible
 			&& !EngineStorage.HasPendingMessagesToEngine()
+			&& !EngineStorage.HasPendingMessagesToUI()
 			&& researchQuestionDueSeconds <= 0
 			&& !(heldMessages.TryGetValue(controller.id, out Queue<MessageToUI> held) && held.Count > 0);
 	}
@@ -2539,6 +2623,7 @@ public partial class Game : Node {
 		}
 		// Cities with news wait until nothing else is up.
 		ShowNextProductionPopup();
+		ShowEndOfOpening();
 
 		EndTurnIfNothingToDo(delta);
 		UpdateMusic();
@@ -2672,10 +2757,19 @@ public partial class Game : Node {
 		if (CurrentState != GameState.PlayerTurn || hotseatHandoff != null || popupOverlay.Visible || popupOverlay.Claims.Any) {
 			return;
 		}
+		// The question of what to research, asked as the turn starts, comes
+		// first.
+		if (EngineStorage.HasPendingMessagesToEngine() || researchQuestionDueSeconds > 0) {
+			return;
+		}
 		if (heldMessages.TryGetValue(controller.id, out Queue<MessageToUI> held) && held.TryDequeue(out MessageToUI msg)) {
 			// The map was updated for the message when it arrived.
 			mapView?.InvalidateMap();
-			ShowEngineMessage(msg);
+			// The palace or a vote may be among the news kept in a save sent by
+			// email.
+			if (!HoldForEndOfOpening(msg)) {
+				ShowEngineMessage(msg);
+			}
 		}
 	}
 
@@ -2749,7 +2843,13 @@ public partial class Game : Node {
 		EngineStorage.ReadGameData((GameData gameData) => {
 			log.Information("Starting player turn");
 
-			PromptForGovernmentIfDue(gameData);
+			// The screens the turn opens with (see endOfOpening).
+			turnOpening = true;
+			governmentPromptDue = true;
+			if (LanSession.IsClient && controller.isHuman && controller.currentlyResearchedTech == null && controller.cities.Count > 0) {
+				// The host's question takes a moment to come back.
+				researchQuestionDueSeconds = ResearchQuestionWaitSeconds;
+			}
 
 			// If the player can pick a new tech to research, the engine
 			// prompts them to do so, naming the tech they just discovered.
@@ -2783,6 +2883,17 @@ public partial class Game : Node {
 		EmitSignal(SignalName.PlayerTurnStart);
 	}
 
+	// Brings the unit info box and the order buttons up to date after a unit
+	// changed, if it's the selected one. Others change too while a unit is
+	// selected, such as one carrying on along its path, and showing those
+	// would leave the box and buttons on a different unit from the one the
+	// player's orders go to.
+	private void RefreshSelectedUnitInfo(MapUnit unit) {
+		if (unit != null && unit == CurrentlySelectedUnit) {
+			EmitSignal(SignalName.UnitMoved, new ParameterWrapper<MapUnit>(unit));
+		}
+	}
+
 	// Civ3's tutorial tip for the unit the player is to move, if Tutorial
 	// Mode is on (see TutorialGuide). Civ3 looks for one each time its turn
 	// loop has the unit for the player to move (FUN_004e8540), so this is
@@ -2793,26 +2904,30 @@ public partial class Game : Node {
 		}
 	}
 
-	// The autosaves kept, the latest first; older ones are deleted.
-	private const int AutosavesKept = 10;
-	private const string AutosavePrefix = "Autosave Turn ";
 	private int autosavedTurn = -1;
 
 	// The preferences' Auto-Save: saves the game as each of the player's
-	// turns begins (once a round in a hotseat game), to Saves/Auto, or a
-	// recorded game's folder. Not in a
-	// LAN game, whose host keeps its own autosave, nor while watching the AIs.
+	// turns begins (once a round in a hotseat game), to a folder of the
+	// game's own in Saves/Auto (see AutosaveFolders), or a recorded game's
+	// folder. Not in a LAN game, whose host keeps its own autosave, nor
+	// while watching the AIs.
 	private void AutosaveIfDue(GameData gameData) {
 		if (!Preferences.AutoSave || LanSession.IsActive || gameData.observerMode || gameData.turn == autosavedTurn) {
 			return;
 		}
 		autosavedTurn = gameData.turn;
 		// A recorded game's autosaves go in its folder (see StartPlayLog).
-		string directory = GameFolder(gameData) ?? System.IO.Path.Combine(Civ3FileDialog.SavesDirectory, "Auto");
-		string path = System.IO.Path.Combine(directory, $"{AutosavePrefix}{gameData.turn}.json");
+		string directory = GameFolder(gameData);
+		string autoDirectory = System.IO.Path.Combine(Civ3FileDialog.SavesDirectory, "Auto");
+		string path = null;
 		try {
+			if (directory == null) {
+				directory = AutosaveFolders.FolderFor(gameData, autoDirectory, DateTime.Now);
+				AutosaveFolders.DeleteOldGames(autoDirectory, directory);
+			}
 			System.IO.Directory.CreateDirectory(directory);
-			DeleteOldAutosaves(directory);
+			AutosaveFolders.DeleteOldAutosaves(directory);
+			path = System.IO.Path.Combine(directory, AutosaveFolders.FileName(gameData.turn));
 			log.Information("Autosaving the game to {Path}", path);
 			SaveManager.SaveInBackground(gameData, path).ContinueWith(
 				saving => log.Warning(saving.Exception, "Couldn't autosave the game to {Path}", path),
@@ -2820,16 +2935,6 @@ public partial class Game : Node {
 		} catch (Exception e) {
 			// An autosave that fails mustn't stop the game.
 			log.Warning(e, "Couldn't autosave the game to {Path}", path);
-		}
-	}
-
-	// Leaves room for the autosave about to be written.
-	private static void DeleteOldAutosaves(string directory) {
-		var old = new System.IO.DirectoryInfo(directory).GetFiles(AutosavePrefix + "*.json")
-			.OrderByDescending(file => file.LastWriteTimeUtc)
-			.Skip(AutosavesKept - 1);
-		foreach (System.IO.FileInfo file in old) {
-			file.Delete();
 		}
 	}
 
@@ -2882,7 +2987,13 @@ public partial class Game : Node {
 																	  // hotseat players keep theirs for their own turns.
 		if (controller != null) {
 			pendingProductionPopups.Remove(controller.id);
+			// So is a vote; the palace's upgrades can still be placed.
+			if (endOfOpening.TryGetValue(controller.id, out List<MessageToUI> unanswered)) {
+				unanswered.RemoveAll(m => m is not MsgShowPalaceUpgrade);
+			}
 		}
+		turnOpening = false;
+		governmentPromptDue = false;
 		EmitSignal(SignalName.PlayerTurnEnd);
 
 		if (LanSession.IsActive && controller != null) {
@@ -4123,8 +4234,12 @@ public partial class Game : Node {
 				MapUnit currentUnit = gameData.GetUnit(CurrentlySelectedUnit.id);
 				log.Debug(currentUnit.Describe());
 				if (currentUnit.canBuildCity()) {
-					Action nameCity = () => popupOverlay.ShowPopup(new BuildCityDialog(controller.GetNextCityName()),
-						PopupOverlay.PopupCategory.Advisor);
+					ID founderID = currentUnit.id;
+					Action nameCity = () => {
+						cityFounderID = founderID;
+						popupOverlay.ShowPopup(new BuildCityDialog(controller.GetNextCityName()),
+							PopupOverlay.PopupCategory.Advisor);
+					};
 					// In the land of a civ at peace with us, founding a city
 					// means war, so the Foreign Advisor asks first ("this
 					// will cause war with the $CIVADJ0 people", script.txt
@@ -4276,7 +4391,7 @@ public partial class Game : Node {
 			ID workerID = CurrentlySelectedUnit.id;
 			popupOverlay.ShowPopup(
 				new ConfirmationPopup(
-					$"A previous terrain enhancement ({replacementTarget.key.Capitalize()}) will be replaced \nby this operation. Do you wish to continue?",
+					$"A previous terrain enhancement ({replacementTarget.key.Capitalize()}) will be replaced by this operation. Do you wish to continue?",
 					"Continue.",
 					"Cancel action.",
 					() => {
@@ -4336,10 +4451,22 @@ public partial class Game : Node {
 		}
 		popupOverlay.ShowPopup(new ListPopup("Goto City", items, -1, index => {
 			SetGotoMode(false);
+			// The list was made for the unit selected then.
+			if (CurrentlySelectedUnit.id != selected.id) {
+				return;
+			}
 			gotoInfo = GetGotoInfo(cities[index].location);
 			ResolveMovement(gotoInfo);
 			SetGotoMode(false);
 		}) { clickTwice = true }, PopupOverlay.PopupCategory.Info);
+	}
+
+	// Stops picking a destination or a target for the selected unit.
+	public void LeaveUnitOrderModes() {
+		SetGotoMode(false);
+		if (bombardInfo != null) {
+			setBombard(null);
+		}
 	}
 
 	// Whether the player is dragging the selected unit to pick its destination.
@@ -4676,9 +4803,14 @@ public partial class Game : Node {
 		GetTree().Quit();
 	}
 
+	// The unit founding the city whose name is being asked for, not whichever
+	// is selected once it's given.
+	private ID cityFounderID;
+
 	private void OnBuildCity(string name) {
-		if (IsMapUnitValid(CurrentlySelectedUnit))
-			new MsgBuildCity(CurrentlySelectedUnit, name) {
+		MapUnit founder = EngineStorage.gameData.GetUnit(cityFounderID);
+		if (founder != null && IsMapUnitValid(founder))
+			new MsgBuildCity(founder, name) {
 				capitalGovernorIsDefault = Preferences.CapitalGovernorIsDefaultForNewCities,
 			}.send();
 	}

@@ -13,6 +13,8 @@ public partial class TalkScreen : TextureRect {
 	// The things we can say, which go once the AI has answered a demand.
 	private readonly List<Button> choices = new();
 
+	private DiplomacyTextBox textBox;
+
 	Theme fontTheme = new();
 	FontFile font;
 
@@ -40,19 +42,13 @@ public partial class TalkScreen : TextureRect {
 			leaderName = opponentPlayer.civilization.leader;
 		});
 
-		int offset = 500;
-		int gap = 20;
+		textBox = new();
+		AddChild(textBox);
 
-		Button proposeDeal = new();
-		proposeDeal.Text = "We would like to propose a deal...";
-		proposeDeal.SetPosition(new Vector2(512 - 205, offset));
-		proposeDeal.Theme = fontTheme;
-		proposeDeal.Pressed += () => {
+		Button proposeDeal = textBox.AddAnswer("We would like to propose a deal...", () => {
 			GetParent<Diplomacy>().ShowDealScreenForPlayer(humanPlayerId, opponentPlayerId);
-		};
-		AddChild(proposeDeal);
+		});
 		choices.Add(proposeDeal);
-		offset += gap;
 
 		// As in Civ3, an AI with units in our territory can be told to take
 		// them out or face war, in Civ3's words (diplomacy.txt,
@@ -61,45 +57,25 @@ public partial class TalkScreen : TextureRect {
 			Player human = gD.GetPlayer(humanPlayerId);
 			Player opponent = gD.GetPlayer(opponentPlayerId);
 			if (!opponent.isHuman && TerritoryDemands.UnitsToWithdraw(human, opponent, gD).Count > 0) {
-				Button demandWithdrawal = new();
-				demandWithdrawal.Text = "Remove your forces from our territory or declare WAR!";
-				demandWithdrawal.SetPosition(new Vector2(512 - 205, offset));
-				demandWithdrawal.Theme = fontTheme;
-				demandWithdrawal.Pressed += () => { new MsgDemandWithdrawal(opponent).send(); };
-				AddChild(demandWithdrawal);
+				Button demandWithdrawal = textBox.AddAnswer("Remove your forces from our territory or declare WAR!", () => { new MsgDemandWithdrawal(opponent).send(); });
 				choices.Add(demandWithdrawal);
-				offset += gap;
 			}
 		});
 
 		EngineStorage.ReadGameData((GameData gD) => {
 			if (!gD.AreInLockedPeace(gD.GetPlayer(humanPlayerId), gD.GetPlayer(opponentPlayerId))) {
-				Button declareWar = new();
-				declareWar.Text = "That's it! Prepare for WAR!";
-				declareWar.SetPosition(new Vector2(512 - 205, offset));
-				declareWar.Theme = fontTheme;
-				declareWar.Pressed += DeclareWar;
-				AddChild(declareWar);
+				Button declareWar = textBox.AddAnswer("That's it! Prepare for WAR!", DeclareWar);
 				choices.Add(declareWar);
 			} else {
-				Button tradeWorldMaps = new();
-				tradeWorldMaps.Text = "Care to trade World Maps?";
-				tradeWorldMaps.SetPosition(new Vector2(512 - 205, offset));
-				tradeWorldMaps.Theme = fontTheme;
-				tradeWorldMaps.Pressed += TradeWorldMaps;
-				AddChild(tradeWorldMaps);
+				Button tradeWorldMaps = textBox.AddAnswer("Care to trade World Maps?", TradeWorldMaps);
 				choices.Add(tradeWorldMaps);
 			}
-			offset += gap;
 		});
 
-		Button goodbye = new();
-		goodbye.Text = $"That's it. Goodbye, {leaderName}";
-		goodbye.SetPosition(new Vector2(512 - 205, offset));
-		goodbye.Theme = fontTheme;
-		goodbye.Pressed += () => { GetParent<Diplomacy>().Hide(); };
-		AddChild(goodbye);
+		textBox.AddAnswer($"That's it. Goodbye, {leaderName}", () => { GetParent<Diplomacy>().Hide(); });
 	}
+
+	public bool IsFor(ID opponent) => opponent == opponentPlayerId;
 
 	// The AI answers our demand that it leave our territory. Having
 	// answered, it has nothing more to say, so all that's left is goodbye.
@@ -108,7 +84,7 @@ public partial class TalkScreen : TextureRect {
 			return;
 		}
 		foreach (Button choice in choices) {
-			RemoveChild(choice);
+			textBox.RemoveChild(choice);
 			choice.QueueFree();
 		}
 		choices.Clear();
@@ -117,11 +93,7 @@ public partial class TalkScreen : TextureRect {
 		EngineStorage.ReadGameData((GameData gD) => {
 			adjective = gD.GetPlayer(opponentPlayerId).civilization.adjective;
 		});
-		Label reply = new();
-		reply.Theme = fontTheme;
-		reply.SetPosition(new Vector2(0, 400));
-		AddChild(reply);
-		reply.SetTextAndCenterLabel(withdrew
+		textBox.Say(withdrew
 			// Civ3's #AIWILLRETURNHOME.
 			? "We will withdraw immediately. My apologies."
 			: $"You dare threaten us? The {adjective} forces go where they please. Prepare for war!");

@@ -136,10 +136,17 @@ namespace C7GameData {
 		// must know its required tech. Resources don't matter.
 		// https://forums.civfanatics.com/threads/capturing-units-with-zero-defense.631539/
 		// https://civfanatics.com/civ3/infocenter/
+		// Only land units with neither attack nor defence are taken ("The unit
+		// cannot have an attack or defence value",
+		// https://forums.civfanatics.com/threads/captured-units-dying-instead-of-switching-sides.622068/).
+		// Ships and aircraft can't defend their city against a land unit, but
+		// are lost with it: a conquest removes the old owner's units left there
+		// (Civ3Conquests.exe 1.22, FUN_00570bb0;
+		// https://forums.civfanatics.com/threads/capturing-ships.334223/).
 		// UNVERIFIED: whether an obsolete unit can still be captured; it can
 		// here, since only tech and civ availability are named.
 		public bool CanBeCapturedBy(Player captor) {
-			return !unproducible && IsProducibleBy(captor.civilization) && captor.HasRequiredTechnology(this);
+			return IsLandUnit() && attack == 0 && defense == 0 && !unproducible && IsProducibleBy(captor.civilization) && captor.HasRequiredTechnology(this);
 		}
 
 		public HashSet<Civilization> producibleBy {

@@ -141,6 +141,7 @@ public static class LanProtocol {
 	internal static void StripHostSecrets(SaveGame save) {
 		save.RngState = null;
 		save.PlayLog = null;
+		save.AutosaveFolder = null;
 	}
 
 	// Encodes a snapshot from SnapshotOf, on any thread. When it's identical

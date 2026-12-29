@@ -17,13 +17,13 @@ public partial class ErrorMessage : Popup {
 
 		AddHeader("Load Error", 10);
 
-		Label errorDescription = new Label();
-		//TODO: General-purpose text breaking up util.  Instead of \n
-		//This appears to be the way to do multi line labels, see: https://godotengine.org/qa/30459/label-or-richtextlabel-auto-width
-		//Maybe there's an awesomer control we can user instead.
-		//But it should also be general-purpose, not just coded one-off here.
-		errorDescription.Text = "Not a valid save file\n" + message;
-		errorDescription.SetPosition(new Vector2(25, 162));
+		// The message may be an exception's, of any length: it wraps, and
+		// scrolls if there's too much of it.
+		WrappedText errorDescription = new(14, HorizontalAlignment.Left, VerticalAlignment.Top) {
+			Position = new Vector2(25, 60),
+			Size = new Vector2(565, 220),
+			Text = "Not a valid save file\n" + message,
+		};
 		AddChild(errorDescription);
 
 		AddButton("Return to Menu", 290, quit);

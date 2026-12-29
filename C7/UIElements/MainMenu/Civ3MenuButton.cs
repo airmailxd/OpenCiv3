@@ -40,6 +40,9 @@ public partial class Civ3MenuButton : BaseButton {
 			}
 		}
 	}
+	// The most the button may take up across, icon and text, before its text
+	// wraps; no limit if 0. Set before it's in the tree.
+	public float MaxWidth;
 	private TextPosition _textPosition;
 	[Export]
 	public TextPosition textPosition {
@@ -96,6 +99,7 @@ public partial class Civ3MenuButton : BaseButton {
 		};
 
 		SetUpLayout();
+		WrapWithinMaxWidth();
 
 		// Hook up our code to the button signals.
 		MouseEntered += () => {
@@ -110,6 +114,21 @@ public partial class Civ3MenuButton : BaseButton {
 		Toggled += (bool toggledOn) => { UpdateVisuals(); };
 
 		UpdateVisuals();
+	}
+
+	private void WrapWithinMaxWidth() {
+		float room = MaxWidth - normalTexture.GetWidth() - boxContainer.GetThemeConstant("separation");
+		if (MaxWidth <= 0 || label.GetCombinedMinimumSize().X <= room) {
+			return;
+		}
+		label.HorizontalAlignment = HorizontalAlignment.Left;
+		label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		// The height at that width is measured from the font, as the label
+		// isn't laid out until the next frame, and whoever places the button
+		// needs it now.
+		float height = label.GetThemeFont("font").GetMultilineStringSize(label.Text, HorizontalAlignment.Left, room,
+			label.GetThemeFontSize("font_size")).Y;
+		label.CustomMinimumSize = new Vector2(room, height);
 	}
 
 	private void SetUpLayout() {

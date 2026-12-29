@@ -158,6 +158,34 @@ public class CityCaptureTest : IClassFixture<SaveGameFixture>, System.IDisposabl
 		Assert.Equal(city, city.location.cityAtTile);
 	}
 
+	// Ships in port are lost with the city, while an undefended catapult is
+	// taken (see UnitPrototype.CanBeCapturedBy).
+	[Fact]
+	public async System.Threading.Tasks.Task ShipsInACapturedPortAreDestroyedAndCatapultsAreTaken() {
+		FoundCity(attacker, 1);
+		City city = FoundCity(defender, 3);
+		Tile port = city.location;
+		foreach (MapUnit unit in port.unitsOnTile.ToList()) {
+			gameData.RemoveUnit(unit);
+		}
+		UnitPrototype Type(string name) => gameData.unitPrototypes.First(p => p.name == name);
+		MapUnit galley = gameData.SpawnUnit(defender, Type("Galley"), port);
+		MapUnit catapult = gameData.SpawnUnit(defender, Type("Catapult"), port);
+		attacker.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+		if (attacker.IsAtPeaceWith(defender)) {
+			attacker.DeclareWarOn(defender, gameData.turn);
+		}
+		Tile from = port.neighbors.Values.First(t => t.IsLand() && t.unitsOnTile.Count == 0 && !t.HasCity());
+		MapUnit warrior = gameData.SpawnUnit(attacker, Type("Warrior"), from);
+
+		await warrior.Move(from.neighbors.First(n => n.Value == port).Key);
+
+		Assert.Equal(attacker, city.owner);
+		Assert.DoesNotContain(galley, gameData.mapUnits);
+		Assert.DoesNotContain(attacker.units, u => u.unitType.name == "Galley");
+		Assert.Contains(catapult, attacker.units);
+	}
+
 	// Flintlock, reading the 1.22 code (C3X thread post-16726482): "If it's
 	// the last city your opponent has, you get their entire treasury";
 	// otherwise the treasury over their city count, times "0.5 for cities

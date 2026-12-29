@@ -42,7 +42,7 @@ public partial class DealScreen : TextureRect {
 	TradeOfferUi humanOfferUi;
 
 	Button acceptDeal;
-	Label opponentResponse;
+	WrappedText opponentResponse;
 
 	// The "Active Deals" button swaps the negotiation for a list of the
 	// deals already in force, and back.
@@ -270,10 +270,12 @@ public partial class DealScreen : TextureRect {
 			AddChild(activeDealsPanel);
 
 			// And the text from the opponent, if they reject a deal.
-			opponentResponse = new();
+			// It stays within the top box, which goes from (298, 326) to
+			// (734, 424) with the civ's name at its top.
+			opponentResponse = new(13, HorizontalAlignment.Left, VerticalAlignment.Top);
+			opponentResponse.SetPosition(new Vector2(512 - 205, 349));
+			opponentResponse.Size = new Vector2(410, 72);
 			opponentResponse.Text = greeting != null ? $"\"{greeting}\"" : "\"Let's get down to business...\"";
-			opponentResponse.SetPosition(new Vector2(512 - 205, 345));
-			opponentResponse.Theme = fontTheme;
 			AddChild(opponentResponse);
 
 			RefreshAskButtons(gD, opponentPlayer, humanPlayer);
@@ -283,6 +285,8 @@ public partial class DealScreen : TextureRect {
 	private void ToggleActiveDeals() {
 		bool showDeals = !activeDealsPanel.Visible;
 		activeDealsPanel.Visible = showDeals;
+		// The heading of the deals takes the response's place.
+		opponentResponse.Visible = !showDeals;
 		foreach (CanvasItem control in negotiationControls) {
 			control.Visible = !showDeals;
 		}
@@ -394,6 +398,7 @@ public partial class DealScreen : TextureRect {
 			string padding = indent ? "    " : "";
 			label.Text = alignment == HorizontalAlignment.Right ? text + padding : padding + text;
 			label.HorizontalAlignment = alignment;
+			label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 			label.Theme = theme;
 			parent.AddChild(label);
 		}

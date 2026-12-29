@@ -30,11 +30,7 @@ public partial class CivilizationDestroyed : Popup {
 		AddBackground(530, 150, 110);
 		AddHeader("Military Advisor", 120);
 
-		Label message = new() {
-			Text = "The " + civNoun + " have been destroyed."
-		};
-		message.SetPosition(new Vector2(25, 170));
-		AddChild(message);
+		AddMessage("The " + civNoun + " have been destroyed.", 530, 170);
 
 		AddButton("Very well.", 215, ContinueAction);
 	}

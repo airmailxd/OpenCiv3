@@ -17,7 +17,7 @@ public partial class MarketPopup : Popup {
 	private const int IconSize = 36;
 	private const int RowsTop = 100;
 	private const int MapHeight = 230;
-	private const int CityListWidth = 210;
+	private const int CityListWidth = 250;
 
 	private readonly Player player;
 	private readonly List<string> offers;

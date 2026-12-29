@@ -24,6 +24,7 @@ public partial class WarList : CanvasLayer {
 
 	private PanelContainer panel;
 	private Label body;
+	private ScrollContainer bodyArea;
 
 	public override void _Ready() {
 		Layer = 90;
@@ -42,6 +43,7 @@ public partial class WarList : CanvasLayer {
 		title.AddThemeColorOverride("font_color", Colors.White);
 		header.AddChild(title);
 		Button hide = new() { Text = "Hide" };
+		TextFit.LightText(hide);
 		hide.Pressed += () => panel.Visible = false;
 		header.AddChild(hide);
 		box.AddChild(header);
@@ -49,7 +51,9 @@ public partial class WarList : CanvasLayer {
 		body = new Label();
 		body.AddThemeFontSizeOverride("font_size", 15);
 		body.AddThemeColorOverride("font_color", Colors.White);
-		box.AddChild(body);
+		bodyArea = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+		bodyArea.AddChild(body);
+		box.AddChild(bodyArea);
 
 		AddChild(panel);
 	}
@@ -137,6 +141,11 @@ public partial class WarList : CanvasLayer {
 		}
 		body.Text = string.Join("\n", lines);
 		panel.Visible = true;
+		// As tall as the list, which scrolls if it's too long for the screen.
+		float room = body.GetViewportRect().Size.Y - panel.Position.Y - 120;
+		bodyArea.CustomMinimumSize = new Vector2(0, Mathf.Min(body.GetCombinedMinimumSize().Y, Mathf.Max(100, room)));
+		bodyArea.ScrollVertical = 0;
+		panel.ResetSize();
 	}
 
 	// Hides the list as the game goes on, starting a new "since the last

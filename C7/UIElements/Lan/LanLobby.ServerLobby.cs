@@ -33,7 +33,7 @@ public partial class LanLobby {
 	}
 
 	private void JoinServerLobby() {
-		title.Text = serverLobby.lobby.Title;
+		TextFit.OneLine(title, serverLobby.lobby.Title, title.Size.X, 30);
 		serverCountdown = LobbyCountdown.AddTo(setupFrame);
 		ShowSetup(false);
 		Connect(new RelayEndpoint(serverLobby.lobby.RelayUrl, serverLobby.lobby.JoinCode), watch: false);

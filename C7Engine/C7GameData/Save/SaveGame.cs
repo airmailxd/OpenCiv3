@@ -120,6 +120,7 @@ namespace C7GameData.Save {
 				Tutorial = data.tutorial.enabled || data.tutorial.shown.Count > 0 ? data.tutorial : null,
 				// Left out of games that aren't recorded in a play log.
 				PlayLog = data.playLog?.Copy(),
+				AutosaveFolder = data.autosaveFolder,
 				Winner = data.winner != null ? new SavePlayer(data.winner, data.map) : null,
 				VictoryBonus = data.victoryBonus,
 				NuclearEvents = data.nuclearEvents,
@@ -413,6 +414,7 @@ namespace C7GameData.Save {
 				risingTide = RisingTide ?? new RisingTideState(),
 				tutorial = Tutorial ?? new TutorialState(),
 				playLog = PlayLog?.Copy(),
+				autosaveFolder = AutosaveFolder,
 			};
 			// A save without a seed has been given a random one.
 			data.random = CreateRandom(data.seed);
@@ -799,6 +801,9 @@ namespace C7GameData.Save {
 		// in games that aren't recorded, and in saves made before it. Left out
 		// of LAN snapshots (LanProtocol.StripHostSecrets).
 		public PlayLogInfo PlayLog;
+		// The name of the game's folder of autosaves (see AutosaveFolders);
+		// null in games without one, and left out of LAN snapshots.
+		public string AutosaveFolder;
 		// What a LAN host worked out for a guest that isn't sent all of the
 		// game; null otherwise.
 		public HostFacts HostFacts;

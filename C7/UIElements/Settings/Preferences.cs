@@ -28,12 +28,13 @@ public static class Preferences {
 		SoundFxOn,
 	}
 
-	// What each is until the player changes it. These keep the game as it
+	// What each is until the player changes it. Auto-Save is on, so a crash
+	// loses no more than a turn. The others keep the game as it
 	// was before it had preferences: it waits at the end of the turn, asks
 	// what to build next, and doesn't move the map to units or animate them
 	// (hold Shift to see the animations).
 	private static readonly Dictionary<Option, bool> defaults = new() {
-		[Option.AutoSave] = false,
+		[Option.AutoSave] = true,
 		[Option.CapitalGovernorIsDefaultForNewCities] = false,
 		[Option.AlwaysWaitAtEndOfTurn] = true,
 		[Option.AskForBuildOrdersAfterUnitConstruction] = true,

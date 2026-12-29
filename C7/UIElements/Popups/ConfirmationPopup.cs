@@ -46,17 +46,13 @@ public partial class ConfirmationPopup : Popup {
 		advisorHead.SetPosition(new Vector2(375, 0));
 		AddChild(advisorHead);
 
-		Label warningMessage = new();
-		warningMessage.Text = message.TrimEnd();
-		warningMessage.SetPosition(new Vector2(25, 170));
-		AddChild(warningMessage);
+		const int width = 530;
+		Label warningMessage = AddMessage(message.TrimEnd(), width, 170);
 
 		// The buttons go under the message, however many lines it has, and
 		// the parchment grows to hold them (owner's report, 2026-10-28: the
 		// game-over message's third line was drawn over the first button).
-		int lines = Math.Max(1, warningMessage.Text.Split('\n').Length);
-		int lineHeight = Math.Max(20, warningMessage.GetLineHeight());
-		int yesTop = Math.Max(215, 170 + lines * lineHeight + 16);
+		int yesTop = Math.Max(215, 170 + TextFit.Height(warningMessage) + 16);
 		int noTop = yesTop + 30;
 		int height = Math.Max(320, noTop + 40);
 
@@ -64,8 +60,8 @@ public partial class ConfirmationPopup : Popup {
 		// 110px are for the advisor's head.
 		// The size is set as a transparent texture would, so the parent can
 		// align the popup.
-		AddTexture(530, height);
-		AddBackground(530, height - 110, 110);
+		AddTexture(width, height);
+		AddBackground(width, height - 110, 110);
 		// Behind the message, which was added first to measure it.
 		MoveChild(GetChild(GetChildCount() - 1), 1);
 

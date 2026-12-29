@@ -659,11 +659,9 @@ public partial class DomesticAdvisor : Control {
 		productionContainer.AddThemeStyleboxOverride("panel", emptyStyleBox);
 		hboxContainer.AddChild(productionContainer);
 
-		Label productionLabel = new();
+		Label productionLabel = new TrimmedLabel();
 		productionLabel.CustomMinimumSize = new Vector2(75, 0);
 		productionLabel.VerticalAlignment = VerticalAlignment.Center;
-		productionLabel.ClipText = true;
-		productionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 		hboxContainer.AddChild(productionLabel);
 		cityRow.productionLabel = productionLabel;
 
@@ -680,6 +678,7 @@ public partial class DomesticAdvisor : Control {
 	private void UpdateCityRow(CityRow cityRow, City city, int eraNum) {
 		cityRow.city = city;
 		SetText(cityRow.cityName, city.name);
+		cityRow.cityName.TooltipText = city.name;
 
 		SetText(cityRow.foodLabel, SpaceAlignedDotFormat(city.FoodConsumedPerTurn(), city.FoodGrowthPerTurn()));
 

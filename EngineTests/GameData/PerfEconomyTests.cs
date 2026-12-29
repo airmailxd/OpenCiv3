@@ -446,8 +446,9 @@ public class PerfEconomyTests {
 
 		Assert.Equal(5, player.units.Count);
 		Assert.DoesNotContain(expected, player.units);
-		// One gold short, then two gold a turn saved.
-		Assert.Equal(1, player.gold);
+		// Civ3 takes what there is, though the upkeep was one gold short
+		// (FUN_0056a070).
+		Assert.Equal(0, player.gold);
 	}
 
 	[Fact]

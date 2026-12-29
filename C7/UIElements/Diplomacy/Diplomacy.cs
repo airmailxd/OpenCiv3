@@ -104,8 +104,14 @@ public partial class Diplomacy : CenterContainer {
 		this.Show();
 	}
 
-	public void OnDealResult(MsgDealResult result) {
-		dealScreen?.OnDealResult(result);
+	// Shows the answer to a deal, or returns false if the deal screen isn't up
+	// for that opponent.
+	public bool OnDealResult(MsgDealResult result) {
+		if (!Visible || dealScreen == null || !dealScreen.IsFor(result.opponent.id)) {
+			return false;
+		}
+		dealScreen.OnDealResult(result);
+		return true;
 	}
 
 	public void OnDealReaction(MsgDealReaction answer) {
@@ -134,8 +140,14 @@ public partial class Diplomacy : CenterContainer {
 		ShowDealScreenForPlayer(human, opponent, humanGives, humanWants, line);
 	}
 
-	public void OnWithdrawalDemandResult(ID opponent, bool withdrew) {
-		talkScreen?.OnWithdrawalDemandResult(opponent, withdrew);
+	// Shows the answer to a demand to withdraw, or returns false if the talk
+	// screen isn't up for that opponent.
+	public bool OnWithdrawalDemandResult(ID opponent, bool withdrew) {
+		if (!Visible || talkScreen == null || !talkScreen.IsFor(opponent)) {
+			return false;
+		}
+		talkScreen.OnWithdrawalDemandResult(opponent, withdrew);
+		return true;
 	}
 
 	public void ShowTerritoryDemand(ID humanPlayer, ID opponentPlayer, int unitCount, bool ultimatum, string cityName) {

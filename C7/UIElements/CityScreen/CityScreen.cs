@@ -571,7 +571,7 @@ public partial class CityScreen : Control {
 		mapView.cameraZoom = fitScale;
 		mapView.centerCameraOnTile(city.Value.location.neighbors[TileDirection.SOUTH]);
 		tileAssignmentLayer.city = city.Value;
-		cityName.Text = city.Value.name;
+		ShowCityName(city.Value.name);
 		RenderPopHeads(city.Value);
 		RenderCulture(city.Value);
 		RenderFoodDetails(city.Value);
@@ -614,7 +614,7 @@ public partial class CityScreen : Control {
 	private void RenderCity(GameData gameData, City city) {
 		city.RecalculateCitizenMoods(gameData);
 		tileAssignmentLayer.city = city;
-		cityName.Text = city.name;
+		ShowCityName(city.name);
 		RenderPopHeads(city);
 		RenderCulture(city);
 		RenderFoodDetails(city);
@@ -1192,15 +1192,27 @@ public partial class CityScreen : Control {
 			Size = new Vector2(buttonWidth - 2 * labelInset, 0),
 		};
 		productionButton.AddChild(productionButtonLabel);
-		int extraLines = productionButtonLabel.GetLineCount() - 1;
-		if (extraLines > 0) {
-			productionButtonLabel.Position -= new Vector2(0, extraLines * productionButtonLabel.GetLineHeight() / 2.0f);
+		// In smaller type if it takes over two lines, which would run into
+		// the turns left below the button.
+		for (int size = productionButtonLabel.GetThemeFontSize("font_size") - 1; size >= 10 && productionButtonLabel.GetLineCount() > 2; --size) {
+			productionButtonLabel.AddThemeFontSizeOverride("font_size", size);
+		}
+		const int labelBottomInset = 8;
+		if (productionButtonLabel.GetLineCount() > 1) {
+			productionButtonLabel.Position = new Vector2(labelInset,
+				productionButton.TextureNormal.GetHeight() - labelBottomInset - TextFit.Height(productionButtonLabel));
 		}
 
 		productionMenu.AddItems(gameData, city,
 			(IProducible p) => new MsgChooseProduction(city.id, p.name).send(),
 			(IProducible p) => new MsgEnqueueProduction(city.id, p.name).send(),
 			() => new MsgClearProductionQueue(city.id).send());
+	}
+
+	// The name fits between the arrows to the previous and next cities.
+	private void ShowCityName(string name) {
+		TextFit.OneLine(cityName, name, nextCity.Position.X - cityName.Position.X, 28);
+		cityName.Size = new Vector2(nextCity.Position.X - cityName.Position.X, cityName.Size.Y);
 	}
 
 	private void RenderShieldRow(int goodShields, int corruptShields) {

@@ -325,6 +325,10 @@ namespace C7Engine {
 			pendingMessages.Enqueue(msg);
 		}
 
+		public static bool HasPendingMessagesToUI() {
+			return messagesToUI.Count > 0;
+		}
+
 		public static bool HasPendingMessagesToEngine() {
 			return pendingMessages.Count > 0;
 		}
