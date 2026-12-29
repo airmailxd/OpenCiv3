@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -44,6 +45,8 @@ namespace C7Engine.AI.UnitAI {
 			public Queue<Tile> path;
 			public int pathTurn;
 			public Tile destination;
+			// The way to its charge, which it checks at every step.
+			public Queue<Tile> wayToCharge;
 			public bool raider;
 			public bool explores;
 		}
@@ -97,6 +100,14 @@ namespace C7Engine.AI.UnitAI {
 		private async Task<bool> Act() {
 			AIFogOfWar.Refresh(player);
 			reach = new Reach(unit, player);
+			try {
+				return await ActNow();
+			} finally {
+				reach.Done();
+			}
+		}
+
+		private async Task<bool> ActNow() {
 			ForgetOldPath();
 			float moves = unit.movementPoints.remaining;
 			Tile from = unit.location;
@@ -142,8 +153,11 @@ namespace C7Engine.AI.UnitAI {
 		// aside for an empty one it comes past.
 		private void ForgetOldPath() {
 			int turn = EngineStorage.gameData.turn;
-			if (mind.pathTurn != turn && !AiExperiments.Has(player, FreshPathsOff)) {
-				mind.path = null;
+			if (mind.pathTurn != turn) {
+				mind.wayToCharge = null;
+				if (!AiExperiments.Has(player, FreshPathsOff)) {
+					mind.path = null;
+				}
 			}
 			mind.pathTurn = turn;
 		}
@@ -725,9 +739,15 @@ namespace C7Engine.AI.UnitAI {
 			return Math.Clamp((u.unitType.shieldCost + 25 * u.PassengerCount() + 8 * u.unitType.hpBonus) / 40, 1, 3);
 		}
 
-		private int EscortsOf(MapUnit charge) {
-			return player.units.Count(u => u != unit && u.location?.continent == charge.location.continent
-				&& minds.TryGetValue(u, out Mind m) && m.charge == charge);
+		// How many others go with each unit, on the same landmass.
+		private Dictionary<MapUnit, int> EscortsByCharge() {
+			Dictionary<MapUnit, int> escorts = new();
+			foreach (MapUnit u in player.units) {
+				if (u != unit && u.location != null && minds.TryGetValue(u, out Mind m) && m.charge?.location?.continent == u.location.continent) {
+					escorts[m.charge] = escorts.GetValueOrDefault(m.charge) + 1;
+				}
+			}
+			return escorts;
 		}
 
 		// Goes with the unit of the kind that lacks escorts most.
@@ -737,6 +757,7 @@ namespace C7Engine.AI.UnitAI {
 			}
 			MapUnit best = null;
 			int bestLack = 0, bestTurns = int.MaxValue;
+			Dictionary<MapUnit, int> escorts = null;
 			foreach (MapUnit u in player.units) {
 				if (u == unit || !IsOurs(u) || u.IsLoaded() || u.location.continent != unit.location.continent || !u.location.IsLand() || !kind(u)
 						|| u.location.DistanceTo(unit.location) > 9 * EscortTurns || (!u.IsArmy() && u.unitType.defense >= unit.unitType.defense)) {
@@ -746,7 +767,7 @@ namespace C7Engine.AI.UnitAI {
 				if (u.unitType.isSettler && !(u.currentAI is SettlerAI { data.escort: null })) {
 					continue;
 				}
-				int lack = EscortsWanted(u) - EscortsOf(u);
+				int lack = EscortsWanted(u) - (escorts ??= EscortsByCharge()).GetValueOrDefault(u);
 				if (lack <= 0 || lack < bestLack) {
 					continue;
 				}
@@ -788,11 +809,16 @@ namespace C7Engine.AI.UnitAI {
 				}
 				return true;
 			}
-			if (reach.TurnsTo(charge.location, EscortTurns) < 0 || !await Go(charge.location, keepCharge: true)) {
+			// The way it found this turn is as good as any until the other one
+			// moves: with railroads a new one at every step took most of the
+			// AI's time.
+			mind.path = mind.destination == charge.location ? mind.wayToCharge : null;
+			if (!await ContinuePath() && (reach.TurnsTo(charge.location, EscortTurns) < 0 || !await Go(charge.location, keepCharge: true))) {
+				mind.wayToCharge = null;
 				mind.charge = null;
 				return false;
 			}
-			// It decides anew each turn: the other one moves.
+			mind.wayToCharge = mind.path;
 			mind.path = null;
 			return true;
 		}
@@ -1088,53 +1114,70 @@ namespace C7Engine.AI.UnitAI {
 		private sealed class Reach {
 			private readonly MapUnit unit;
 			private readonly Player player;
+			private readonly Tile start;
+			private readonly double spent;
 			private readonly double perTurn;
 			private readonly bool sails;
-			private readonly Dictionary<Tile, (double cost, Tile from)> found = new();
-			private readonly HashSet<Tile> settled = new();
-			private readonly List<Tile> order = new();
-			private readonly PriorityQueue<Tile, double> open = new();
+			private Board board;
 
 			public Reach(MapUnit unit, Player player) {
 				this.unit = unit;
 				this.player = player;
+				start = unit.location;
 				sails = unit.IsWaterUnit();
 				perTurn = Math.Max(1, unit.MaxMovementPoints());
-				double spent = perTurn - Math.Clamp(unit.movementPoints.remaining, 0, perTurn);
-				found[unit.location] = (spent, null);
-				open.Enqueue(unit.location, spent);
+				spent = perTurn - Math.Clamp(unit.movementPoints.remaining, 0, perTurn);
+			}
+
+			// The search as far as it has got.
+			private Board Begun() {
+				if (board == null) {
+					board = Board.For(start.map);
+					board.Find(board.NumberOf(start), spent, null);
+					board.open.Enqueue(start, spent);
+				}
+				return board;
+			}
+
+			// Leaves the board to the next unit.
+			public void Done() {
+				board?.GiveBack();
+				board = null;
 			}
 
 			private int Turns(double cost) => Math.Max(1, (int)Math.Ceiling(cost / perTurn - 1e-4));
 
 			// The moves it takes to get to a tile TurnsTo has found a way to.
-			public double Cost(Tile tile) => found[tile].cost;
+			public double Cost(Tile tile) => Begun().cost[board.NumberOf(tile)];
 
 			// -1 if it can't get there, or not in that many turns.
 			public int TurnsTo(Tile tile, int most = int.MaxValue) {
 				if (tile == unit.location) {
 					return 0;
 				}
-				if (tile == null || (!sails && tile.continent != unit.location.continent)) {
+				if (tile == null || tile == Tile.NONE || (!sails && tile.continent != unit.location.continent)) {
 					return -1;
 				}
-				while (!settled.Contains(tile) && open.TryPeek(out _, out double nearest) && (most == int.MaxValue || Turns(nearest) <= most)) {
-					Expand();
+				Board b = Begun();
+				int at = b.NumberOf(tile);
+				while (!b.IsSettled(at) && b.open.TryPeek(out _, out double nearest) && (most == int.MaxValue || Turns(nearest) <= most)) {
+					Expand(b);
 				}
-				return settled.Contains(tile) && Turns(found[tile].cost) <= most ? Turns(found[tile].cost) : -1;
+				return b.IsSettled(at) && Turns(b.cost[at]) <= most ? Turns(b.cost[at]) : -1;
 			}
 
 			// The nearest tile it can get to that will do.
 			public Tile First(Func<Tile, bool> will) {
+				Board b = Begun();
 				for (int i = 0; ; ++i) {
-					while (i >= order.Count) {
-						if (open.Count == 0) {
+					while (i >= b.order.Count) {
+						if (b.open.Count == 0) {
 							return null;
 						}
-						Expand();
+						Expand(b);
 					}
-					if (will(order[i])) {
-						return order[i];
+					if (will(b.order[i])) {
+						return b.order[i];
 					}
 				}
 			}
@@ -1144,7 +1187,7 @@ namespace C7Engine.AI.UnitAI {
 					return null;
 				}
 				List<Tile> path = new();
-				for (Tile t = tile; t != unit.location; t = found[t].from) {
+				for (Tile t = tile; t != unit.location; t = board.from[board.NumberOf(t)]) {
 					path.Add(t);
 				}
 				path.Reverse();
@@ -1157,31 +1200,123 @@ namespace C7Engine.AI.UnitAI {
 				return t.HasCity() ? t.cityAtTile.owner == player : t.IsWater() && (!unit.IsUnsafeWater(t) || unit.IsInUnsafeWater());
 			}
 
-			private void Expand() {
-				Tile tile = open.Dequeue();
-				if (!settled.Add(tile)) {
+			// Whether the unit can go on from the tile, or only fight for it.
+			private Entry EntryTo(Board b, Tile tile, int at) {
+				if (b.EntryTo(at) is Entry known and not Entry.Unknown) {
+					return known;
+				}
+				Entry entry = !(sails ? Sails(tile) : tile.IsLand()) ? Entry.Closed
+					: unit.CanEnterPeacefully(tile, out MapUnit.Intent intent) ? Entry.Open
+					: intent == MapUnit.Intent.Fight || (tile.cityAtTile is City c && Civ3War.Plots(player, c.owner)) ? Entry.End
+					: Entry.Closed;
+				b.SetEntry(at, entry);
+				return entry;
+			}
+
+			private void Expand(Board b) {
+				Tile tile = b.open.Dequeue();
+				int at = b.NumberOf(tile);
+				if (!b.Settle(at)) {
 					return;
 				}
-				order.Add(tile);
-				if (tile != unit.location && !unit.CanEnterPeacefully(tile)) {
+				b.order.Add(tile);
+				if (tile != unit.location && EntryTo(b, tile, at) != Entry.Open) {
 					return;
 				}
-				double cost = found[tile].cost;
+				double cost = b.cost[at];
+				double turnEnds = (Math.Floor(cost / perTurn + 1e-4) + 1) * perTurn;
 				foreach ((TileDirection dir, Tile next) in tile.neighbors) {
-					if (next == null || next == Tile.NONE || !(sails ? Sails(next) : next.IsLand()) || settled.Contains(next) || !unit.unitType.CanMoveBetween(tile, next)) {
+					if (next == null || next == Tile.NONE) {
 						continue;
 					}
-					double turnEnds = (Math.Floor(cost / perTurn + 1e-4) + 1) * perTurn;
+					// No step costs less than nothing: with railroads most of
+					// a landmass is as near as the tile itself.
+					int to = b.NumberOf(next);
+					bool found = b.IsFound(to);
+					if (b.IsSettled(to) || (found && b.cost[to] <= cost) || EntryTo(b, next, to) == Entry.Closed || !unit.unitType.CanMoveBetween(tile, next)) {
+						continue;
+					}
 					double reached = Math.Min(turnEnds, cost + TilePath.GetMovementCost(player, tile, dir, next, unit.unitType));
-					if (found.TryGetValue(next, out (double cost, Tile from) old) && old.cost <= reached) {
+					if (found && b.cost[to] <= reached) {
 						continue;
 					}
-					if (!unit.CanEnterPeacefully(next) && !unit.CanEnter(next) && !(next.cityAtTile is City c && Civ3War.Plots(player, c.owner))) {
-						continue;
-					}
-					found[next] = (reached, tile);
-					open.Enqueue(next, reached);
+					b.Find(to, reached, tile);
+					b.open.Enqueue(next, reached);
 				}
+			}
+		}
+
+		private enum Entry : byte { Unknown, Open, End, Closed }
+
+		// What a search writes down, by the tiles' numbers. The units' ways are
+		// most of the work of a turn late in the game, so the boards are used
+		// again instead of making new ones: what an earlier search left on a
+		// tile doesn't count.
+		private sealed class Board {
+			private static readonly ConcurrentBag<Board> spare = new();
+
+			public readonly double[] cost;
+			public readonly Tile[] from;
+			public readonly List<Tile> order = new();
+			public readonly PriorityQueue<Tile, double> open = new();
+
+			private readonly GameMap map;
+			private readonly int[] foundBy, settledBy, enteredBy;
+			private readonly Entry[] entries;
+			private int search;
+
+			private Board(GameMap map) {
+				this.map = map;
+				int tiles = map.tiles.Count;
+				cost = new double[tiles];
+				from = new Tile[tiles];
+				foundBy = new int[tiles];
+				settledBy = new int[tiles];
+				enteredBy = new int[tiles];
+				entries = new Entry[tiles];
+			}
+
+			public static Board For(GameMap map) {
+				// Those of another game are of no more use.
+				Board board = null;
+				while (board?.map != map && spare.TryTake(out board)) { }
+				if (board?.map != map) {
+					board = new Board(map);
+				}
+				++board.search;
+				board.order.Clear();
+				board.open.Clear();
+				return board;
+			}
+
+			public void GiveBack() => spare.Add(this);
+
+			public int NumberOf(Tile tile) => map.tileCoordsToIndex(tile.XCoordinate, tile.YCoordinate);
+
+			public bool IsFound(int tile) => foundBy[tile] == search;
+
+			public bool IsSettled(int tile) => settledBy[tile] == search;
+
+			public Entry EntryTo(int tile) => enteredBy[tile] == search ? entries[tile] : Entry.Unknown;
+
+			public void SetEntry(int tile, Entry entry) {
+				enteredBy[tile] = search;
+				entries[tile] = entry;
+			}
+
+			public void Find(int tile, double reached, Tile by) {
+				foundBy[tile] = search;
+				cost[tile] = reached;
+				from[tile] = by;
+			}
+
+			// False if it was settled before.
+			public bool Settle(int tile) {
+				if (settledBy[tile] == search) {
+					return false;
+				}
+				settledBy[tile] = search;
+				return true;
 			}
 		}
 	}
