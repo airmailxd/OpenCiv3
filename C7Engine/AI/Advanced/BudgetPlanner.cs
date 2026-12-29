@@ -110,7 +110,7 @@ namespace C7Engine.AI.Advanced {
 			bool byStrength = AdvancedTuning.Get(player, UpgradeKnob) >= .5;
 			Empire empire = Empire.Of(player);
 			foreach (MapUnit unit in player.units) {
-				if (unit.GetAvailableUpgrade() is not UnitPrototype better) {
+				if (unit.GetAvailableUpgrade() is not UnitPrototype better || Conquest.KeepsAsHerald(unit)) {
 					continue;
 				}
 				int cost = unit.UpgradeCost(better);
@@ -118,6 +118,10 @@ namespace C7Engine.AI.Advanced {
 				float worth = !Empire.IsSoldier(better) ? .3f
 					: Empire.IsAttacker(better) || Empire.IsSiege(better) || unit.currentAI is WarCampaign.MemberAI ? army
 					: Garrisons.HasPost(unit) && Garrisons.IsExposed(player, unit.location.cityAtTile) ? army / 2 : .3f;
+				// (An elite would be a veteran again.)
+				if (Conquest.MayLead(player, unit)) {
+					worth *= EliteShare;
+				}
 				options.Add((cost <= 0 ? 99 : Math.Max(worth * shields, Garrisons.UpgradeWorth(player, unit, better)) / cost, cost, () => unit.UpgradeTo(better)));
 			}
 			int keep = KeepFor(player, gameData);
@@ -130,6 +134,10 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 		}
+
+		// What better weapons are worth to an elite, who may yet bring us a great
+		// leader, beside what they are to others.
+		private const float EliteShare = .6f;
 
 		// What an upgrade brings, in shields: those it would take of the old
 		// unit to fight as well as the new one. (A Cavalry costs ten shields

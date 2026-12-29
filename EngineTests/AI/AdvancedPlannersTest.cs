@@ -541,6 +541,93 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(them, theirs.owner);
 	}
 
+	private MapUnit[] Riders(City at, int count) {
+		Station(at.location, "Cavalry", count);
+		return at.location.unitsOnTile.Where(u => u.unitType.name == "Cavalry").ToArray();
+	}
+
+	// An elite, who may bring us a great leader, leaves the first blow to others
+	// though it is the strongest, and takes the fight that is nearly won.
+	[Theory]
+	[InlineData(1)]
+	[InlineData(0)]
+	public void AnEliteTakesTheFightThatIsNearlyWon(int care) {
+		(City ours, City theirs) = AtWarNear(2, 4, "Infantry", 1);
+		FoundMore(3);
+		MapUnit[] riders = Riders(ours, 2);
+		MapUnit elite = riders[1], guard = theirs.location.unitsOnTile.Single();
+		elite.experienceLevel = gameData.experienceLevels.MaxBy(l => l.baseHitPoints);
+		elite.hitPointsRemaining = elite.maxHitPoints;
+		AdvancedTuning.Override("EliteCare=" + care);
+
+		Assert.Equal(care == 1, Conquest.MayLead(us, elite));
+		Assert.False(Conquest.MayLead(us, riders[0]));
+		Assert.Equal(riders[1 - care], Conquest.NextUp(us, [riders[1], riders[0]], theirs.location));
+		guard.hitPointsRemaining = 1;
+		Assert.Equal(elite, Conquest.NextUp(us, [riders[1], riders[0]], theirs.location));
+		// It has brought us one already: no more care is needed.
+		guard.hitPointsRemaining = guard.maxHitPoints;
+		elite.hasProducedLeader = true;
+		Assert.False(Conquest.MayLead(us, elite));
+		Assert.Equal(elite, Conquest.NextUp(us, [riders[1], riders[0]], theirs.location));
+	}
+
+	private void Govern(string name) => us.government = gameData.governments.First(g => g.name == name);
+
+	// The golden age begins with the first victory of a unit of our own kind, so
+	// that goes first where it would likely win, though others would be surer to.
+	[Theory]
+	[InlineData(1, true)]
+	[InlineData(0, false)]
+	public async Task AUnitOfOurOwnKindGoesFirstToStartOurGoldenAge(int golden, bool expected) {
+		(City ours, City theirs) = AtWarNear(2, 4, "Warrior", 1);
+		Govern("Monarchy");
+		Station(ours.location, "Cavalry", 5);
+		Station(ours.location, "Rider", 1);
+		AdvancedTuning.Override("Golden=" + golden);
+		Random dice = C7GameData.GameData.rng;
+		C7GameData.GameData.rng = new LuckyDice();
+		try {
+			await Conquest.PlayTurn(us, gameData);
+		} finally {
+			C7GameData.GameData.rng = dice;
+		}
+		Assert.Equal(us, theirs.owner);
+		Assert.Equal(expected, us.InGoldenAge);
+	}
+
+	// Every roll is the attacker's.
+	private sealed class LuckyDice : Random {
+		protected override double Sample() => 0;
+	}
+
+	// Cities build a few of them once there is a war to win, but not under
+	// Despotism, which takes much of a golden age away, nor once we have had it.
+	[Fact]
+	public void AFewUnitsOfOurOwnKindAreBuiltForTheGoldenAge() {
+		(City ours, _) = AtWarNear(3, 4, "Warrior", 1);
+		UnitPrototype javelin = Unit("Javelin Thrower");
+		float Worth(string kind = "Javelin Thrower", int building = 0) => Conquest.HeraldWorth(Empire.Refresh(us), Empire.Of(us).cities.First(c => c.city == ours), Unit(kind), building);
+		Govern("Despotism");
+		Assert.Equal(0, Worth());
+		Govern("Monarchy");
+		float worth = Worth();
+		Assert.InRange(worth, javelin.shieldCost, 100 * javelin.shieldCost);
+		Assert.Equal(0, Worth("Archer"));
+		// Hoplites win when attacked, if at all: they aren't built for this.
+		Assert.Equal(0, Worth("Hoplite"));
+		Assert.Equal(0, Worth(building: 3));
+		Station(ours.location, "Javelin Thrower", 1);
+		MapUnit own = us.units.Single(u => u.unitType == javelin);
+		Assert.True(Conquest.KeepsAsHerald(own));
+		Assert.True(Conquest.GoldenTechWorth(Empire.Refresh(us), Unit("Rider")) > Conquest.GoldenTechWorth(Empire.Of(us), Unit("Hoplite")));
+		Station(ours.location, "Javelin Thrower", 2);
+		Assert.Equal(0, Worth());
+		us.hadGoldenAge = true;
+		Assert.False(Conquest.KeepsAsHerald(own));
+		Assert.Equal(0, Conquest.GoldenTechWorth(Empire.Refresh(us), Unit("Rider")));
+	}
+
 	// Once an army has won, one city builds the Military Academy, the most
 	// productive one, and armies after that.
 	[Fact]

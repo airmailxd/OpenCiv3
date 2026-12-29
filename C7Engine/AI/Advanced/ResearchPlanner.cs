@@ -284,6 +284,7 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					if (Empire.IsSoldier(u) && CanSupply(u)) {
+						total += Conquest.GoldenTechWorth(empire, u);
 						if (u.attack > 1 && u.attack >= u.defense) {
 							float better = WarPlanner.AttackerWorth(empire, u) / Math.Max(.0001f, attackNow) - 1;
 							total += Math.Clamp(better, 0, 2) * WarPlanner.ArmyWorth(empire);

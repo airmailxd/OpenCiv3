@@ -184,6 +184,9 @@ namespace C7Engine.AI.Advanced {
 			// What a shield's worth of soldiers beyond those is worth.
 			private readonly float arsenal;
 			private int shipsWanted;
+			// The units of our own kind being built, that may start our golden
+			// age.
+			private int heralds;
 			// The units our government still keeps for free.
 			private int freeUnits;
 			private readonly HashSet<City> settling = new();
@@ -438,6 +441,9 @@ namespace C7Engine.AI.Advanced {
 				}
 				if (SeaRoutes.IsTransport(unit)) {
 					--shipsWanted;
+				}
+				if (unit.startsGoldenAge) {
+					++heralds;
 				}
 				if (Empire.IsSoldier(unit)) {
 					--soldiersAffordable;
@@ -1118,15 +1124,15 @@ namespace C7Engine.AI.Advanced {
 					if (SeaRoutes.IsTransport(u)) {
 						return (u == transport ? WarPlanner.TransportWorth(empire, c.city, u, plan.shipsWanted > 0) : 0, 0);
 					}
+					float worth = Conquest.HeraldWorth(empire, c, u, plan.heralds);
 					if (!Empire.IsSoldier(u)) {
-						return (0, 0);
+						return (worth, 0);
 					}
-					float worth = 0;
 					int guards = plan.GuardsOf(c), wanted = GuardsFor(c);
 					// The city's own guard: the cheapest unit will do where
 					// only bandits come.
 					if (plan.gaps != null) {
-						worth = u == defender || u == police ? plan.GuardWorth(c, u, out _) : 0;
+						worth = Math.Max(worth, u == defender || u == police ? plan.GuardWorth(c, u, out _) : 0);
 					} else if (guards == 0 && (u == defender || u == police && !empire.atWar)) {
 						worth = Math.Max(worth, c.EnemyNear ? 400 : 90);
 					} else if (guards < wanted && u == defender && (plan.guardsWanted > 0 || c.EnemyNear)) {

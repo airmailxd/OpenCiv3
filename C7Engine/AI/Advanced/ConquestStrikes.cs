@@ -333,11 +333,14 @@ namespace C7Engine.AI.Advanced {
 			int size = k.city.residents.Count, attacks = 0, detours = 0;
 			StrikeWays ways = k.ways;
 			List<MapUnit> sent = new(), waiting = force.ToList(), more = free.Where(u => !force.Contains(u) && ways.Reaches(u)).ToList();
+			// (Those of our own kind come along, though stronger ones would do.)
+			waiting.AddRange(more.Where(IsHerald).Take(HeraldsAlong));
+			more.RemoveAll(waiting.Contains);
 			HashSet<MapUnit> heldBack = new();
 			log.Debug("{Player} strikes {City} with {Count} of {Free}: {Units}, garrison {Garrison}", us, k.city.name, force.Count, free.Count, Roster(force), string.Join(" ", k.garrison.Select(d => $"{d.strength:0.0}x{d.hp}")));
 			while (waiting.Count > 0 && k.city.owner != us && (attacks == 0 || HasEnemy(us, city))) {
-				MapUnit u = waiting[0];
-				waiting.RemoveAt(0);
+				MapUnit u = NextUp(us, waiting, city);
+				waiting.Remove(u);
 				if (u.IsArmy() && WithArmies(us) && sent.Count > 0 && !Dares(us, u, city, Chance(u, city))) {
 					// It waits until the others have hurt them.
 					if (waiting.Count > 0 && heldBack.Add(u)) {
@@ -459,9 +462,9 @@ namespace C7Engine.AI.Advanced {
 				List<MapUnit> able = free.Where(u => ways.Reaches(u)).ToList();
 				for (int i = 0; i < MostHunters && HasEnemy(us, tile); ++i) {
 					// One that can ride home after it, if there is a choice.
-					(MapUnit best, float chance) = able.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u)).Select(u => (u, chance: Chance(u, tile))).Where(x => !x.u.IsArmy() || x.chance >= ArmyOdds(us))
-						.OrderByDescending(x => x.chance + (ways.Reaches(x.u, 1) ? .05f : 0)).ThenBy(x => x.u.id.ToString()).FirstOrDefault();
-					if (best == null || chance < least) {
+					MapUnit best = able.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u)).Select(u => (u, chance: Chance(u, tile))).Where(x => LikelyEnough(x.u, x.chance, x.u.IsArmy() ? ArmyOdds(us) : least))
+						.OrderByDescending(x => Precedence(us, x.u, x.chance) + (ways.Reaches(x.u, 1) ? .05f : 0)).ThenBy(x => x.u.id.ToString()).FirstOrDefault().u;
+					if (best == null) {
 						break;
 					}
 					able.Remove(best);

@@ -210,6 +210,9 @@ namespace C7Engine.AI.Advanced {
 			public int walksTurn = -99;
 			// The Great Library, as of this turn (see ConquestLibrary.cs).
 			public (Building wonder, City city, int techs) library;
+			// What a golden age would bring, as of this turn.
+			public float golden;
+			public int goldenTurn = -99;
 			public int libraryTurn = -99;
 			public readonly HashSet<City> waysFrom = new();
 
@@ -456,7 +459,7 @@ namespace C7Engine.AI.Advanced {
 		// Forces
 
 		private static bool IsFighter(MapUnit u) => u.IsLandUnit() && !u.IsLeader() && !u.IsNuclearWeapon() && u.CanAttack()
-			&& (u.IsArmy() ? u.PassengerCount() > 0 : Empire.IsAttacker(u.unitType));
+			&& (u.IsArmy() ? u.PassengerCount() > 0 : Empire.IsAttacker(u.unitType) || IsWeakHerald(u));
 		private static bool IsGun(MapUnit u) => !u.IsArmy() && !u.IsNuclearWeapon() && Empire.IsSiege(u.unitType);
 		private static bool IsEscort(MapUnit u) => !u.IsArmy() && !u.IsLeader() && Empire.IsDefender(u.unitType) && u.unitType.defense > 1;
 
@@ -1224,6 +1227,11 @@ namespace C7Engine.AI.Advanced {
 					JoinIdle(s, us, k, pool, Away(k.at.cityAtTile));
 				}
 			}
+			if (WantsGolden(us) && pool.Exists(IsHerald)) {
+				foreach (Stack k in s.stacks.Where(k => k.phase == Phase.Muster && k.at.cityAtTile?.owner == us).OrderBy(k => k.due).ToList()) {
+					SendHeralds(s, us, k, pool, Away(k.at.cityAtTile));
+				}
+			}
 			FindFronts(s, us, open, pool);
 			if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug) && pool.Count(IsFighter) >= 4) {
 				log.Debug("{Player} has {Count} fighters with nothing to do: {Why}", us, pool.Count(IsFighter), WhyIdle(s, us, open, pool, Away));
@@ -1906,14 +1914,14 @@ namespace C7Engine.AI.Advanced {
 				(float)defender.StrengthVersus(u, CombatRole.Defense, from), Math.Max(1, defender.CompositeHitPoints()));
 		}
 
-		private static bool CanStrike(MapUnit u, Player us, Tile tile) => PlayerAI.IsStillOurs(u, us) && IsFighter(u) && u.movementPoints.canMove && u.CanAttackAgainThisTurn()
+		private static bool CanStrike(MapUnit u, Player us, Tile tile) => PlayerAI.IsStillOurs(u, us) && (IsFighter(u) || IsHerald(u)) && u.movementPoints.canMove && u.CanAttackAgainThisTurn()
 			&& !tried.Contains(u) && IsNext(u.location, tile);
 
-		// Attacks the tile with the unit that has the best chance, if it is at
-		// least that good. Returns whether it attacked.
+		// Attacks the tile with the unit that has the best chance (see
+		// Precedence), if it is at least that good. Returns whether it attacked.
 		private static async Task<bool> AttackOnce(Player us, List<MapUnit> units, Tile tile, float least) {
 			MapUnit best = null;
-			float bestChance = 0;
+			float most = float.MinValue;
 			foreach (MapUnit u in units) {
 				if (!CanStrike(u, us, tile)) {
 					continue;
@@ -1923,8 +1931,8 @@ namespace C7Engine.AI.Advanced {
 				if (u.IsArmy() && !Dares(us, u, tile, chance)) {
 					continue;
 				}
-				if (chance >= least && chance > bestChance) {
-					(best, bestChance) = (u, chance);
+				if (LikelyEnough(u, chance, least) && Precedence(us, u, chance) is float first && first > most) {
+					(best, most) = (u, first);
 				}
 			}
 			if (best == null) {

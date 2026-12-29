@@ -979,6 +979,19 @@ namespace C7GameData {
 			return slave;
 		}
 
+		// A unique unit that beats another civ's (not a barbarian) starts its
+		// civ's golden age, if there hasn't been one. A kill by bombardment
+		// counts, and is the only way for the Hwach'a, which can't attack: "a
+		// Korean Golden Age is triggered when a Hwach'a bombs a unit out of
+		// existence" (https://civfanatics.com/civ3/strategy/civ-specific/the-koreans/);
+		// "It is not enough to only hit the other unit with bombardment"
+		// (Civinator, https://forums.civfanatics.com/threads/does-not-enter-golden-age.688733/, #2).
+		internal void StartGoldenAgeBeating(MapUnit dead) {
+			if (unitType.startsGoldenAge && dead.owner?.IsIndependent == false) {
+				owner.StartGoldenAge(EngineStorage.gameData, $"Our {unitType.name} has won a great victory.");
+			}
+		}
+
 		public void Promote() {
 			ExperienceLevel nextLevel = EngineStorage.gameData.GetExperienceLevelAfter(experienceLevel);
 			if (nextLevel != null) {

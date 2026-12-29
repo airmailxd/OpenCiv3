@@ -166,6 +166,9 @@ public static class Program {
 				LookAbout();
 				CountMade();
 				TryOutWonder(turn);
+				if (Option("golden") == turn.ToString()) {
+					advanced.StartGoldenAge(gameData, "To see what it would be worth.");
+				}
 				LogSettlers();
 				if (turn % every == 0 || gameData.gameOver) {
 					LogState();
@@ -578,6 +581,11 @@ public static class Program {
 				row["beakers"] = p.defeated ? 0 : p.BeakersPerTurn();
 				row["gpt"] = p.defeated ? 0 : p.CalculateGoldPerTurn();
 				row["unhappy"] = p.cities.Count(c => c.isInCivilDisorder);
+				// The turns left of its golden age, or -1 if it is still to come;
+				// its elites among the attackers, and the great leaders so far.
+				row["golden"] = p.hadGoldenAge ? p.goldenAgeTurnsRemaining : -1;
+				row["elites"] = p.units.Count(u => u.IsElite() && Empire.IsAttacker(u.unitType));
+				row["leaders"] = gameData.gameHistory?.Events.Count(e => e.Type == ReplayEventType.GreatLeader && e.Civ == p.id.ToString()) ?? 0;
 				row["luxuries"] = p.defeated ? 0 : TradeReport.CapitalResources(gameData, p).Keys.Count(r => r.Category == ResourceCategory.LUXURY);
 				row["ownLuxuries"] = p.defeated ? 0 : TradeReport.LocalResources(gameData, p).Count(r => r.Value > 0 && r.Key.Category == ResourceCategory.LUXURY);
 				row["rates"] = $"{p.scienceRate}/{p.luxuryRate}/{p.taxRate}";

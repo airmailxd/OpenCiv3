@@ -101,7 +101,7 @@ namespace C7Engine.AI.Advanced {
 		// one can't be given better weapons later.)
 		private static List<MapUnit> Fillers(State s, Player us, Tile at) {
 			float least = LeastForArmy(us, at.continent);
-			return at.unitsOnTile.Where(u => IsFiller(us, u, least)).OrderByDescending(u => ForArmy(u.unitType)).ThenByDescending(u => u.hasProducedLeader)
+			return at.unitsOnTile.Where(u => IsFiller(us, u, least)).OrderByDescending(u => ForArmy(u.unitType)).ThenByDescending(u => u.hasProducedLeader).ThenBy(u => MayLead(us, u))
 				.ThenByDescending(u => u.maxHitPoints).ThenByDescending(u => u.hitPointsRemaining).ThenBy(u => u.id.ToString()).ToList();
 		}
 
