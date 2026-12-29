@@ -2897,26 +2897,30 @@ public partial class Game : Node {
 		}
 	}
 
-	// The autosaves kept, the latest first; older ones are deleted.
-	private const int AutosavesKept = 10;
-	private const string AutosavePrefix = "Autosave Turn ";
 	private int autosavedTurn = -1;
 
 	// The preferences' Auto-Save: saves the game as each of the player's
-	// turns begins (once a round in a hotseat game), to Saves/Auto, or a
-	// recorded game's folder. Not in a
-	// LAN game, whose host keeps its own autosave, nor while watching the AIs.
+	// turns begins (once a round in a hotseat game), to a folder of the
+	// game's own in Saves/Auto (see AutosaveFolders), or a recorded game's
+	// folder. Not in a LAN game, whose host keeps its own autosave, nor
+	// while watching the AIs.
 	private void AutosaveIfDue(GameData gameData) {
 		if (!Preferences.AutoSave || LanSession.IsActive || gameData.observerMode || gameData.turn == autosavedTurn) {
 			return;
 		}
 		autosavedTurn = gameData.turn;
 		// A recorded game's autosaves go in its folder (see StartPlayLog).
-		string directory = GameFolder(gameData) ?? System.IO.Path.Combine(Civ3FileDialog.SavesDirectory, "Auto");
-		string path = System.IO.Path.Combine(directory, $"{AutosavePrefix}{gameData.turn}.json");
+		string directory = GameFolder(gameData);
+		string autoDirectory = System.IO.Path.Combine(Civ3FileDialog.SavesDirectory, "Auto");
+		string path = null;
 		try {
+			if (directory == null) {
+				directory = AutosaveFolders.FolderFor(gameData, autoDirectory, DateTime.Now);
+				AutosaveFolders.DeleteOldGames(autoDirectory, directory);
+			}
 			System.IO.Directory.CreateDirectory(directory);
-			DeleteOldAutosaves(directory);
+			AutosaveFolders.DeleteOldAutosaves(directory);
+			path = System.IO.Path.Combine(directory, AutosaveFolders.FileName(gameData.turn));
 			log.Information("Autosaving the game to {Path}", path);
 			SaveManager.SaveInBackground(gameData, path).ContinueWith(
 				saving => log.Warning(saving.Exception, "Couldn't autosave the game to {Path}", path),
@@ -2924,16 +2928,6 @@ public partial class Game : Node {
 		} catch (Exception e) {
 			// An autosave that fails mustn't stop the game.
 			log.Warning(e, "Couldn't autosave the game to {Path}", path);
-		}
-	}
-
-	// Leaves room for the autosave about to be written.
-	private static void DeleteOldAutosaves(string directory) {
-		var old = new System.IO.DirectoryInfo(directory).GetFiles(AutosavePrefix + "*.json")
-			.OrderByDescending(file => file.LastWriteTimeUtc)
-			.Skip(AutosavesKept - 1);
-		foreach (System.IO.FileInfo file in old) {
-			file.Delete();
 		}
 	}
 

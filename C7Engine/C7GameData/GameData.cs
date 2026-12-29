@@ -181,6 +181,10 @@ namespace C7GameData {
 		// C7Engine.PlayLog.PlayLogFolders); null otherwise.
 		public PlayLogInfo playLog;
 
+		// The name of the game's folder of autosaves (see
+		// C7Engine.AutosaveFolders); null until its first autosave.
+		public string autosaveFolder;
+
 		public BarbarianInfo barbarianInfo = new BarbarianInfo();
 
 		public StrengthBonus fortificationBonus;

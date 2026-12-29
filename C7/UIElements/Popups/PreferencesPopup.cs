@@ -31,7 +31,8 @@ public partial class PreferencesPopup : Popup {
 		AddHeading(game, "GAME");
 		AddUnavailable(game, "Map Scroll Speed", "Not available yet: the map is moved by dragging it.");
 		AddOption(game, "Auto-Save", Preferences.Option.AutoSave,
-			"Saves the game as each of your turns begins, in the Auto folder of the saves. The last 10 are kept.");
+			$"Saves the game as each of your turns begins, in a folder for the game inside the saves' Auto folder.\n"
+				+ $"The last {C7Engine.AutosaveFolders.AutosavesKept} are kept, for the last {C7Engine.AutosaveFolders.GamesKept} games.");
 		AddOption(game, "Capital Governor is Default for New Cities", Preferences.Option.CapitalGovernorIsDefaultForNewCities,
 			"The cities you found start with the options of your capital's governor (Contact Governor on a city).");
 		AddOption(game, "Always Wait at End of Turn", Preferences.Option.AlwaysWaitAtEndOfTurn,
