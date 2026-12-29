@@ -73,6 +73,10 @@ namespace C7Engine.AI.Advanced {
 		// Sends ships with nothing else to do to find other lands, in war as
 		// in peace.
 		private static void Scout(State s, Player us) {
+			if (SeaExplorers.On(us) && StrangersLeft(us)) {
+				s.scoutPort = null;
+				return;
+			}
 			int scouts = us.units.Count(u => u.currentAI is ExplorerAI && SeaRoutes.IsTransport(u));
 			foreach (MapUnit ship in us.units.Where(SeaRoutes.IsTransport).ToList()) {
 				if (scouts >= ScoutShips) {

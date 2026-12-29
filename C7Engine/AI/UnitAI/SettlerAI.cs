@@ -493,7 +493,7 @@ namespace C7Engine {
 						|| !u.CanDefendOnLand() || !DevelopmentAI.IsMilitaryLandUnit(u.unitType)
 						|| !(u.currentAI == null || u.currentAI is C7Engine.AI.UnitAI.DefenderAI || u.currentAI is ExplorerAI
 							|| (u.currentAI is C7Engine.AI.UnitAI.Civ3WarAI && StockWarPlotting.IsDefensive(u)))
-						|| u.location.continent != unit.location.continent || C7Engine.AI.Advanced.Garrisons.HasPost(u)) {
+						|| u.location.continent != unit.location.continent || C7Engine.AI.Advanced.Garrisons.HasPost(u) || C7Engine.AI.Advanced.LandExplorers.Has(u)) {
 					continue;
 				}
 				int distance = u.location.DistanceTo(unit.location);

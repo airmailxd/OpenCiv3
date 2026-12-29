@@ -26,11 +26,10 @@ namespace C7Engine.AI.Advanced {
 
 		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us) * Restless(us);
 
-		public const string PushKnob = "Push";
 		public const string RestlessKnob = "Restless";
 		// The least of the usual edge that will do, however long the army has
 		// stood idle.
-		private const float LeastRestless = .6f;
+		public const string LeastRestlessKnob = "LeastRestless";
 
 		// How much of the usual edge will do for an army with nothing to attack:
 		// it costs its upkeep and gets old while it waits for better odds. (From
@@ -39,7 +38,39 @@ namespace C7Engine.AI.Advanced {
 		// weapons; measured with tools/ai-ladder on Demigod.)
 		private static float Restless(Player us) {
 			float less = (float)AdvancedTuning.Get(us, RestlessKnob);
-			return less <= 0 ? 1 : Math.Max(LeastRestless, 1 - less * states.GetOrCreateValue(us).idleLately);
+			return less <= 0 ? 1 : Math.Max((float)AdvancedTuning.Get(us, LeastRestlessKnob), 1 - less * states.GetOrCreateValue(us).idleLately);
+		}
+
+		public const string QualityEdgeKnob = "QualityEdge";
+		// What our best attacker usually has over their towns' defenders.
+		private const float UsualQuality = 1.5f;
+
+		// How much of the usual edge we need over this one: less, the better our
+		// weapons are against what guards its towns. (Wars begun with attackers
+		// twice as strong as the defenders brought half as many towns again as
+		// those with little more than their strength, however big the armies were;
+		// measured with tools/ai-ladder.)
+		private static float EdgeOver(Player us, Player them) {
+			float care = (float)AdvancedTuning.Get(us, QualityEdgeKnob), edge = ArmyEdge(us);
+			if (care <= 0) {
+				return edge;
+			}
+			State s = states.GetOrCreateValue(us);
+			if (s.qualityTurn != Turn) {
+				s.qualityTurn = Turn;
+				s.quality.Clear();
+			}
+			if (!s.quality.TryGetValue(them, out float quality)) {
+				s.quality[them] = quality = QualityAgainst(s, us, Within(us, them).Select(c => (c, Distance(us, c))).Where(x => x.Item2 <= MaxDistance).OrderBy(x => x.Item2).Select(x => x.c), Arms(us).attacker);
+			}
+			return edge * Math.Clamp(MathF.Pow(UsualQuality / quality, care), .6f, 1.4f);
+		}
+
+		// How many times as strong our attackers are as those who guard the
+		// nearest of the cities.
+		private static float QualityAgainst(State s, Player us, IEnumerable<City> near, UnitPrototype attacker) {
+			List<float> strengths = near.Take(6).Select(c => GarrisonOf(s, us, c)).Where(g => g.Count > 0).Select(g => g.Average(d => d.strength)).ToList();
+			return strengths.Count == 0 || attacker == null ? UsualQuality : Math.Clamp(attacker.attack * UsualBonus / Math.Max(.5f, strengths.Average()), .3f, 3);
 		}
 
 		public const string ProtectorsKnob = "MindProtectors";
@@ -115,7 +146,7 @@ namespace C7Engine.AI.Advanced {
 		// them, if our cities made soldiers and theirs went on as they do; 0 if
 		// it is already.
 		private static float TurnsToArm(State s, Player us, Player them, UnitPrototype attacker) {
-			float edge = ArmyEdge(us), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
+			float edge = EdgeOver(us, them), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
 			if (missing <= 0) {
 				return 0;
 			}
@@ -135,11 +166,34 @@ namespace C7Engine.AI.Advanced {
 		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) =>
 			ByArmy(us) ? TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1) : TooStrong(us, them);
 
+		public const string NearCreditKnob = "NearCredit";
+		// The turn from which a debt to a neighbour may still be owed when a war
+		// with it comes.
+		private const int DebtsTellFrom = 75;
+
 		// Whether we may want to attack it within the twenty turns a deal lasts.
+		// (One too strong for us now may not be by then: a debt of a few gold a
+		// turn to the only neighbour in reach kept us from arming against it for
+		// twenty turns, again and again.)
 		public static bool MayTurnOn(Player us, Player them) => On(us)
-			&& (IsVictim(us, them) || IsNext(us, them) || !TooStrong(us, them) && Within(us, them).Exists(c => Distance(us, c) <= MaxDistance));
+			&& (IsVictim(us, them) || IsNext(us, them)
+				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom && AdvancedTuning.Get(us, NearCreditKnob) < .5) && Within(us, them).Exists(c => Distance(us, c) <= MaxDistance));
 
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
+
+		public const string PatienceKnob = "Patience";
+		// The turn from which it counts how long we have been at peace, and the
+		// longest build-up that is worth it then.
+		private const int QuietFrom = 90, LongBuildUp = 50;
+
+		// Whether we have been at peace with nobody to attack for so long that a
+		// long build-up is better than none. (On a fifth of the maps no
+		// neighbour could be matched within twenty turns, and with few soldiers
+		// none ever could: up to turn 180 we took no town there at all. Armed for
+		// it from turn 150 on we took sixteen by turn 200 on one of them, from
+		// neighbours with fewer towns than we had; measured with tools/ai-ladder
+		// on Demigod.)
+		private static bool IsBored(State s, Player us) => AdvancedTuning.GetInt(us, PatienceKnob) is int turns and > 0 && Turn >= QuietFrom && Turn - s.lastAtWar >= turns;
 
 		// Whom the army is built up against: a victim or, with none, the one we
 		// mean to turn on once a treaty with it runs out or our last war with it
@@ -166,10 +220,9 @@ namespace C7Engine.AI.Advanced {
 			if (near.Count == 0 || attacker == null) {
 				return 0;
 			}
-			float turns = ArmyEdge(us) <= 0 ? 0 : TurnsToArm(s, us, them, attacker);
-			float force = Math.Max(Force(us, them), turns > 0 ? ArmyEdge(us) : 0);
-			List<float> strengths = near.Take(6).Select(x => GarrisonOf(s, us, x.city)).Where(g => g.Count > 0).Select(g => g.Average(d => d.strength)).ToList();
-			float quality = strengths.Count == 0 ? 1.5f : Math.Clamp(attacker.attack * UsualBonus / Math.Max(.5f, strengths.Average()), .3f, 3);
+			float edge = EdgeOver(us, them), turns = edge <= 0 ? 0 : TurnsToArm(s, us, them, attacker);
+			float force = Math.Max(Force(us, them), turns > 0 ? edge : 0);
+			float quality = QualityAgainst(s, us, near.Select(x => x.city), attacker);
 			float cities = 5.5f * MathF.Log(Math.Clamp(force, .2f, 5)) + 5 * MathF.Log(near.Count + 1) + 2 * MathF.Log(quality) - 11;
 			cities = Math.Clamp(cities, .25f, near.Count) + near.Sum(x => PrizesOf(us, x.city)) / CitizensACity;
 			float biggest = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).Max(SizeOf), size = SizeOf(them) / Math.Max(1, biggest);

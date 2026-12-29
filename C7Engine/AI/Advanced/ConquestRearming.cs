@@ -15,7 +15,6 @@ namespace C7Engine.AI.Advanced {
 	// raised until they are paid for.
 	internal static partial class Conquest {
 		public const string RearmKnob = "Rearm";
-		public const string RearmTechKnob = "RearmTech";
 
 		// The most turns a soldier walks for it, and how many of the nearest
 		// towns are looked at.
@@ -120,24 +119,6 @@ namespace C7Engine.AI.Advanced {
 		internal static int RearmTaxes(Player us) {
 			int missing = RearmFund(us);
 			return missing <= 0 ? 0 : Math.Max(0, (BudgetPlanner.KeepForArms(us) + missing - us.gold + RearmTurns - 1) / RearmTurns);
-		}
-
-		// What a tech is worth to us, in shields, for making better soldiers of
-		// those we have.
-		internal static float RearmWorth(Empire empire, UnitPrototype better) {
-			Player us = empire.player;
-			float share = (float)AdvancedTuning.Get(us, RearmTechKnob);
-			if (share <= 0 || !On(us) || !Empire.IsAttacker(better) && !Empire.IsSiege(better)) {
-				return 0;
-			}
-			float worth = 0;
-			foreach (IGrouping<UnitPrototype, MapUnit> kind in us.units.Where(u => !u.IsInArmy() && u.unitType != better && (IsFighter(u) || IsGun(u))).GroupBy(u => u.unitType)) {
-				if (kind.Key.actions.Contains(UnitAction.Upgrade) && UnitPrototype.UpgradeGraph.For(kind.Key).Candidates(kind.Key, us.civilization).Contains(better)) {
-					int cost = kind.First().UpgradeCost(better);
-					worth += kind.Count() * Math.Max(0, BudgetPlanner.BetterBy(empire, kind.Key, better) - cost * (float)AdvancedTuning.Get(us, BuildPlanner.CommerceWorthKnob));
-				}
-			}
-			return share * worth;
 		}
 	}
 }

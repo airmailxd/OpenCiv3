@@ -38,7 +38,8 @@ namespace C7Engine.AI.Advanced {
 		public const string AheadKnob = "GuardsAhead";
 		public const string CareKnob = "GuardCare";
 		public const string FreeKnob = "FreeSoldiers";
-		public const string BareKnob = "BareInterior";
+		public const string BorderKnob = "BorderRisk";
+		public const string SparesKnob = "SpareWarriors";
 
 		public static bool On(Player player) => BuildPlanner.On(player) && AiExperiments.Has(player, Switch);
 
@@ -351,29 +352,12 @@ namespace C7Engine.AI.Advanced {
 			if (n > 0) {
 				return (Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob))), true);
 			}
-			if (IsSafe(c)) {
-				return (0, false);
-			}
 			float danger = Danger(c);
 			if (danger >= .3f) {
 				return (AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy || Wary(c) > 0 && c.MenaceDistance <= CloseBy ? 2 : 1, true);
 			}
 			return (c.BanditsNear >= 3 ? 2 : 1, danger >= .1f);
 		}
-
-		// Whether the city does without a guard: he would cost gold and please no
-		// one, and everyone else lives far away. (Under a Republic a fifth of
-		// our trade went into soldiers' and workers' pay between turns 120 and
-		// 160; measured with tools/ai-ladder.)
-		private static bool IsSafe(CityFacts c) {
-			int far = AdvancedTuning.GetInt(c.empire.player, BareKnob);
-			return far > 0 && c.RivalDistance > far && c.EnemyDistance > InReach && c.EnemiesNear == 0 && c.empire.player.government is Government g && g.unitCost > 0 && g.militaryPoliceLimit == 0
-				&& c.empire.Support is var (total, free, _) && total + FewUnits > free;
-		}
-
-		// With so few units short of those kept for free it is still so: else the
-		// guards let go today would be missed tomorrow.
-		private const int FewUnits = 6;
 
 		private const int CloseBy = 5, InReach = 10;
 
@@ -464,7 +448,15 @@ namespace C7Engine.AI.Advanced {
 		// The chance that an army comes for the city before long.
 		private static float Danger(CityFacts c) => c.SoldiersNear > 0 ? .9f
 			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach ? .3f
-			: Math.Max(c.RivalDistance <= CloseBy + 1 ? .1f : .04f, Wary(c) > 0 && c.MenaceDistance <= InReach ? Wary(c) : 0);
+			: Math.Max(c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob) : c.RivalDistance <= CloseBy + 1 ? .1f : .04f,
+				Wary(c) > 0 && c.MenaceDistance <= InReach ? Wary(c) : 0);
+
+		// The turn from which neighbours at peace with us, that no alliance or
+		// pact binds, may come for a city near theirs. (Of the towns we founded
+		// about one a game was stormed between turns 85 and 170, nearly all of
+		// them three to six tiles from a rival's town, held by a Warrior, in the
+		// first days of a war; measured with tools/ai-ladder.)
+		private const int BorderTurn = 80;
 
 		private static float Wary(CityFacts c) => (float)AdvancedTuning.Get(c.empire.player, WaryKnob);
 
@@ -578,6 +570,19 @@ namespace C7Engine.AI.Advanced {
 			foreach ((MapUnit unit, float loss) in idle.OrderBy(i => i.loss).Take(Math.Min(Math.Min(MostATurn, spare), total - allowed))) {
 				log.Debug("{Player} lets {Unit} go, worth {Loss:0.0} a turn", player, unit, loss);
 				await unit.Disband();
+			}
+			if (AdvancedTuning.GetInt(player, SparesKnob) is >= 0 and int spares) {
+				// Of the Warriors too, and of those still exploring, only a few
+				// are kept with no post. (On turn 120 five of them a game cost
+				// as much gold as five Knights would; measured with
+				// tools/ai-ladder.)
+				List<MapUnit> weak = player.units.Where(u => MayGuard(u) && !IsReal(u) && !Empire.IsAttacker(u.unitType) && !plan.posts.ContainsKey(u) && !plan.lent.Contains(u)
+					&& (u.location.cityAtTile?.owner != player || !Empire.Of(player)[u.location.cityAtTile].EnemyNear)).OrderBy(u => u.currentAI is ExplorerAI).ThenBy(u => u.location.cityAtTile?.owner != player).ThenBy(u => u.id.ToString()).ToList();
+				(total, allowed, _) = player.TotalUnitsAllowedUnitsAndSupportCost();
+				foreach (MapUnit unit in weak.Take(Math.Min(Math.Min(MostATurn, total - allowed), weak.Count - spares)).ToList()) {
+					log.Debug("{Player} lets {Unit} go, one of {Spare} with no post", player, unit, weak.Count);
+					await unit.Disband();
+				}
 			}
 			if (AdvancedTuning.Get(player, SurplusKnob) >= .5) {
 				// The proper defenders beyond the posts, the army's and a few

@@ -281,6 +281,37 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.False(ResearchPlanner.RacesToRule(us));
 	}
 
+	// The free tech for the first to learn Philosophy is to be The Republic, not
+	// the cheap Code of Laws that one needs: we learn that before Philosophy.
+	[Fact]
+	public void TheFreeTechIsToBeTheGovernment() {
+		Tech Named(string name) => gameData.techs.First(t => t.Name == name);
+		Tech Next() => ResearchPlanner.Choose(us, gameData, us.GetAvailableTechsToResearch(gameData.techs).ToList());
+		Found(us, Site(), 3);
+		Govern("Despotism");
+		foreach (Player p in gameData.players) {
+			p.knownTechs.Remove(Named("Philosophy").id);
+		}
+		us.knownTechs.Clear();
+		us.knownTechs.UnionWith([Named("Alphabet").id, Named("Writing").id]);
+		gameData.turn = 10;
+		AdvancedTuning.Override("RulePrize=0,GranaryTech=0");
+		Assert.Equal("Philosophy", Next().Name);
+		AdvancedTuning.Override("RulePrize=1,GranaryTech=0");
+		Assert.Equal("Code of Laws", Next().Name);
+		us.knownTechs.Add(Named("Code of Laws").id);
+		Assert.Equal("Philosophy", Next().Name);
+		us.knownTechs.Add(Named("Philosophy").id);
+		us.freeTechsRemaining = 1;
+		Assert.Equal("The Republic", Next().Name);
+		// With so little time left that another civ would be the first, the
+		// cheap one is better than none.
+		us.freeTechsRemaining = 0;
+		us.knownTechs.ExceptWith([Named("Philosophy").id, Named("Code of Laws").id]);
+		gameData.turn = 50;
+		Assert.Equal("Philosophy", Next().Name);
+	}
+
 	// And gold and trade go to science.
 	[Fact]
 	public void TheRaceForABetterGovernmentTakesTheWholeTreasury() {
@@ -470,6 +501,51 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Contains(plan.gaps, g => g.tile == second.location);
 	}
 
+	// A town near one of a neighbour that nothing keeps from attacking is worth
+	// a proper guard before any war.
+	[Fact]
+	public void ABorderTownWantsAProperGuard() {
+		Tile site = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		City ours = Found(us, site, 3), theirs = FoundAt(them, site, 5);
+		us.tileKnowledge.AddTilesToKnown(theirs.location);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Station(site, "Warrior", 1);
+		float Gap(int turn, string tuning) {
+			gameData.turn = turn;
+			AdvancedTuning.Override(tuning);
+			Empire.Refresh(us);
+			return Garrisons.Assign(us).gaps.Where(g => g.tile == ours.location).Sum(g => g.worth);
+		}
+		float usual = Gap(100, "BorderRisk=0.1"), early = Gap(70, "BorderRisk=0.5"), wary = Gap(100, "BorderRisk=0.5");
+		Assert.Equal(usual, early);
+		Assert.True(wary > 3 * usual, $"{wary} against {usual}");
+		Station(site, "Spearman", 1);
+		Assert.Equal(0, Gap(100, "BorderRisk=0.5"));
+	}
+
+	// An Aqueduct also brings the pay of the units a city keeps for free and a
+	// town doesn't, where units cost gold.
+	[Theory]
+	[InlineData("Republic", true)]
+	[InlineData("Despotism", false)]
+	public void AnAqueductPaysForUnits(string government, bool more) {
+		City city = Found(us, Site(t => !t.BordersRiver() && !t.NeighborsFreshWater()), 6);
+		foreach (Tile t in city.location.neighbors.Values) {
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.IRRIGATION));
+		}
+		Govern(government);
+		Station(city.location, "Spearman", 30);
+		float Worth(int counts) {
+			AdvancedTuning.Override("CityUnits=" + counts);
+			Empire.Refresh(us);
+			Empire empire = Empire.Of(us);
+			return new BuildPlanner.Plan(empire).WorthOf(empire[city], gameData.Buildings.First(b => b.allowsCitySize2));
+		}
+		Assert.Equal(more, Worth(1) > Worth(0) + 1);
+	}
+
 	////////////////////////////////////////////////////////////////////////
 	// Wars
 
@@ -647,6 +723,61 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(expected.Count > 10);
 		ours.AddBuilding(Building("The Great Library"));
 		Assert.Equal(expected, us.DoGreatLibraryUpdates(gameData));
+	}
+
+	// No tech is bought by the turn from a neighbour we may attack, and in time
+	// that may be one too strong for us now.
+	[Fact]
+	public void ANeighbourTooStrongForNowMayBeAttackedLater() {
+		(City _, City theirs) = AtWarNear(4, 3, "Spearman", 2);
+		Assert.True(Conquest.MayTurnOn(us, them));
+		Strengthen(them, 60);
+		gameData.turn = 100;
+		AdvancedTuning.Override("NearCredit=1");
+		Assert.False(Conquest.MayTurnOn(us, them));
+		AdvancedTuning.Override("NearCredit=0");
+		Assert.True(Conquest.MayTurnOn(us, them));
+		gameData.turn = 60;
+		Assert.False(Conquest.MayTurnOn(us, them));
+	}
+
+	// How many soldiers of the kind are off to a city, not waiting for others.
+	private int Marching(string kind) => us.units.Count(u => u.unitType.name == kind && Conquest.ErrandOf(u)?.StartsWith("March") == true);
+
+	// Soldiers with nothing else to do go along with a stack that is still
+	// gathering. (A garrison we don't see is taken to be of three.)
+	[Theory]
+	[InlineData(1, 4)]
+	[InlineData(2, 7)]
+	[InlineData(4, 13)]
+	public async Task SpareSoldiersGoAlong(int most, int expected) {
+		(City ours, City _) = AtWarNear(5, 4, "Warrior", 1);
+		Station(ours.location, "Longbowman", 2);
+		Station(ours.location.GetTilesWithinRankDistance(2).First(t => t.DistanceTo(ours.location) == 2 && IsOpenLand(t) && t.continent == ours.location.continent), "Longbowman", 12);
+		AdvancedTuning.Override("MostAlong=" + most);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected, us.units.Count(u => Conquest.ErrandOf(u)?.StartsWith("Muster") == true));
+	}
+
+	// Those who have taken a town go straight on to the next the same turn, if
+	// they are enough together, rather than gather anew.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public async Task AStackGoesOnFromTheTownItHasTaken(int rolls) {
+		(City ours, City theirs) = AtWarNear(3, 3, "Warrior", 1);
+		City next = Found(them, theirs.location.GetTilesWithinRankDistance(4).First(t => t.DistanceTo(theirs.location) is >= 3 && t.DistanceTo(ours.location) >= 5 && IsOpenLand(t) && t.IsAllowCities() && t.continent == theirs.location.continent), 2);
+		us.tileKnowledge.AddTilesToKnown(next.location);
+		Station(ours.location, "Longbowman", 4);
+		AdvancedTuning.Override("RollOn=" + rolls);
+		for (int turn = 0; turn < 12 && theirs.owner == them; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			if (theirs.owner == them) {
+				NextTurn();
+			}
+		}
+		Assert.Equal(us, theirs.owner);
+		Assert.Equal(rolls == 1, Marching("Longbowman") > 0);
 	}
 
 	// How far soldiers have to walk to where they fight, for the cities to be
@@ -1080,6 +1211,26 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		return (port, island);
 	}
 
+	// A scout that walks on to meet the civs further off is left out of the army,
+	// even one that can fight.
+	[Fact]
+	public async Task AScoutFarFromHomeIsNotDrafted() {
+		(City ours, _) = AtWarNear(6, 3, "Warrior", 1);
+		Player fourth = gameData.players.First(p => !p.isHuman && !p.IsIndependent && !p.defeated && p != us && p != them && p != third);
+		Found(fourth, Site(t => t.continent == ours.location.continent && t.DistanceTo(ours.location) > 15));
+		Station(ours.location, "Swordsman", 8);
+		MapUnit scout = us.units.First(u => u.unitType.name == "Swordsman");
+		scout.currentAI = new ExplorerAI(new ExplorerAIData { explorer = scout, destination = scout.location });
+		for (int turn = 0; turn < 4; ++turn) {
+			await LandExplorers.PlayTurn(us);
+			await Conquest.PlayTurn(us, gameData);
+			Assert.True(LandExplorers.Has(scout));
+			Assert.Null(Conquest.ErrandOf(scout));
+			NextTurn();
+		}
+		Assert.Contains(us.units, u => u.unitType.name == "Swordsman" && Conquest.ErrandOf(u) != null);
+	}
+
 	// A convoy doesn't lie in port for long because the last few soldiers have
 	// no berth: with one ship for nine of them, six go.
 	[Fact]
@@ -1140,6 +1291,68 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		RegisterMultiTurnDeal(us, them, GoldFor(8, 104));
 		Assert.True(Broker.Owes(us, them));
 		Assert.False(Broker.Owes(us, third));
+		// A luxury we send for gold by the turn is none, one that they paid for
+		// is.
+		RegisterMultiTurnDeal(us, third, new MultiTurnDeal(DealType.Luxury, DealSubType.LuxuryPerTurn, DealDetails.Outbound, 0, "furs", 20, 100));
+		RegisterMultiTurnDeal(us, third, new MultiTurnDeal(DealType.Gold, DealSubType.GoldPerTurn, DealDetails.Inbound, 5, null, 20, 100));
+		Assert.False(Broker.Owes(us, third));
+		RegisterMultiTurnDeal(us, third, new MultiTurnDeal(DealType.Luxury, DealSubType.LuxuryPerTurn, DealDetails.Outbound, 0, "spices", 20, 104));
+		Assert.True(Broker.Owes(us, third));
+	}
+
+	// Two neighbours joined by roads, with a luxury twice by our town and not
+	// at all by theirs.
+	private (Resource luxury, City theirs) FoundLuxuryTraders() {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		Found(us, home, 4);
+		City theirs = FoundAt(them, home, 4, 4);
+		foreach (Tile t in home.GetTilesWithinRankDistance(6).Where(t => t != Tile.NONE && t.IsLand())) {
+			t.Resource = Resource.NONE;
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
+		}
+		Resource luxury = gameData.Resources.First(r => r.Category == ResourceCategory.LUXURY);
+		foreach (Tile t in home.neighbors.Values.Where(t => t.IsLand()).Take(2)) {
+			t.Resource = luxury;
+		}
+		gameData.UpdateTileOwners();
+		gameData.InvalidateCachedTradeNetwork();
+		gameData.turn = 101;
+		return (luxury, theirs);
+	}
+
+	// A luxury we have twice goes to who lacks it, for the gold it has.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void ASpareLuxuryIsSoldForGold(int sells) {
+		(Resource luxury, City theirs) = FoundLuxuryTraders();
+		us.gold = 0;
+		them.gold = 500;
+		them.knownTechs.Clear();
+		them.knownTechs.UnionWith(us.knownTechs);
+		AdvancedTuning.Override("SellLuxuries=" + sells);
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(sells == 1, theirs.GetLuxuries(gameData).ContainsKey(luxury));
+		Assert.Equal(sells == 1, us.gold > 0);
+		Assert.Contains(luxury, us.cities[0].GetLuxuries(gameData).Keys);
+	}
+
+	// Or pays part of the price of a tech.
+	[Fact]
+	public void ASpareLuxuryPaysForATech() {
+		(Resource luxury, City theirs) = FoundLuxuryTraders();
+		Tech tech = us.GetAvailableTechsToResearch(gameData.techs).OrderBy(t => gameData.TechCostFor(t, us)).First();
+		them.knownTechs.Clear();
+		them.knownTechs.UnionWith(us.knownTechs);
+		them.knownTechs.Add(tech.id);
+		them.gold = 0;
+		int price = gameData.TechCostFor(tech, us);
+		us.gold = price + 50;
+		AdvancedTuning.Override("SellLuxuries=1");
+		Broker.PlayTurn(us, gameData);
+		Assert.Contains(tech.id, us.knownTechs);
+		Assert.Contains(luxury, theirs.GetLuxuries(gameData).Keys);
+		Assert.True(us.gold > 50, $"{us.gold} gold left, the tech cost {price}");
 	}
 
 	// A Standard AI answers our call to arms by Civ3's rules for its AIs among

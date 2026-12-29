@@ -184,9 +184,40 @@ namespace C7Engine.AI.Advanced {
 				if (path == null || path.Count == 0 || path.Any(t => Conquest.HoldsOff(player, t))) {
 					continue;
 				}
-				float ratio = values.Gain(g) / path.Sum(values.Cost);
+				float ratio = values.Gain(g) / Math.Max(1, path.Sum(values.Cost) - Prize(player, gameData, values, path, Gift(player, gameData)).saved);
 				if (ratio > bestRatio) {
 					(best, bestRatio) = (path, ratio);
+				}
+			}
+			return best;
+		}
+
+		// Whether the free tech is to be the dearest one on the way, with all
+		// that one needs learned before the tech that brings it.
+		public const string PrizeKnob = "RulePrize";
+		public const string SpreadKnob = "GiftSpread";
+
+		// What to learn before the tech that brings a free one goes last of it,
+		// and the beakers likely to be saved: for The Republic that is Code of
+		// Laws before Philosophy. (Taking Philosophy as soon as we could we were
+		// given Code of Laws around turn 50, a third of The Republic's price, and
+		// had our revolution 25 to 30 turns later; seen with tools/ai-ladder.)
+		private static (HashSet<Tech> before, float saved) Prize(Player player, GameData gameData, Values values, HashSet<Tech> way, Tech gift) {
+			(HashSet<Tech> before, float saved) best = (null, 0);
+			if (AdvancedTuning.Get(player, PrizeKnob) < .5 || gift == null || PathTo(player, gameData, gift) is not HashSet<Tech> toGift || toGift.Any(t => Conquest.HoldsOff(player, t))) {
+				return best;
+			}
+			float beakers = Math.Max(3, player.BeakersPerTurn());
+			foreach (Tech prize in way) {
+				if (toGift.Contains(prize) || PathTo(player, gameData, prize) is not HashSet<Tech> before) {
+					continue;
+				}
+				before.UnionWith(toGift);
+				before.Remove(prize);
+				float odds = GiftOdds(player, gameData.turn + TurnsToLearn(before.Sum(values.Cost), beakers));
+				float saved = odds * values.Cost(prize) - before.Where(t => !way.Contains(t)).Sum(values.Cost);
+				if (saved > best.saved) {
+					best = (before, saved);
 				}
 			}
 			return best;
@@ -197,6 +228,9 @@ namespace C7Engine.AI.Advanced {
 		// that is dearer and we are likely enough to be the first.
 		private static Tech StepToRule(Player player, GameData gameData, Values values, List<Tech> available, HashSet<Tech> way, Tech gift) {
 			HashSet<Tech> steps = way;
+			if (Prize(player, gameData, values, way, gift).before is HashSet<Tech> before) {
+				return available.Where(before.Contains).OrderBy(t => t == gift).ThenBy(t => values.Known(t) > 0).ThenByDescending(t => values.Of(t) / values.Cost(t)).FirstOrDefault();
+			}
 			if (gift != null && !way.Contains(gift) && PathTo(player, gameData, gift) is HashSet<Tech> toGift && !toGift.Any(t => Conquest.HoldsOff(player, t))) {
 				float detour = toGift.Where(t => !way.Contains(t)).Sum(values.Cost);
 				float turns = TurnsToLearn(toGift.Sum(values.Cost), Math.Max(3, player.BeakersPerTurn()));
@@ -214,7 +248,7 @@ namespace C7Engine.AI.Advanced {
 		// HEURISTIC: how likely we are to be the first if we learn it on the
 		// turn. The Standard AIs come to Philosophy between turns 60 and 85
 		// (measured with tools/ai-ladder at Monarch).
-		private static float GiftOdds(Player player, float turn) => 1 / (1 + (float)Math.Exp((turn - AdvancedTuning.Get(player, GiftTurnKnob)) / 6));
+		private static float GiftOdds(Player player, float turn) => 1 / (1 + (float)Math.Exp((turn - AdvancedTuning.Get(player, GiftTurnKnob)) / AdvancedTuning.Get(player, SpreadKnob)));
 
 		public const string GiftTurnKnob = "GiftTurn";
 		public const string ResaleKnob = "ResaleWorth";
@@ -375,7 +409,7 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					if (Empire.IsSoldier(u) && CanSupply(u)) {
-						total += Conquest.GoldenTechWorth(empire, u) + Conquest.RearmWorth(empire, u);
+						total += Conquest.GoldenTechWorth(empire, u);
 						if (u.attack > 1 && u.attack >= u.defense) {
 							float better = WarPlanner.AttackerWorth(empire, u) / Math.Max(.0001f, attackNow) - 1;
 							total += Math.Clamp(better, 0, 2) * WarPlanner.ArmyWorth(empire);

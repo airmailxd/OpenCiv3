@@ -31,6 +31,7 @@ namespace C7Engine.AI.Advanced {
 		public const string WarArmyShareKnob = "WarArmyShare";
 		public const string EarlyWorkersKnob = "EarlyWorkers";
 		public const string WorkerTurnsKnob = "WorkerTurns";
+		public const string CityUnitsKnob = "CityUnits";
 		public const string ArmyShieldsKnob = "ArmyShields";
 		public const string SoftArmyKnob = "SoftArmy";
 		public const string NearBuildsKnob = "NearBuilds";
@@ -201,6 +202,8 @@ namespace C7Engine.AI.Advanced {
 			// The small wonders cities planned so far build: only the first to
 			// finish one gets it.
 			private readonly HashSet<Building> begun = new();
+			// The boats to look for other civs that no city planned so far builds.
+			private int boatsMissing;
 			// The places short of a guard, if guards are planned (see
 			// Garrisons), less those the cities planned so far build.
 			private readonly List<Garrisons.Gap> gaps;
@@ -223,6 +226,7 @@ namespace C7Engine.AI.Advanced {
 				CountSoldiers();
 				armyCities = ArmyCities();
 				shipsWanted = Conquest.ShipsWanted(player);
+				boatsMissing = SeaExplorers.Missing(player);
 			}
 
 			// While there is land to settle, what pays soon counts most; later,
@@ -444,6 +448,7 @@ namespace C7Engine.AI.Advanced {
 				if (item is not UnitPrototype unit) {
 					return;
 				}
+				boatsMissing -= unit.IsSeaUnit() && SeaExplorers.IsBoat(player, unit) ? 1 : 0;
 				if (SeaRoutes.IsTransport(unit)) {
 					--shipsWanted;
 				}
@@ -959,7 +964,16 @@ namespace C7Engine.AI.Advanced {
 				}
 				(int slack, int _) = c.Order;
 				float happy = slack > 2 ? 1 : .7f;
-				return average * (CitizenWorth(c) + .3f) * happy;
+				return average * (CitizenWorth(c) + .3f) * happy + UnitsPaidFor(b) * (float)AdvancedTuning.Get(player, CityUnitsKnob) * Math.Max(0, 1 - perCitizen / horizon);
+			}
+
+			// The gold a turn saved, in shields, once the building has made a
+			// city of a town, or a metropolis of a city: it pays for more units
+			// or, under some governments, for fewer.
+			private float UnitsPaidFor(Building b) {
+				Government g = player.government;
+				int more = b.allowsCitySize2 ? g.freeUnitsPerCity - g.freeUnitsPerTown : g.freeUnitsPerMetropolis - g.freeUnitsPerCity;
+				return g.allUnitsFree ? 0 : more * g.unitCost * commerceWorth * Math.Clamp(1 - freeUnits / 6f, 0, 1);
 			}
 
 			private static int WaterWorked(CityFacts c) => c.city.residents.Count(r => r.tileWorked != null && r.tileWorked != Tile.NONE && r.tileWorked.IsWater());
@@ -1138,10 +1152,11 @@ namespace C7Engine.AI.Advanced {
 					if (u.isWorker) {
 						return plan.makingWorkers.Contains(c.city) ? (WorkerWorth, TurnsToSpare(c, u.populationCost)) : (0, 0);
 					}
+					float boat = u.IsSeaUnit() && plan.boatsMissing > 0 ? SeaExplorers.WorthOf(player, c.city, u) : 0;
 					if (SeaRoutes.IsTransport(u)) {
-						return (u == transport ? WarPlanner.TransportWorth(empire, c.city, u, plan.shipsWanted > 0) : 0, 0);
+						return (Math.Max(boat, u == transport ? WarPlanner.TransportWorth(empire, c.city, u, plan.shipsWanted > 0) : 0), 0);
 					}
-					float worth = Conquest.HeraldWorth(empire, c, u, plan.heralds);
+					float worth = Math.Max(boat, Conquest.HeraldWorth(empire, c, u, plan.heralds));
 					if (!Empire.IsSoldier(u)) {
 						return (worth, 0);
 					}

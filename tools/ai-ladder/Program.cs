@@ -40,6 +40,10 @@ namespace AiLadder;
 //   --soldiers FILE    append where each of its soldiers is, how hurt and on
 //                      what errand, every turn
 //   --fights FILE      append every fight the Advanced civ has with another
+//   --threats FILE     append the soldiers it sees near its cities of civs at
+//                      peace with it, and who plots a war on it, every turn
+//   --check FILE       append every citizen and tile that don't agree on who
+//                      works where
 //   --save FILE        write the game as it ended, to a .json that the game
 //                      loads like any other of its saves
 //   --save-at T:FILE   also write it as it stands at turn T (several with
@@ -50,6 +54,12 @@ namespace AiLadder;
 //   --tuning SPEC      the Advanced AI's knobs, "name=value,..."
 //   --share SPEC       its share of its level's bonuses, "production=50,
 //                      support=50,start=100,research=human" (or regent)
+//   --gift T:LIST      what things are worth: at turn T it gets a list such as
+//                      "Swordsman*10,Library*4,gold*600,tech*1,contacts"
+//                      (see Give)
+//   --wonder NAME@A-B  and a wonder: its capital has it from turn B, and makes
+//                      nothing from turn A until then
+//   --golden T         its golden age starts at turn T
 //   --compare T:FILE   how each city's citizens would work at turn T by the
 //                      older rules and by CitizenPlanner
 //   --field NAME       Standard (default) or Advanced: who the rivals are
@@ -174,6 +184,7 @@ public static class Program {
 				}
 				LogSettlers();
 				LogSoldiers();
+				LogThreats();
 				CheckWork(turn);
 				if (turn % every == 0 || gameData.gameOver) {
 					LogState();
@@ -215,12 +226,14 @@ public static class Program {
 		// gold*600,tech*1,shields*300" gives it those at turn T. Soldiers come in
 		// the two towns nearest to a rival's, settlers and workers in the four
 		// biggest, buildings in the biggest without them, a tech is the cheapest it
-		// may learn next.
+		// may learn next. "map" shows it the landmasses it lives on, "contacts"
+		// introduces it to everyone there, and "world" to everyone.
 		private void Give(int turn) {
 			if (Option("gift")?.Split(':', 2) is not [string when, string what] || when != turn.ToString()) {
 				return;
 			}
 			List<City> rivals = civs.Where(p => p != advanced && !p.defeated).SelectMany(p => p.cities).ToList();
+			HashSet<int> lands = advanced.cities.Select(c => c.location.continent).ToHashSet();
 			int ToRival(City c) => rivals.Where(o => o.location.continent == c.location.continent).Select(o => o.location.DistanceTo(c.location)).DefaultIfEmpty(999).Min();
 			foreach (string part in what.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
 				string[] item = part.Split('*', 2);
@@ -231,6 +244,15 @@ public static class Program {
 				}
 				if (item[0] == "gold") {
 					advanced.gold += count;
+				} else if (item[0] == "map") {
+					foreach (Tile t in gameData.map.tiles.Where(t => lands.Contains(t.continent))) {
+						advanced.tileKnowledge.AddTileToKnown(t);
+					}
+				} else if (item[0] is "contacts" or "world") {
+					foreach (Player p in rivals.Where(c => item[0] == "world" || lands.Contains(c.location.continent)).Select(c => c.owner).Distinct()) {
+						advanced.EnsureRelationshipExists(p);
+						p.EnsureRelationshipExists(advanced);
+					}
 				} else if (item[0] == "tech") {
 					for (int i = 0; i < count; ++i) {
 						Tech next = gameData.techs.Where(t => !advanced.knownTechs.Contains(t.id) && t.Prerequisites.All(p => advanced.knownTechs.Contains(p.id)))
@@ -647,6 +669,7 @@ public static class Program {
 				// The units that hold its cities, a city.
 				row["guards"] = p.cities.SelectMany(c => c.location.unitsOnTile).Where(u => u.owner == p && u.CanDefendOnLand() && u.unitType.defense > 0)
 					.GroupBy(u => u.unitType.name).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => Round(g.Count() / (double)Math.Max(1, p.cities.Count)));
+				row["met"] = civs.Count(q => q != p && !q.defeated && p.playerRelationships.ContainsKey(q.id));
 				row["known"] = string.Join(", ", gameData.techs.Where(t => p.knownTechs.Contains(t.id)).Select(t => t.Name));
 				row["buildings"] = p.cities.SelectMany(c => c.constructed_buildings).GroupBy(b => b.building.name).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count());
 				row["waste"] = p.cities.Sum(c => c.CurrentProductionYield().corrupt);
@@ -689,6 +712,26 @@ public static class Program {
 					// grow over; and our cities by the level of their borders.
 					(row["gap2"], row["gap3"], row["free"]) = Unclaimed(p);
 					row["levels"] = string.Join("/", Enumerable.Range(1, 4).Select(l => p.cities.Count(c => c.GetBorderExpansionLevel() == l)));
+					Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, p);
+					// What we get and pay a turn in deals, and for each rival we
+					// could trade with its gold, what it could pay a turn, the
+					// luxuries it lacks and we can spare, and the other way round.
+					var deals = p.playerRelationships.Values.SelectMany(r => r.multiTurnDeals).ToList();
+					row["dealsIn"] = deals.Where(d => d.dealSubType == DealSubType.GoldPerTurn && d.dealDetails == DealDetails.Inbound).Sum(d => d.goldPerTurn);
+					row["dealsOut"] = deals.Where(d => d.dealSubType == DealSubType.GoldPerTurn && d.dealDetails == DealDetails.Outbound).Sum(d => d.goldPerTurn);
+					row["luxuryWorth"] = p.defeated || p.cities.Count == 0 ? 0 : Round(CitizenPlanner.WorthOfLuxury(gameData, p));
+					row["sent"] = deals.Count(d => d.resourcePerTurn != null && d.dealDetails == DealDetails.Outbound);
+					row["market"] = civs.Where(o => o != p && !o.defeated && o.cities.Count > 0 && PlayerRelationship.TryGetRelationship(p, o, out _) && !PlayerRelationship.AtWar(p, o)).Select(o => {
+						Dictionary<Resource, int> theirs = TradeReport.CapitalResources(gameData, o);
+						return new Dictionary<string, object> {
+							["civ"] = o.civilization.name,
+							["cities"] = o.cities.Count,
+							["gold"] = o.gold,
+							["pays"] = TradeOffer.MostAiGoldPerTurn(o),
+							["lacks"] = TradeOffer.TradableResources(gameData, p, o).Where(r => r.Category == ResourceCategory.LUXURY && !theirs.ContainsKey(r)).Select(r => r.Name).ToList(),
+							["spares"] = TradeOffer.TradableResources(gameData, o, p).Where(r => !has.ContainsKey(r)).Select(r => r.Name).ToList(),
+						};
+					}).ToList();
 					City capital = p.cities.Find(c => c.IsCapital());
 					row["allies"] = string.Join(", ", civs.Where(o => o != p && !o.defeated && Pacts.HasDeal(p, o, DealSubType.MilitaryAlliance)).Select(o => o.civilization.name));
 					row["resources"] = capital == null ? "" : string.Join(", ", capital.GetAccessibleResources(gameData).Where(r => r.Category == ResourceCategory.STRATEGIC).Select(r => r.Name));
@@ -756,10 +799,18 @@ public static class Program {
 						.Select(p => p.CalculateMilitaryStrength() / Math.Max(1, advanced.CalculateMilitaryStrength())).DefaultIfEmpty(0).Max()),
 					["soldiersNear"] = facts.SoldiersNear,
 					["flip"] = CultureFlip.BestChance(gameData, c)?.probability ?? 0,
+					// What pleases and angers its people: content, unhappy and happy
+					// faces but for those from trade, and those from war weariness.
+					["faces"] = string.Join('/', Faces(c)),
 					["rated"] = ratings.GetValueOrDefault(c),
 				}));
 			}
 			File.AppendAllLines(path, rows);
+		}
+
+		private int[] Faces(City c) {
+			(int content, int unhappy, int happy) = c.FacesBesidesCommerce(gameData);
+			return [content, unhappy, happy, advanced.WarWearinessUnhappiness(c)];
 		}
 
 		// What each of the Advanced civ's settlers is about, every turn, for
@@ -807,6 +858,51 @@ public static class Program {
 					C7Engine.AI.Advanced.Conquest.ErrandOf(u) ?? (Garrisons.HasPost(u) ? null : u.currentAI?.GetType().Name), goal == null ? -1 : goal.DistanceTo(u.location), u.location.cityAtTile?.owner == advanced ? 1 : 0, Garrisons.HasPost(u) ? 1 : 0, Round(u.movementPoints.remaining)]);
 			}
 			File.AppendAllLines(path, [JsonSerializer.Serialize(new Dictionary<string, object> { ["seed"] = seed, ["turn"] = gameData.turn, ["units"] = units })]);
+		}
+
+		// The attackers of civs at peace with the Advanced civ that it sees near
+		// its cities, for --threats: a line a turn for each civ with any, or
+		// that plots a war on it.
+		private void LogThreats() {
+			if (Option("threats") is not string path) {
+				return;
+			}
+			List<string> rows = new();
+			foreach (Player p in civs.Where(p => p != advanced && !p.defeated && !PlayerRelationship.AtWar(p, advanced))) {
+				int[] near = new int[5];
+				int inside = 0, all = 0, inTowns = 0;
+				Dictionary<City, int> at = new();
+				foreach (MapUnit u in p.units.Where(u => u.location != null && u.location != Tile.NONE && u.location.IsLand() && StockWarPlotting.IsOffensive(u))) {
+					++all;
+					City town = advanced.cities.Where(c => c.location.continent == u.location.continent).OrderBy(c => c.location.DistanceTo(u.location)).FirstOrDefault();
+					if (town == null || town.location.DistanceTo(u.location) > 4 || !AIFogOfWar.SeesUnitsOn(advanced, u.location) || !u.IsSeenBy(advanced)) {
+						continue;
+					}
+					if (u.location.HasCity()) {
+						++inTowns;
+						continue;
+					}
+					++near[town.location.DistanceTo(u.location)];
+					inside += u.location.OwningPlayer() == advanced ? 1 : 0;
+					at[town] = at.GetValueOrDefault(town) + 1;
+				}
+				bool plots = Civ3War.Plots(p, advanced);
+				if (near.Sum() + inTowns > 0 || plots) {
+					rows.Add(JsonSerializer.Serialize(new Dictionary<string, object> {
+						["seed"] = seed,
+						["turn"] = gameData.turn,
+						["civ"] = p.civilization.name,
+						["plots"] = plots,
+						["attackers"] = all,
+						["near"] = string.Join('/', near.Skip(1)),
+						["inTowns"] = inTowns,
+						["inside"] = inside,
+						["might"] = Round(p.CalculateMilitaryStrength() / (double)Math.Max(1, advanced.CalculateMilitaryStrength())),
+						["at"] = string.Join(", ", at.OrderByDescending(x => x.Value).Select(x => $"{x.Key.name} {x.Value} v {x.Key.location.unitsOnTile.Count(u => u.CanDefendOnLand() && u.unitType.defense > 0)}"))
+					}));
+				}
+			}
+			File.AppendAllLines(path, rows);
 		}
 
 		// The same citizens placed by the older rules and by CitizenPlanner, at
@@ -922,8 +1018,8 @@ public static class Program {
 			result["defeated"] = advanced.defeated;
 			result["government"] = advanced.government?.name;
 			result["firstCapture"] = firstCapture;
-			// Since when, to the end, no rival had a city on the home landmass.
-			// Since when no rival has a city on the home landmass, and when that was so first.
+			// Since when, to the end, no rival had a city on the home landmass,
+			// and when that was so first.
 			result["homeCleared"] = homeCleared;
 			result["homeFirst"] = homeFirst;
 			result["homeTiles"] = gameData.map.ContinentSize(home);

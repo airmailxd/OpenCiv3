@@ -17,7 +17,6 @@ namespace C7Engine.AI.Advanced {
 		public const string SpendKnob = "SpendLeast";
 		public const string UpgradeKnob = "UpgradeWorth";
 		public const string ExactKnob = "ExactResearch";
-		public const string HurryKnob = "HurryCare";
 		public const string RulePurseKnob = "RulePurse";
 
 		// The gold kept while we are after a better government.
@@ -163,7 +162,6 @@ namespace C7Engine.AI.Advanced {
 				least = Math.Min(least, IdleGold);
 			}
 			List<(float value, int cost, bool planned, Action act)> options = new();
-			float care = (float)AdvancedTuning.Get(player, HurryKnob);
 			foreach (City city in player.cities) {
 				// From an empty box it costs double.
 				if (city.hurriedThisTurn || city.itemBeingProduced == null || city.shieldsStored == 0 || city.TurnsUntilProductionFinished() <= 1
@@ -173,10 +171,7 @@ namespace C7Engine.AI.Advanced {
 				int missing = player.ShieldCost(city.itemBeingProduced) - city.shieldsStored;
 				City.HurryProductionDetails details = city.GetHurryProductionDetails();
 				if (missing > 0 && details.errorMessage == null && details.goldCost > 0) {
-					// (The box is full then, and what the city makes this turn is
-					// thrown away.)
-					float saved = Math.Max(0, missing - care * city.CurrentProductionYield().useful);
-					options.Add((BuildPlanner.ScoreOf(city) * saved / details.goldCost, details.goldCost, false, () => city.HurryProduction()));
+					options.Add((BuildPlanner.ScoreOf(city) * missing / details.goldCost, details.goldCost, false, () => city.HurryProduction()));
 				}
 			}
 			WarPlanner.Needs war = BuildPlanner.War(player);
