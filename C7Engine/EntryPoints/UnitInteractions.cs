@@ -105,6 +105,15 @@ namespace C7Engine {
 			return MapUnit.NONE;
 		}
 
+		// Whether the unit is the UI player's to give orders to, and has moves
+		// left but none to carry out.
+		public static bool NeedsOrders(MapUnit unit) {
+			Player player = EngineStorage.gameData?.GetUIControllerPlayer();
+			return unit != null && player != null && player.isHuman && unit.owner == player
+				&& unit.movementPoints.canMove && !unit.IsLockedInArmy() && !unit.IsBusy()
+				&& !EngineStorage.HasPendingPathFor(unit.id);
+		}
+
 		public static void ClearWaitQueue() {
 			waitQueue.Clear();
 			waitingUnits.Clear();

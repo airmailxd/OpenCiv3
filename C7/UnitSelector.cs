@@ -34,6 +34,7 @@ public partial class UnitSelector : Node {
 
 	public override void _Ready() {
 		game.PlayerTurnEnd += () => {
+			game.LeaveUnitOrderModes();
 			NoMoreAutoselectableUnitsEmitted = false;
 			CurrentlySelectedUnit = MapUnit.NONE;
 			previousStack = null;
@@ -65,16 +66,41 @@ public partial class UnitSelector : Node {
 	// with the host's latest snapshot.
 	public void RefreshAfterGameReplaced() {
 		if (CurrentlySelectedUnit == MapUnit.NONE) {
+			// What changed may have been told before the snapshot came.
+			if (NoMoreAutoselectableUnitsEmitted) {
+				foreach (MapUnit u in EngineStorage.gameData.GetUIControllerPlayer()?.units ?? []) {
+					NoteUnitChanged(u);
+				}
+			}
 			return;
 		}
 		MapUnit unit = EngineStorage.gameData.GetUnit(CurrentlySelectedUnit.id);
+		if (unit != null && !IsOurs(unit)) {
+			unit = null;
+		}
 		CurrentlySelectedUnit = unit ?? MapUnit.NONE;
 		if (unit != null) {
 			EmitSignal(SignalName.NewAutoselectedUnit, new ParameterWrapper<MapUnit>(unit));
 		}
 	}
 
+	// Goes back to selecting units if none needed orders but this one now
+	// does, such as one that reached the end of its path with moves to spare
+	// or a worker taken off its job.
+	public void NoteUnitChanged(MapUnit unit) {
+		if (NoMoreAutoselectableUnitsEmitted && UnitInteractions.NeedsOrders(unit)) {
+			NoMoreAutoselectableUnitsEmitted = false;
+		}
+	}
+
+	private static bool IsOurs(MapUnit unit) => unit.owner?.id == EngineStorage.uiControllerID;
+
 	private bool ShouldSkipUnit(MapUnit unit) {
+		// Captured, or traded away, while it was selected.
+		if (!IsOurs(unit)) {
+			return true;
+		}
+
 		bool outOfMovesOrDead = !unit.movementPoints.canMove || unit.hitPointsRemaining <= 0;
 		bool notAttentionWorthy = !game.animationController.animTracker
 			.getUnitAppearance(unit)
@@ -122,6 +148,20 @@ public partial class UnitSelector : Node {
 		if (unit.isAutomated) {
 			unit.isAutomated = false;
 			unit.currentAI = null;
+		}
+
+		// Once every unit has had its orders, a unit out of moves isn't
+		// selected: nothing would move the selection on from it, and the turn
+		// can't be ended with Enter or Space while a unit is selected.
+		if (unit != MapUnit.NONE && !unit.movementPoints.canMove && NoMoreAutoselectableUnitsEmitted) {
+			game.ensureLocationIsInView(unit.location);
+			return false;
+		}
+
+		// A destination or target being picked was for the unit selected
+		// before; the click would send this one instead.
+		if (unit.id != CurrentlySelectedUnit.id) {
+			game.LeaveUnitOrderModes();
 		}
 
 		this.CurrentlySelectedUnit = unit;

@@ -1356,6 +1356,8 @@ namespace C7Engine {
 			this.worker.isAutomated = false;
 			if (!this.worker.movementPoints.canMove)
 				new MsgShowTemporaryPopup("This unit has already moved.", this.worker.location).send();
+			else if (this.worker.owner.isHuman)
+				new MsgUnitMoved(this.worker).send();
 		}
 	}
 

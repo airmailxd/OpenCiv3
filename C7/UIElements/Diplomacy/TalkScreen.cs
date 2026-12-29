@@ -75,6 +75,8 @@ public partial class TalkScreen : TextureRect {
 		textBox.AddAnswer($"That's it. Goodbye, {leaderName}", () => { GetParent<Diplomacy>().Hide(); });
 	}
 
+	public bool IsFor(ID opponent) => opponent == opponentPlayerId;
+
 	// The AI answers our demand that it leave our territory. Having
 	// answered, it has nothing more to say, so all that's left is goodbye.
 	public void OnWithdrawalDemandResult(ID opponent, bool withdrew) {
