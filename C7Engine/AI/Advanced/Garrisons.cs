@@ -86,6 +86,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			Plan plan = Assign(player);
 			await Trim(player, plan);
+			await Voyages.LetShipsGo(player);
 			foreach ((MapUnit unit, Tile post) in plan.posts.ToList()) {
 				if (!PlayerAI.IsStillOurs(unit, player)) {
 					continue;

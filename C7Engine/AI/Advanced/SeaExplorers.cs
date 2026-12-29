@@ -132,13 +132,15 @@ namespace C7Engine.AI.Advanced {
 				await Sail(s, us, boat, targets);
 			}
 			s.missing = most - s.boats.Count;
+			log.Debug("{Player} has {Boats} of {Most} boats out, {Idle} idle ships, {Others} at other work", us, s.boats.Count, most,
+				us.units.Count(u => !s.boats.Contains(u) && IsFree(us, u)), string.Join(", ", us.units.Where(u => u.IsWaterUnit() && !s.boats.Contains(u) && !IsFree(us, u)).GroupBy(u => u.currentAI?.GetType().Name ?? "none").Select(g => $"{g.Count()} {g.Key}")));
 			if (s.missing > 0 && EngineStorage.gameData.turn >= AdvancedTuning.GetInt(us, FromKnob)) {
 				FindPorts(s, us, targets);
 			}
 		}
 
 		// A ship with nothing else to do.
-		private static bool IsFree(Player us, MapUnit u) => u.IsWaterUnit() && !u.IsArmy() && !u.IsLoaded() && u.PassengerCount() == 0 && !NavalAI.IsWarship(u)
+		internal static bool IsFree(Player us, MapUnit u) => u.IsWaterUnit() && !u.IsArmy() && !u.IsLoaded() && u.PassengerCount() == 0 && !NavalAI.IsWarship(u)
 			&& u.currentAI is not (FerryAI or WarCampaign.MemberAI) && (!SeaRoutes.IsTransport(u) || FerryAI.SettlerWaitingForTransport(u, us) == null);
 
 		// With everyone met the boats that carry nobody cost only their pay.
@@ -224,6 +226,7 @@ namespace C7Engine.AI.Advanced {
 					step = 0;
 					if (trip == null) {
 						// Nothing to find from here.
+						log.Debug("{Player} finds nothing for its {Ship} at {At}", us, boat.unitType.name, boat.location);
 						s.boats.Remove(boat);
 						boat.currentAI = null;
 						return;

@@ -149,6 +149,8 @@ namespace C7Engine.AI.Advanced {
 		private Dictionary<int, List<Site>> FindSites() {
 			Dictionary<int, List<Site>> result = new();
 			HashSet<int> looked = new();
+			Dictionary<Tile, int> sea = null;
+			int moves = 0;
 			foreach (CityFacts home in cities.OrderByDescending(c => c.city.IsCapital())) {
 				int continent = home.city.location.continent;
 				if (!looked.Add(continent) || result.ContainsKey(continent)) {
@@ -160,7 +162,7 @@ namespace C7Engine.AI.Advanced {
 					}
 					List<Site> chosen = new();
 					foreach ((Tile t, float _) in landmass.OrderByDescending(kv => kv.Value)) {
-						if (!IsShut(t) && chosen.TrueForAll(o => o.tile.DistanceTo(t) > 2)) {
+						if (!IsShut(t) && chosen.TrueForAll(o => o.tile.DistanceTo(t) > 2) && Voyages.IsNear(player, t, ref sea, ref moves)) {
 							chosen.Add(new Site(t, SiteWorth(t)));
 						}
 					}

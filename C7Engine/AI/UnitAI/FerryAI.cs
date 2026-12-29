@@ -120,6 +120,11 @@ namespace C7Engine {
 		}
 
 		private UnitAI.MoveResult SailToLanding(Player player, MapUnit ship, MapUnit settler, SettlerAIData voyage) {
+			// The Advanced AI's hears on the way that its site is gone, as a
+			// settler on foot does.
+			if (AI.Advanced.Voyages.On(player) && !SettlerLocationAI.IsStillValidSite(voyage.destination, player)) {
+				return TurnAside(player, ship, voyage);
+			}
 			if (ship.location.IsWater() && IsNeighbor(ship.location, voyage.landing)) {
 				if (!SeaRoutes.CanLandOn(voyage.landing, player)) {
 					// Someone is in the way. Land next to them if we can.
@@ -166,6 +171,9 @@ namespace C7Engine {
 				return UnitAI.Result.InProgress;
 			}
 			data.heldUpSinceTurn = -1;
+			if (AI.Advanced.Voyages.On(player)) {
+				return TurnAside(player, ship, voyage);
+			}
 			for (int i = 0; i < MostSitesTried; ++i) {
 				voyage.unreachableDestinations.Add(voyage.destination);
 				foreach (Tile n in voyage.destination.neighbors.Values) {
@@ -180,6 +188,19 @@ namespace C7Engine {
 				data.path = PathToLanding(ship, voyage);
 				if (data.path != null) {
 					log.Information("{Ship} was held up and makes for {Destination} instead", ship, site);
+					return UnitAI.Result.InProgress;
+				}
+			}
+			return GiveUp(ship, voyage);
+		}
+
+		// To another site close by, or home (see Advanced.Voyages).
+		private UnitAI.MoveResult TurnAside(Player player, MapUnit ship, SettlerAIData voyage) {
+			Tile gone = voyage.destination;
+			if (AI.Advanced.Voyages.TurnAside(ship, player, voyage)) {
+				data.path = PathToLanding(ship, voyage);
+				if (data.path != null) {
+					log.Information("{Ship} makes for {Destination}, as {Gone} is gone", ship, voyage.destination, gone);
 					return UnitAI.Result.InProgress;
 				}
 			}

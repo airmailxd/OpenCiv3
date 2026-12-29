@@ -160,6 +160,9 @@ namespace C7Engine.AI.Advanced {
 		// How much of LandWorth counts for the techs that bring buildings with
 		// culture: at all of it, those came before a better government.
 		public const string LandTechKnob = "LandTech";
+		public const string PayCareKnob = "PayCare";
+		public const string SettlerTurnsKnob = "SettlerTurns";
+		public const string PurseTurnsKnob = "PurseTurns";
 
 		// The defenders a city wants. Neighbours at peace seldom strike first
 		// with more than a unit or two, and a city only bandits come to needs
@@ -365,7 +368,10 @@ namespace C7Engine.AI.Advanced {
 					share = Math.Max(share, Conquest.ArsenalShare);
 				}
 				int commerce = empire.cities.Sum(c => c.commerce);
-				soldiersAffordable = free + (int)(commerce * share / perUnit) - total;
+				// Gold that lies idle may go into their pay, over so many turns.
+				int purse = AdvancedTuning.GetInt(player, PurseTurnsKnob);
+				float idle = purse > 0 ? Math.Max(0, player.gold - 2 * BudgetPlanner.Reserve(player, empire.gameData)) / (float)purse : 0;
+				soldiersAffordable = free + (int)((commerce * share + idle) / perUnit) - total;
 				freeUnits = free - total;
 				// Attackers who stand in for guards aren't with the army.
 				int posted = gaps == null || AdvancedTuning.Get(player, PostedKnob) < .5 ? 0 : player.units.Count(u => Empire.IsAttacker(u.unitType) && Garrisons.HasPost(u));
@@ -376,6 +382,9 @@ namespace C7Engine.AI.Advanced {
 			// What keeping one more unit costs over the horizon, in shields. The
 			// last free places are wanted for others.
 			private float KeepingCost() => player.government.unitCost * commerceWorth * horizon * Math.Clamp(1 - freeUnits / 6f, 0, 1);
+
+			// How much of that a worker or a ship must be worth on top.
+			private float PayForUnit() => (float)AdvancedTuning.Get(player, PayCareKnob) * KeepingCost();
 
 			private int SpareGuards() {
 				int spare = 0;
@@ -509,6 +518,7 @@ namespace C7Engine.AI.Advanced {
 				// The sites open for each city we have, from which land is
 				// plentiful.
 				float landPlenty = (float)AdvancedTuning.Get(player, LandPlentyKnob);
+				int maxSettlerTurns = AdvancedTuning.GetInt(player, SettlerTurnsKnob);
 				foreach (var landmass in empire.cities.GroupBy(c => c.city.location.continent)) {
 					List<Empire.Site> sites = empire.SitesOn(landmass.Key).Where(s => s.worth >= MinSiteWorth).OrderByDescending(s => s.worth).ToList();
 					sitesPerCity[landmass.Key] = Math.Max(0, sites.Count - idle) / (float)landmass.Count();
@@ -539,18 +549,19 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						int turns = Math.Max(TurnsToBuild(c, settler), TurnsToSpare(c, settler.populationCost));
-						if (turns <= MaxSettlerTurns) {
+						if (turns <= maxSettlerTurns) {
 							able.Add((c, turns));
 						}
 					}
-					foreach (CityFacts c in able.OrderBy(a => a.turns).ThenByDescending(a => a.city.food).ThenBy(a => a.city.city.id.ToString()).Take(wanted).Select(a => a.city)) {
+					List<Tile> goals = (sites.Count > 0 ? sites : empire.SitesOverseas().Where(s => s.worth >= MinSiteWorth)).Select(s => s.tile).ToList();
+					foreach (CityFacts c in able.OrderBy(a => a.turns).ThenByDescending(a => a.city.food).ThenBy(a => a.city.city.id.ToString()).Select(a => a.city)
+							.Where(c => Voyages.Reaches(player, c.city, goals)).Take(wanted)) {
 						settling.Add(c.city);
 					}
 				}
 			}
 
 			private const float MinSiteWorth = .3f;
-			private const int MaxSettlerTurns = 30;
 			private const int MaxWorkerTurns = 15;
 
 			// Workers come from the cities that miss a citizen least: those
@@ -1150,13 +1161,13 @@ namespace C7Engine.AI.Advanced {
 						return ((float)AdvancedTuning.Get(player, SettlerWorthKnob), TurnsToSpare(c, u.populationCost));
 					}
 					if (u.isWorker) {
-						return plan.makingWorkers.Contains(c.city) ? (WorkerWorth, TurnsToSpare(c, u.populationCost)) : (0, 0);
+						return plan.makingWorkers.Contains(c.city) ? (WorkerWorth - plan.PayForUnit(), TurnsToSpare(c, u.populationCost)) : (0, 0);
 					}
 					float boat = u.IsSeaUnit() && plan.boatsMissing > 0 ? SeaExplorers.WorthOf(player, c.city, u) : 0;
 					if (SeaRoutes.IsTransport(u)) {
-						return (Math.Max(boat, u == transport ? WarPlanner.TransportWorth(empire, c.city, u, plan.shipsWanted > 0) : 0), 0);
+						return (Math.Max(boat, u == transport ? WarPlanner.TransportWorth(empire, c.city, u, plan.shipsWanted > 0) : 0) - plan.PayForUnit(), 0);
 					}
-					float worth = Math.Max(boat, Conquest.HeraldWorth(empire, c, u, plan.heralds));
+					float worth = Math.Max(boat - plan.PayForUnit(), Conquest.HeraldWorth(empire, c, u, plan.heralds));
 					if (!Empire.IsSoldier(u)) {
 						return (worth, 0);
 					}

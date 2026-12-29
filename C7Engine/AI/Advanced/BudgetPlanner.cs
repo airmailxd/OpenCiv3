@@ -18,6 +18,7 @@ namespace C7Engine.AI.Advanced {
 		public const string UpgradeKnob = "UpgradeWorth";
 		public const string ExactKnob = "ExactResearch";
 		public const string RulePurseKnob = "RulePurse";
+		public const string IdleKnob = "IdleGold";
 
 		// The gold kept while we are after a better government.
 		private const int RaceReserve = 10;
@@ -159,7 +160,7 @@ namespace C7Engine.AI.Advanced {
 		public static void Spend(Player player, GameData gameData) {
 			float least = (float)AdvancedTuning.Get(player, SpendKnob);
 			if (player.gold > 2 * Reserve(player, gameData) && player.scienceRate >= Math.Min(player.maxRate, 10 - player.luxuryRate)) {
-				least = Math.Min(least, IdleGold);
+				least = Math.Min(least, (float)AdvancedTuning.Get(player, IdleKnob));
 			}
 			List<(float value, int cost, bool planned, Action act)> options = new();
 			foreach (City city in player.cities) {
@@ -209,9 +210,6 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
-		// HEURISTIC: the least that idle gold is spent on (see SpendLeast).
-		private const float IdleGold = .3f;
-
 		// What better weapons are worth to an elite, who may yet bring us a great
 		// leader, beside what they are to others.
 		internal const float EliteShare = .6f;
@@ -230,7 +228,7 @@ namespace C7Engine.AI.Advanced {
 			return Math.Clamp(more, better.shieldCost - old.shieldCost, 2 * better.shieldCost);
 		}
 
-		private static int Reserve(Player player, GameData gameData) {
+		internal static int Reserve(Player player, GameData gameData) {
 			if (gameData.turn < 60) {
 				return 5;
 			}

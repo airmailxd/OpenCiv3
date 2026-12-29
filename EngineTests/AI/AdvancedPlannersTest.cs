@@ -1245,6 +1245,27 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(6, us.units.Count(u => u.unitType.name == "Cavalry" && u.location.continent != port.location.continent));
 	}
 
+	// While others have towns where most of ours are, the army is needed there
+	// and no convoy leaves.
+	[Theory]
+	[InlineData("", false)]
+	[InlineData("HomeOnly=0", true)]
+	public async Task NoConvoyLeavesWhileOthersLiveAtHome(string tuning, bool sails) {
+		(City port, _) = AtWarOverseas("Warrior");
+		Found(third, Site(t => t.continent == port.location.continent && t.DistanceTo(port.location) > 25));
+		us.tileKnowledge.AddTilesToKnown(third.cities[^1].location);
+		Station(port.location, "Cavalry", 12);
+		Station(port.location, "Transport", 1);
+		AdvancedTuning.Override(tuning);
+		bool sailed = false;
+		for (int turn = 0; turn < 24 && !sailed; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			sailed = us.units.Exists(u => u.unitType.name == "Cavalry" && u.IsLoaded());
+			NextTurn();
+		}
+		Assert.Equal(sails, sailed);
+	}
+
 	// On a war footing nothing but soldiers can be begun until there is peace
 	// or an enemy is no more. So we take it up only for a war at home that
 	// takes many more of them, and not for one overseas.

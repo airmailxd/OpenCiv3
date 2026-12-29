@@ -47,10 +47,12 @@ namespace C7Engine {
 			} else if (Civ3TransportAI.TakesSettlers(player)) {
 				PlanAsCiv3(unit, player, settlerAiData);
 			} else {
-				settlerAiData.destination = SettlerLocationAI.FindSettlerLocation(unit.location, player);
+				bool routed = AI.Advanced.Voyages.On(player);
+				settlerAiData.destination = routed ? AI.Advanced.Voyages.ChooseSite(unit, player, settlerAiData) : SettlerLocationAI.FindSettlerLocation(unit.location, player);
 				// As in FindNewDestination, under Rising Tide.
 				if (settlerAiData.destination == Tile.NONE && TideAI.IsOn()) {
 					settlerAiData.destination = SettlerLocationAI.FindSettlerLocation(unit.location, player, tideWaves: TideAI.MinKeptSiteWaves);
+					routed = false;
 				}
 				if (settlerAiData.destination == Tile.NONE) {
 					//This is possible if all tiles within 4 tiles of a city are either not land, or already claimed
@@ -62,7 +64,9 @@ namespace C7Engine {
 						AI.Advanced.Empire.NowhereToSettle(player, unit.location);
 					}
 				} else {
-					ChooseRoute(unit, player, settlerAiData);
+					if (!routed) {
+						ChooseRoute(unit, player, settlerAiData);
+					}
 					log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to BUILD_CITY with destination of " + settlerAiData.destination);
 				}
 
@@ -171,8 +175,9 @@ namespace C7Engine {
 
 		// Walks to the destination, or goes by sea when that is quicker by
 		// SeaRoutes.TurnsSavedToSail turns or more, or the only way there.
-		// (An AI heuristic, not a Civ3 rule.)
-		internal static void ChooseRoute(MapUnit unit, Player player, SettlerAIData data) {
+		// (An AI heuristic, not a Civ3 rule.) Returns about how many turns that
+		// takes, int.MaxValue if there is no way.
+		internal static int ChooseRoute(MapUnit unit, Player player, SettlerAIData data) {
 			data.port = null;
 			data.ferry = null;
 			data.landing = null;
@@ -187,18 +192,19 @@ namespace C7Engine {
 
 			// Sailing can't save enough turns on a short walk.
 			if (walkTurns <= SeaRoutes.TurnsSavedToSail) {
-				return;
+				return walkTurns;
 			}
 			int maxTurns = walkTurns == int.MaxValue ? int.MaxValue : walkTurns - SeaRoutes.TurnsSavedToSail + 1;
 			SeaRoutes.Voyage voyage = SeaRoutes.PlanVoyage(unit, data.destination, maxTurns);
 			if (voyage == null) {
-				return;
+				return walkTurns;
 			}
 			data.port = voyage.port;
 			data.landing = voyage.landing;
 			data.pathToDestination = voyage.port.location == unit.location ? null : algorithm.PathFrom(unit.location, voyage.port.location, unit);
 			log.Information("Settler {Unit} will sail from {Port} to land at {Landing}, about {Turns} turns rather than {WalkTurns}",
 				unit.id, voyage.port, voyage.landing, voyage.turns, walkTurns == int.MaxValue ? "never" : walkTurns);
+			return voyage.turns;
 		}
 
 		public SettlerAI(SettlerAIData d) {
@@ -764,13 +770,15 @@ namespace C7Engine {
 				return C7GameData.UnitAI.Result.InProgress;
 			}
 
-			Tile newDestination = SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations);
+			bool routed = AI.Advanced.Voyages.On(player);
+			Tile newDestination = routed ? AI.Advanced.Voyages.ChooseSite(unit, player, data) : SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations);
 			// Under Rising Tide, with no site that lasts as long as we'd
 			// like, one that lasts a little less: five citizens for some
 			// turns are better than a settler waiting for the sea (see
 			// TideAI).
 			if (newDestination == Tile.NONE && TideAI.IsOn()) {
 				newDestination = SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations, tideWaves: TideAI.MinKeptSiteWaves);
+				routed = false;
 			}
 			if (newDestination == Tile.NONE) {
 				data.goal = SettlerAIData.SettlerGoal.JOIN_CITY;
@@ -783,7 +791,9 @@ namespace C7Engine {
 				}
 			} else {
 				data.destination = newDestination;
-				ChooseRoute(unit, player, data);
+				if (!routed) {
+					ChooseRoute(unit, player, data);
+				}
 				log.Information($"Settler {unit.id} retargeting from an unreachable tile to {newDestination}");
 			}
 

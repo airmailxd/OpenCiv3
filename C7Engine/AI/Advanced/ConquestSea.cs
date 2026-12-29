@@ -25,6 +25,7 @@ namespace C7Engine.AI.Advanced {
 	internal static partial class Conquest {
 		public const string SeaSwitch = "sea-conquest";
 		public const string SeaForceKnob = "SeaForce";
+		public const string HomeOnlyKnob = "HomeOnly";
 
 		private static bool Sails(Player us) => AiExperiments.Has(us, SeaSwitch);
 
@@ -335,6 +336,11 @@ namespace C7Engine.AI.Advanced {
 			s.lookedOverseas = Turn;
 			foreach (int land in us.cities.GroupBy(c => c.location.continent).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList()) {
 				if (targets.Exists(t => t.location.continent == land) && s.idle < IdleTurns) {
+					continue;
+				}
+				// While others live where most of our cities are, the army is
+				// needed there.
+				if (AdvancedTuning.Get(us, HomeOnlyKnob) >= .5 && land == HomeLand(us) && HasFoes(us, land)) {
 					continue;
 				}
 				List<MapUnit> free = FreeSoldiers(s, us, land);
