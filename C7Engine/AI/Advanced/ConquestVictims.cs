@@ -24,7 +24,7 @@ namespace C7Engine.AI.Advanced {
 
 		private static bool ByArmy(Player us) => AdvancedTuning.Get(us, ByArmyKnob) >= .5;
 
-		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob);
+		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us);
 
 		public const string ProtectorsKnob = "MindProtectors";
 		// The share of a protector's army that counts when it has no city on
@@ -124,10 +124,13 @@ namespace C7Engine.AI.Advanced {
 		// Whom the army is built up against: a victim or, with none, the one we
 		// mean to turn on once a treaty with it runs out or our last war with it
 		// is long enough ago. The army would shrink beside its army until then,
-		// and it would be too strong for us every time.
+		// and it would be too strong for us every time. (In an arms race that one
+		// too when little is left of the victims; see LookAhead.)
 		private static List<Player> Foes(State s, Player us) {
 			List<Player> foes = s.wars.Select(w => w.enemy).ToList();
-			if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && Within(us, s.next).Exists(c => Distance(us, c) <= MaxDistance)) {
+			if (s.next != null && Races(us) && (Within(us, s.next).Count > 0 || IsOverseas(us, s.next))) {
+				foes.Add(s.next);
+			} else if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && Within(us, s.next).Exists(c => Distance(us, c) <= MaxDistance)) {
 				foes.Add(s.next);
 			}
 			return foes;

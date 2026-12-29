@@ -47,7 +47,7 @@ namespace C7Engine.AI {
 				// Leave anarchy as soon as the rules allow, as a human picking a
 				// government would (see SelectGovernmentMsg).
 				if (gameData.turn >= player.inAnarchyUntilTurn) {
-					Government best = Advanced.GovernmentPlanner.On(player) ? Advanced.GovernmentPlanner.Best(player, gameData)
+					Government best = Advanced.GovernmentPlanner.On(player) ? Advanced.GovernmentPlanner.AfterAnarchy(player, gameData)
 						: BestGovernment(player, gameData, WarPressure(player, gameData));
 					if (best != null) {
 						log.Information("{Player} leaves anarchy for {Government}", player, best.name);
@@ -515,8 +515,8 @@ namespace C7Engine.AI {
 
 		// The gold per turn the player's units would cost under the
 		// government, as Player.TotalUnitsAllowedUnitsAndSupportCostRaw works
-		// it out for the current one.
-		internal static int UnitSupportCost(Player player, Government government) {
+		// it out for the current one; with so much of its units again as well.
+		internal static int UnitSupportCost(Player player, Government government, float more = 0) {
 			if (government.allUnitsFree) {
 				return 0;
 			}
@@ -533,7 +533,7 @@ namespace C7Engine.AI {
 				}
 			}
 			int paid = player.units.Count(u => !u.IsCaptive() && u.unitType.requiresSupport);
-			return Math.Max(0, paid - free) * government.unitCost;
+			return Math.Max(0, (int)(paid * (1 + more)) - free) * government.unitCost;
 		}
 	}
 }

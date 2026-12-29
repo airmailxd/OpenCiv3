@@ -19,6 +19,7 @@ namespace C7Engine.AI.Advanced {
 		public const string WorthKnob = "GovernmentWorth";
 		public const string WearyKnob = "WearyCare";
 		public const string PlacedKnob = "GovernmentPlaces";
+		public const string AheadKnob = "UnitsAhead";
 
 		// The anarchy must pay for itself in so many turns.
 		private const int PaybackTurns = 45;
@@ -29,10 +30,14 @@ namespace C7Engine.AI.Advanced {
 
 		// The government to have a revolution for now, or null.
 		public static Government RevolutionTarget(Player player, GameData gameData) {
-			if (player.inAnarchyUntilTurn > 0 && gameData.turn < player.inAnarchyUntilTurn + RestTurns) {
+			bool resting = player.inAnarchyUntilTurn > 0 && gameData.turn < player.inAnarchyUntilTurn + RestTurns;
+			if (resting && !player.government.hasTilePenalty) {
 				return null;
 			}
 			Government best = Best(player, gameData);
+			if (resting && tried.GetOrCreateValue(player).turnedDown.Contains(best)) {
+				return null;
+			}
 			if (gameData.turn % 10 == 0 && log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
 				log.Debug("{Player} is a {Government}: {Worth}", player, player.government.name, string.Join(", ", gameData.governments.Where(g => !g.transitionType && gameData.rules.AllowsGovernment(g))
 					.Select(g => $"{g.name} {Worth(player, gameData, g):0} (support {GovernmentAI.UnitSupportCost(player, g)})")));
@@ -50,6 +55,17 @@ namespace C7Engine.AI.Advanced {
 			return (then - now) * PaybackTurns > Math.Max(0, now) * (anarchy + 1) ? best : null;
 		}
 
+		// The government to take when the anarchy ends. If that is Despotism
+		// again (the army grew, and each unit costs two under a Republic), the
+		// others we could have had are left alone for a while, but not one we
+		// learn of later.
+		public static Government AfterAnarchy(Player player, GameData gameData) {
+			Tried t = tried.GetOrCreateValue(player);
+			t.turnedDown.Clear();
+			t.turnedDown.UnionWith(player.GetAvailableGovernments(gameData));
+			return Best(player, gameData);
+		}
+
 		public static Government Best(Player player, GameData gameData) {
 			return player.GetAvailableGovernments(gameData).Where(g => !g.transitionType)
 				.OrderByDescending(g => Worth(player, gameData, g)).FirstOrDefault();
@@ -61,6 +77,7 @@ namespace C7Engine.AI.Advanced {
 			public int turn = int.MinValue / 2, cities;
 			public Government under;
 			public readonly Dictionary<Government, float> worth = new();
+			public readonly HashSet<Government> turnedDown = new();
 		}
 
 		private static readonly ConditionalWeakTable<Player, Tried> tried = new();
@@ -115,7 +132,7 @@ namespace C7Engine.AI.Advanced {
 					int needed = Math.Max(0, city.residents.Count - 2 - city.GetLuxuries(gameData).Count);
 					lostFaces += Math.Max(0, needed - Math.Min(police, government.militaryPoliceLimit));
 				}
-				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government);
+				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, (float)AdvancedTuning.Get(player, AheadKnob));
 			} finally {
 				player.government = current;
 				player.DoCorruptionCalculations(gameData);
@@ -137,7 +154,11 @@ namespace C7Engine.AI.Advanced {
 		private const float RicherTiles = .6f;
 
 		// Units beyond the free ones are paid for in gold, and an army that
-		// grows under another government costs more later.
+		// grows under another government costs more later. UnitsAhead says by
+		// how much it grows: from turn 80 to 120 ours went from 20 units to 60
+		// on average, while the cities doubled, and on half the maps we went from
+		// Despotism to a Republic and on to a Monarchy, with an anarchy each
+		// time (seen with tools/ai-ladder).
 		private const float UpkeepWeight = 1.2f;
 	}
 }

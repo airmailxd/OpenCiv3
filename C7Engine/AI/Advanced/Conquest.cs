@@ -153,6 +153,10 @@ namespace C7Engine.AI.Advanced {
 			public Player next;
 			// The one the cities make soldiers against (see Foes).
 			public Player arming;
+			// The cities we lack for a domination victory, as of this turn (see
+			// CitiesToDominate).
+			public int shareTurn = -99;
+			public float citiesToDominate;
 			// The gold for peace, as reckoned this turn (see PeaceFund).
 			public int fundTurn = -1;
 			public (int asked, int fund) fund;
@@ -201,6 +205,9 @@ namespace C7Engine.AI.Advanced {
 			// From where our soldiers come (see Supply).
 			public Ways supplied;
 			public int suppliedTurn = -99;
+			// How far each of our cities is from the front (see WalkToFront).
+			public Dictionary<City, float> walks;
+			public int walksTurn = -99;
 			public readonly HashSet<City> waysFrom = new();
 
 			// At sea (see ConquestSea.cs): the convoys, the empty ships on
@@ -543,7 +550,7 @@ namespace C7Engine.AI.Advanced {
 				.Select(x => x.city).Take(Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget))).ToList();
 			// And of those overseas, if we mean to sail.
 			int more = Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget)) - next.Count;
-			if (more > 0 && Sails(us) && (s.convoys.Count > 0 || s.stacks.Count > 0) && BestShip(s, us) != null) {
+			if (more > 0 && Sails(us) && (s.convoys.Count > 0 || s.stacks.Count > 0 || foes.Exists(p => IsOverseas(us, p))) && BestShip(s, us) != null) {
 				HashSet<int> reached = SeaRoutes.ReachableLandmasses(us), ours = us.cities.Select(c => c.location.continent).ToHashSet();
 				next.AddRange(EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).SelectMany(p => p.cities)
 					.Where(c => !ours.Contains(c.location.continent) && reached.Contains(c.location.continent) && AIFogOfWar.KnowsTile(us, c.location))
@@ -569,7 +576,7 @@ namespace C7Engine.AI.Advanced {
 			// And enough to be clearly stronger than each of them.
 			if (attacker != null) {
 				bool byArmy = ByArmy(us);
-				float edge = byArmy ? ArmyEdge(us) * 1.15f : (float)AdvancedTuning.Get(us, ForceKnob);
+				float edge = byArmy ? (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * 1.15f : (float)AdvancedTuning.Get(us, ForceKnob);
 				float missing = foes.Max(p => edge * MightOf(us, p)) - us.CalculateMilitaryStrength();
 				int more_ = (int)Math.Ceiling(missing / StrengthOf(attacker));
 				fighters = Math.Max(fighters, byArmy ? us.units.Count(IsFighter) + more_ : Math.Min(2 * fighters, us.units.Count(IsFighter) + more_));
@@ -771,21 +778,35 @@ namespace C7Engine.AI.Advanced {
 		// sign nothing that would keep us from it: an army with nobody to
 		// attack for the twenty turns of an alliance is twenty turns lost.
 		private static void LookAhead(State s, Player us, GameData gameData, UnitPrototype attacker, UnitPrototype gun) {
+			Player before = s.next, later = null;
 			s.next = null;
 			if (!Resolute(us) || s.wars.Sum(w => Within(us, w.enemy).Count(c => Distance(us, c) <= MaxDistance)) > Math.Max(4, us.cities.Count / 5)) {
 				return;
 			}
-			float best = 0;
+			bool races = Races(us);
+			float best = 0, bestLater = 0;
 			foreach (Player p in gameData.players) {
-				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || Within(us, p).Count == 0 || OutOfReach(s, us, p, attacker)) {
+				bool near = p != us && Within(us, p).Count > 0;
+				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || !near && !(races && IsOverseas(us, p))) {
+					continue;
+				}
+				bool soon = near && !OutOfReach(s, us, p, attacker);
+				if (!soon && !races) {
 					continue;
 				}
 				// One whose land we can't get to, because of whom else stands
 				// in the way, only if there is no other.
-				float score = VictimScore(s, us, p, attacker, gun) + .0001f * UpperHand(us, p);
-				if (score > best) {
+				float score = (near ? VictimScore(s, us, p, attacker, gun) : OverseasScore(s, us, p, attacker)) + .0001f * UpperHand(us, p);
+				if (soon && score > best) {
 					(s.next, best) = (p, score);
+				} else if (!soon && (p == before ? 1.3f : 1) * score > bestLater) {
+					(later, bestLater) = (p, (p == before ? 1.3f : 1) * score);
 				}
+			}
+			// Else the one we have to become a match for in the end.
+			s.next ??= later;
+			if (s.next != null && s.next != before) {
+				log.Information("{Player} arms against {Other} next, army {Force:0.00}, {Turns:0} turns to arm, {Missing:0} cities short of domination", us, s.next, Force(us, s.next), TurnsToArm(s, us, s.next, attacker), CitiesToDominate(us));
 			}
 		}
 
@@ -1128,10 +1149,28 @@ namespace C7Engine.AI.Advanced {
 
 		private sealed record Move(City target, City from, List<MapUnit> force, float odds, int defenders, int turns, float march, float score);
 
+		public const string MarchTurnsKnob = "MarchTurns";
+		// How much further than the nearest city a stack may go where that one
+		// is far away too.
+		private const float NextNearest = 2;
+
+		// The cities near enough to send a stack to: the turns' march the knob
+		// gives, or on a landmass where none is that near, the nearest. (Of the
+		// stacks sent up to 4 tiles against Demigods 7 in 10 took their city
+		// and lost a soldier or two on the way; of those sent 14 or more, 2 to
+		// 4 in 10, and they lost 6 to 8; measured with tools/ai-ladder.)
+		internal static List<City> NearEnough(Player us, List<City> targets) {
+			float most = (float)AdvancedTuning.Get(us, MarchTurnsKnob);
+			return targets.GroupBy(c => c.location.continent).SelectMany(land => {
+				float far = Math.Max(most, land.Min(c => Distance(us, c)) + NextNearest);
+				return land.Where(c => Distance(us, c) <= far);
+			}).ToList();
+		}
+
 		// Sends a stack against each city there are soldiers for, first where
 		// they gain the most for the time it takes them.
 		private static async Task SendOut(State s, Player us) {
-			List<City> open = Targets(s, us).Where(c => !s.stacks.Exists(k => k.target == c) && (AtWar(us, c.owner) || WarCampaign.CanDeclareWarOn(us, c.owner) && !Outmatched(us, c.owner)))
+			List<City> open = NearEnough(us, Targets(s, us)).Where(c => !s.stacks.Exists(k => k.target == c) && (AtWar(us, c.owner) || WarCampaign.CanDeclareWarOn(us, c.owner) && !Outmatched(us, c.owner)))
 				.OrderBy(c => Distance(us, c)).Take(MaxTargets).ToList();
 			// The strongest first.
 			List<MapUnit> pool = s.pool.Where(u => PlayerAI.IsStillOurs(u, us) && (IsGun(u) || Health(u) >= ReadyHealth(us)))

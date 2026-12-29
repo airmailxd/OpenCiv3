@@ -254,6 +254,25 @@ namespace C7Engine.AI.Advanced {
 			return s.supplied.To(city).turns;
 		}
 
+		// The turns' walk from one of our cities to the front on its landmass:
+		// to our city from which the nearest of those we fight, or mean to, are
+		// reached soonest. FarOff if there is none.
+		public static float WalkToFront(Player us, City city) {
+			State s = states.GetOrCreateValue(us);
+			Ways ways = WaysOf(us, Gait.Foot);
+			if (s.walks == null || s.walksTurn != s.waysTurn) {
+				s.walks = new(ReferenceEqualityComparer.Instance);
+				s.walksTurn = s.waysTurn;
+				foreach (IGrouping<int, City> land in Foes(s, us).SelectMany(p => Within(us, p)).Where(c => Distance(us, c) <= MaxDistance).GroupBy(c => c.location.continent)) {
+					Reach walk = new(us, ways.To(land.OrderBy(c => Distance(us, c)).ThenBy(c => c.id.ToString()).First()).from.location, most: FarOff);
+					foreach (City c in us.cities.Where(c => c.location.continent == land.Key)) {
+						s.walks[c] = walk.CostOf(c.location);
+					}
+				}
+			}
+			return Math.Min(FarOff, s.walks.GetValueOrDefault(city, FarOff));
+		}
+
 		// The turns our foot soldiers need to a city of someone else's, from
 		// the city of ours nearest to it.
 		private static float Distance(Player us, City city) => WaysOf(us, Gait.Foot).To(city).turns;

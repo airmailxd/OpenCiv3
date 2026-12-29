@@ -110,6 +110,57 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	////////////////////////////////////////////////////////////////////////
+	// Governments
+
+	// A Republic charges two for each soldier beyond the few free ones, so
+	// those still to come count too: else its trade looks best, and the army
+	// soon makes us change again.
+	[Fact]
+	public void AGovernmentIsChosenForTheArmyToCome() {
+		City city = Found(us, Site(), 6);
+		Government republic = gameData.governments.First(g => g.name == "Republic"), monarchy = gameData.governments.First(g => g.name == "Monarchy");
+		while (us.units.Count(u => u.unitType.requiresSupport) < 6) {
+			gameData.SpawnUnit(us, Unit("Warrior"), city.location);
+		}
+		float Edge() {
+			// Worked out anew only every few turns.
+			gameData.turn += 10;
+			return GovernmentPlanner.Worth(us, gameData, republic) - GovernmentPlanner.Worth(us, gameData, monarchy);
+		}
+		float now = Edge();
+		AdvancedTuning.Override("UnitsAhead=1");
+		Assert.True(Edge() < now);
+	}
+
+	// Back in Despotism after an anarchy, we leave a government alone for a
+	// while that we could have had.
+	[Fact]
+	public void AGovernmentTurnedDownGetsNoOtherRevolutionSoon() {
+		City city = Found(us, Site(), 6);
+		Government despotism = gameData.governments.First(g => g.name == "Despotism"), republic = gameData.governments.First(g => g.name == "Republic"), monarchy = gameData.governments.First(g => g.name == "Monarchy");
+		us.government = despotism;
+		us.knownTechs.Remove(republic.prerequisiteTech);
+		us.knownTechs.Remove(monarchy.prerequisiteTech);
+		// Twenty soldiers cost a Republic far more than its trade brings.
+		while (us.units.Count(u => u.unitType.requiresSupport) < 20) {
+			gameData.SpawnUnit(us, Unit("Warrior"), city.location);
+		}
+		us.knownTechs.Add(republic.prerequisiteTech);
+		gameData.turn = 100;
+		us.inAnarchyUntilTurn = 100;
+		Assert.Equal(despotism, GovernmentPlanner.AfterAnarchy(us, gameData));
+		// Were they gone it would be best, but it was turned down just now.
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		gameData.turn = 110;
+		Assert.Equal(republic, GovernmentPlanner.Best(us, gameData));
+		Assert.Null(GovernmentPlanner.RevolutionTarget(us, gameData));
+		gameData.turn = 130;
+		Assert.Equal(republic, GovernmentPlanner.RevolutionTarget(us, gameData));
+	}
+
+	////////////////////////////////////////////////////////////////////////
 	// Settlers and their escorts
 
 	private SettlerAIData Heading(MapUnit settler, Tile to) {
@@ -327,6 +378,68 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		AdvancedTuning.Override("Battery=" + battery);
 		await Conquest.PlayTurn(us, gameData);
 		Assert.Equal(battery == 1 ? us : them, theirs.owner);
+	}
+
+	private City FoundAt(Player owner, Tile from, int distance, int size = 1) => Found(owner, from.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(from) == distance
+		&& IsOpenLand(t) && t.IsAllowCities() && t.continent == from.continent), size);
+
+	// A stack doesn't walk past the near towns to one far off. Where none is
+	// near, the nearest will do.
+	[Fact]
+	public void TheNearTownsComeFirst() {
+		(City ours, City near) = AtWarNear(3, 4, "Warrior", 1);
+		City far = FoundAt(them, ours.location, 10);
+		AdvancedTuning.Override("MarchTurns=4");
+		Assert.Equal([near], Conquest.NearEnough(us, [near, far]));
+		Assert.Equal([far], Conquest.NearEnough(us, [far]));
+	}
+
+	// How far soldiers have to walk to where they fight, for the cities to be
+	// picked that make them.
+	[Fact]
+	public async Task TheFrontIsWhereTheirNearestTownIs() {
+		(City ours, City theirs) = AtWarNear(3, 4, "Warrior", 1);
+		City behind = Found(us, ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) == 6 && t.DistanceTo(theirs.location) >= 8
+			&& IsOpenLand(t) && t.IsAllowCities() && t.continent == ours.location.continent));
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(ours.location, "Longbowman", 6);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsVictim(us, them));
+		Assert.Equal(0, Conquest.WalkToFront(us, ours));
+		Assert.InRange(Conquest.WalkToFront(us, behind), 3, 20);
+	}
+
+	// With nobody left we are a match for, the army is built up all the same,
+	// against the one we'll have to face in the end.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(100, true)]
+	public async Task TheArmyIsBuiltUpAgainstTheLastStrongRival(int from, bool expected) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, 6);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Strengthen(them, 60);
+		gameData.turn = 250;
+		AdvancedTuning.Override("ArmsRace=" + from);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.False(Conquest.IsVictim(us, them));
+		Assert.Equal(expected, Conquest.IsNext(us, them));
+		Assert.Equal(expected ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace, Conquest.NeedsOf(Empire.Refresh(us)).urgency);
+	}
+
+	// A few cities short of a domination victory, less of an edge will do.
+	[Theory]
+	[InlineData(66, true)]
+	[InlineData(1, false)]
+	public void TheLastBlowNeedsLessOfAnEdge(int percent, bool tooStrong) {
+		Found(us, Site(), 6);
+		Found(them, Site(), 6);
+		Strengthen(us, 10);
+		Strengthen(them, 10);
+		gameData.victoryConditions = new() { AllowDominationVictory = true, DominationTerritoryPercent = percent, DominationPopulationPercent = percent };
+		AdvancedTuning.Override("LastBlow=20");
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
 	// More cities for us, far from the others.

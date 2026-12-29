@@ -32,6 +32,7 @@ namespace C7Engine.AI.Advanced {
 		public const string EarlyWorkersKnob = "EarlyWorkers";
 		public const string ArmyShieldsKnob = "ArmyShields";
 		public const string SoftArmyKnob = "SoftArmy";
+		public const string NearBuildsKnob = "NearBuilds";
 		public const string BarracksKnob = "BarracksWorth";
 		public const string FreeingKnob = "FreeingWorth";
 		public const string PostedKnob = "PostedApart";
@@ -246,15 +247,19 @@ namespace C7Engine.AI.Advanced {
 			// The empire's needs
 
 			// The most productive cities, up to a share of what all of them
-			// make, build the army; the rest build up the empire.
+			// make, build the army; the rest build up the empire. Those near the
+			// front come first, if the knob says so.
 			private HashSet<City> ArmyCities() {
 				bool peace = war.urgency == WarPlanner.Urgency.Peace;
-				float share = peace ? .35f : (float)AdvancedTuning.Get(player, ArmyShieldsKnob);
+				float share = peace ? .35f : (float)AdvancedTuning.Get(player, ArmyShieldsKnob), near = peace ? 0 : (float)AdvancedTuning.Get(player, NearBuildsKnob);
 				float left = share * empire.cities.Sum(c => c.shields);
 				HashSet<City> result = new();
-				foreach (CityFacts c in empire.cities.OrderByDescending(c => c.shields).ThenBy(c => c.city.id.ToString())) {
-					if (left <= 0 || c.shields < (peace ? 4 : 2)) {
+				foreach (CityFacts c in empire.cities.OrderByDescending(c => near <= 0 ? c.shields : c.shields / (1 + near * Conquest.WalkToFront(player, c.city))).ThenBy(c => c.city.id.ToString())) {
+					if (left <= 0) {
 						break;
+					}
+					if (c.shields < (peace ? 4 : 2)) {
+						continue;
 					}
 					left -= c.shields;
 					result.Add(c.city);
