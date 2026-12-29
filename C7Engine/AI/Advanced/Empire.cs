@@ -378,14 +378,21 @@ namespace C7Engine.AI.Advanced {
 		public int EnemiesNear => enemiesNear ??= CountEnemiesNear();
 
 		private int CountEnemiesNear() {
-			banditsNear = 0;
+			banditsNear = gathered = 0;
 			int found = 0;
 			foreach (Tile t in city.location.GetTilesWithinRankDistance(LeanGarrison.EnemyNearRadius)) {
 				if (t != Tile.NONE && t.unitsOnTile.Count > 0 && AIFogOfWar.SeesUnitsOn(empire.player, t)) {
 					foreach (MapUnit u in t.unitsOnTile) {
-						if (u.IsLandUnit() && u.CanAttack() && !u.IsLoaded() && AIThreat.IsHostile(empire.player, u.owner) && u.IsSeenBy(empire.player)) {
-							++found;
-							banditsNear += u.owner.isBarbarians ? 1 : 0;
+						if (!u.IsLandUnit() || !u.CanAttack() || u.IsLoaded()) {
+							continue;
+						}
+						if (AIThreat.IsHostile(empire.player, u.owner)) {
+							if (u.IsSeenBy(empire.player)) {
+								++found;
+								banditsNear += u.owner.isBarbarians ? 1 : 0;
+							}
+						} else if (MayGather(u.owner) && u.IsSeenBy(empire.player)) {
+							++gathered;
 						}
 					}
 				}
@@ -393,11 +400,19 @@ namespace C7Engine.AI.Advanced {
 			return found;
 		}
 
+		// A person gathers an army by the town it is for before declaring war, and
+		// so many soldiers at peace with us are taken for one. (The AIs don't:
+		// theirs come one by one, and those that stand by our towns in peace tell
+		// us nothing; measured with tools/ai-ladder.)
+		private const int AnArmy = 3;
+		private int gathered;
+		private bool MayGather(Player other) => other.isHuman && other != empire.player && !empire.IsTied(other) && !empire.gameData.AreInLockedPeace(other, empire.player);
+
 		private int banditsNear;
 		// Of those, the barbarians, who take gold but no cities, and the
 		// others.
 		public int BanditsNear => EnemiesNear > 0 ? banditsNear : 0;
-		public int SoldiersNear => EnemiesNear - BanditsNear;
+		public int SoldiersNear => EnemiesNear - BanditsNear + (gathered >= AnArmy ? gathered : 0);
 
 		private (int enemy, int rival, int menace, int stranger, float might)? distances;
 		// How far the nearest city is of a civ at war with us, or that we are

@@ -20,7 +20,6 @@ namespace C7Engine.AI.Advanced {
 		public const string WearyKnob = "WearyCare";
 		public const string PlacedKnob = "GovernmentPlaces";
 		public const string AheadKnob = "UnitsAhead";
-		public const string LaterKnob = "LaterPay";
 
 		// The anarchy must pay for itself in so many turns.
 		private const int PaybackTurns = 45;
@@ -53,11 +52,7 @@ namespace C7Engine.AI.Advanced {
 			if (gameData.AiBonusDifficulty(player)?.MaxAiGovernmentTransitionTime is int most and > 0) {
 				anarchy = Math.Min(anarchy, most);
 			}
-			if ((then - now) * PaybackTurns <= Math.Max(0, now) * (anarchy + 1)) {
-				return null;
-			}
-			tried.GetOrCreateValue(player).later = IsLater(player);
-			return best;
+			return (then - now) * PaybackTurns > Math.Max(0, now) * (anarchy + 1) ? best : null;
 		}
 
 		// The government to take when the anarchy ends. If that is Despotism
@@ -71,16 +66,10 @@ namespace C7Engine.AI.Advanced {
 			return Best(player, gameData);
 		}
 
-		// There is no way back into Despotism, however many units it keeps for
-		// nothing.
 		public static Government Best(Player player, GameData gameData) {
-			bool later = IsLater(player);
 			return player.GetAvailableGovernments(gameData).Where(g => !g.transitionType)
-				.OrderBy(g => later && g.hasTilePenalty).ThenByDescending(g => Worth(player, gameData, g)).FirstOrDefault();
+				.OrderByDescending(g => Worth(player, gameData, g)).FirstOrDefault();
 		}
-
-		// Whether we have left Despotism behind.
-		private static bool IsLater(Player player) => player.government.transitionType ? tried.GetOrCreateValue(player).later : !player.government.hasTilePenalty;
 
 		// What was worked out lately. Trying a government on takes placing all
 		// the citizens anew.
@@ -89,8 +78,6 @@ namespace C7Engine.AI.Advanced {
 			public Government under;
 			public readonly Dictionary<Government, float> worth = new();
 			public readonly HashSet<Government> turnedDown = new();
-			// Whether the last anarchy came after another government than Despotism.
-			public bool later;
 		}
 
 		private static readonly ConditionalWeakTable<Player, Tried> tried = new();
@@ -118,9 +105,6 @@ namespace C7Engine.AI.Advanced {
 
 		private static float Worth(Player player, GameData gameData, Government government, bool placed) {
 			Government current = player.government;
-			// Early on the army grows fast, but so do the cities and what each unit
-			// brings in; later on its whole pay counts.
-			float ahead = IsLater(player) ? (float)AdvancedTuning.Get(player, LaterKnob) - 1 : (float)AdvancedTuning.Get(player, AheadKnob);
 			float worth = 0;
 			int lostFaces = 0;
 			try {
@@ -148,7 +132,7 @@ namespace C7Engine.AI.Advanced {
 					int needed = Math.Max(0, city.residents.Count - 2 - city.GetLuxuries(gameData).Count);
 					lostFaces += Math.Max(0, needed - Math.Min(police, government.militaryPoliceLimit));
 				}
-				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, ahead);
+				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, (float)AdvancedTuning.Get(player, AheadKnob));
 			} finally {
 				player.government = current;
 				player.DoCorruptionCalculations(gameData);
@@ -169,12 +153,12 @@ namespace C7Engine.AI.Advanced {
 		// takes away again.
 		private const float RicherTiles = .6f;
 
-		// Units beyond the free ones are paid for in gold, and an army that
-		// grows under another government costs more later. UnitsAhead says by
-		// how much it grows: from turn 80 to 120 ours went from 20 units to 60
-		// on average, while the cities doubled, and on half the maps we went from
-		// Despotism to a Republic and on to a Monarchy, with an anarchy each
-		// time (seen with tools/ai-ladder).
+		// Units beyond the free ones are paid for in gold, and UnitsAhead says how
+		// many there are taken to be beside those we have: a fifth, as a
+		// Republic's trade brings more than even a big army costs in it. (With
+		// all of them counted once Despotism was behind us, more than half of the
+		// games went on to a Monarchy, which had a quarter less trade and did no
+		// better; measured with tools/ai-ladder.)
 		private const float UpkeepWeight = 1.2f;
 	}
 }

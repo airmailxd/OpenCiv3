@@ -383,38 +383,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(republic, GovernmentPlanner.RevolutionTarget(us, gameData));
 	}
 
-	// Once we are out of Despotism the pay of all our units counts when another
-	// government is weighed, and in the anarchy on the way to it: a big army
-	// costs a Republic more than its trade brings.
-	[Fact]
-	public void TheWholeArmysPayCountsForASecondRevolution() {
-		// Two citizens are content without soldiers in town.
-		City city = Found(us, Site(), 2);
-		Government republic = gameData.governments.First(g => g.name == "Republic"), monarchy = gameData.governments.First(g => g.name == "Monarchy");
-		us.knownTechs.UnionWith([republic.prerequisiteTech, monarchy.prerequisiteTech]);
-		// The more tiles make trade, the more a Republic makes of them.
-		foreach (Tile t in city.GetTilesWithinBorders().Where(t => t.IsLand())) {
-			t.overlays.Add(gameData.terrainImprovements.First(i => i.key == Tile.TileOverlays.ROAD));
-		}
-		while (us.units.Count(u => u.unitType.requiresSupport) < 10) {
-			gameData.SpawnUnit(us, Unit("Warrior"), city.location);
-		}
-		Government Best(string now) {
-			Govern(now);
-			// Worked out anew only every few turns.
-			gameData.turn += 10;
-			return GovernmentPlanner.Best(us, gameData);
-		}
-		AdvancedTuning.Override("UnitsAhead=-1,LaterPay=1");
-		Assert.Equal(republic, Best("Despotism"));
-		Assert.Equal(monarchy, Best("Republic"));
-		Assert.Equal(monarchy, GovernmentPlanner.RevolutionTarget(us, gameData));
-		us.government = gameData.governments.First(g => g.transitionType);
-		Assert.Equal(monarchy, GovernmentPlanner.AfterAnarchy(us, gameData));
-		AdvancedTuning.Override("UnitsAhead=-1,LaterPay=0");
-		Assert.Equal(republic, Best("Republic"));
-	}
-
 	////////////////////////////////////////////////////////////////////////
 	// Settlers and their escorts
 
@@ -555,6 +523,36 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(wary > 3 * usual, $"{wary} against {usual}");
 		Station(site, "Spearman", 1);
 		Assert.Equal(0, Gap(100, "BorderRisk=0.5"));
+	}
+
+	// A person gathers an army by a town before declaring war on it, so the town
+	// gets its guards while there is still peace. The AIs' soldiers tell nothing.
+	[Theory]
+	[InlineData(true, 4, false, true)]
+	[InlineData(true, 2, false, false)]
+	[InlineData(false, 4, false, false)]
+	[InlineData(true, 4, true, false)]
+	public void AnArmyGatheringByATownCallsForGuards(bool person, int soldiers, bool allied, bool expected) {
+		Tile site = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		City ours = Found(us, site, 3);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Station(site, "Spearman", 1);
+		Tile near = site.GetTilesWithinRankDistance(2).First(t => t.RankDistanceTo(site) == 2 && IsOpenLand(t));
+		for (int i = 0; i < soldiers; ++i) {
+			gameData.SpawnUnit(them, Unit("Swordsman"), near);
+		}
+		us.tileKnowledge.AddTilesToKnown(near);
+		gameData.turn = 100;
+		them.isHuman = person;
+		if (allied) {
+			Pacts.SignMutualProtectionPact(gameData, us, them);
+		}
+		Empire empire = Empire.Refresh(us);
+		Assert.Equal(expected ? soldiers : 0, empire[ours].SoldiersNear);
+		Assert.Equal(expected, Garrisons.Assign(us).gaps.Exists(g => g.tile == site));
+		Assert.Equal(expected, Garrisons.WallsWorth(empire[ours]) > 0);
 	}
 
 	// An Aqueduct also brings the pay of the units a city keeps for free and a
@@ -857,6 +855,25 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Strengthen(them, 10);
 		gameData.victoryConditions = new() { AllowDominationVictory = true, DominationTerritoryPercent = percent, DominationPopulationPercent = percent };
 		AdvancedTuning.Override("LastBlow=20");
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
+	}
+
+	// The better our weapons are against what guards their towns, the less of an
+	// edge in numbers a war takes, and the more the worse they are.
+	[Theory]
+	[InlineData("Spearman", 1, false)]
+	[InlineData("Spearman", 0, true)]
+	[InlineData("Infantry", 1, true)]
+	public void GoodWeaponsNeedLessOfAnEdge(string garrison, int care, bool tooStrong) {
+		(City ours, City _) = AtWarNear(4, 3, garrison, 6);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		// Garrisons we don't see are judged by what the civ can build.
+		them.knownTechs.Clear();
+		them.knownTechs.Add(Unit(garrison).requiredTech.id);
+		while (us.CalculateMilitaryStrength() < 1.4 * them.CalculateMilitaryStrength()) {
+			Station(ours.location, "Warrior", 1);
+		}
+		AdvancedTuning.Override("QualityEdge=" + care);
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 

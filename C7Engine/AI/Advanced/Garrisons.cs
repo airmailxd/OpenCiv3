@@ -368,7 +368,7 @@ namespace C7Engine.AI.Advanced {
 		// What walls are worth to the city, in shields.
 		public static float WallsWorth(CityFacts c) {
 			if (!IsCareful(c.empire.player)) {
-				return c.empire.atWar && AtTheFront(c) ? GapWorth(c, 1, 0) : 0;
+				return (c.empire.atWar || c.SoldiersNear > 0) && AtTheFront(c) ? GapWorth(c, 1, 0) : 0;
 			}
 			return AdvancedTuning.Get(c.empire.player, CareKnob) is double care && Exposed(c)
 				? (float)care * Periods * Price(c) * (Risk(c, 1, false) - Risk(c, 1, true)) : 0;
