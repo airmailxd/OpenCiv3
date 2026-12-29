@@ -1087,6 +1087,8 @@ public partial class MapUnit {
 			defensiveBombardHitChance,
 			attackerEligibleToRetreat ? attacker.RetreatChance(defender, isAttacking: true) : 0,
 			defenderHasRetreat ? defender.RetreatChance(attacker, isAttacking: false) : 0);
+		C7Engine.AI.AiExperiments.onFight?.Invoke(attacker, defender,
+			new(attackerStrength, defenderStrength, attackerStartingHitPoints, defenderStartingHitPoints, defensiveBombardHitChance, attackerWinChance));
 
 		// Do combat rounds
 		while (true) {

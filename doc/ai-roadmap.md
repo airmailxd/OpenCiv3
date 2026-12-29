@@ -53,7 +53,7 @@ War and diplomacy changes also need the all-civs (`C7_TRIAL_ALL=1`) trial agains
 
 ### Built
 - **Fair play.** Advanced AIs:
-  - get Regent's AI bonuses (none) whatever the difficulty (`GameData.AiBonusDifficulty`);
+  - get part of the bonuses of the level below the game's (`AiBonuses`): nothing on growth or research, half of its cheaper shields and free units, all of its start units, and never a handicap (owner, 2026-12-27; before, Regent's whatever the level). What the Standard AI gets, and what of it the Advanced AI does, is in `ai-bonuses.md`;
   - get no AI house rules;
   - always play with the fog of war (`AIFogOfWar.EnabledFor`).
 - **Strategic plan (`StrategicPlan`, saved with the AI's state).**

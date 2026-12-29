@@ -192,6 +192,9 @@ namespace C7Engine {
 			if (Civ3Style.On(player)) {
 				return Civ3Production.ScoreAll(new(stats, city, player, options), options);
 			}
+			if (BuildPlanner.On(player)) {
+				return BuildPlanner.Rate(city, player, options);
+			}
 
 			bool debugLogging = log.IsEnabled(LogEventLevel.Debug);
 			if (debugLogging) {

@@ -1,0 +1,336 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using C7GameData;
+using C7GameData.Save;
+using Serilog;
+
+namespace C7Engine.AI.Advanced {
+	// What the Advanced AI researches: the tech, with everything on the way
+	// to it, that brings the most for its beakers. A tech is worth what it
+	// lets this empire do now: a better government, buildings its cities
+	// would build, better soldiers, land across the sea, a free tech for the
+	// first to learn it, and what the rivals would pay for it.
+	//
+	// UNVERIFIED: the weights are the AI's judgement, not Civ3's rules.
+	internal static class ResearchPlanner {
+		public const string Switch = "planned-research";
+
+		public static bool On(Player player) => player != null && player.IsAdvancedAi && AiExperiments.Has(player, Switch) && player.cities.Count > 0;
+
+		// The turns a gain is counted over.
+		private const float Horizon = 40;
+
+		private static readonly ILogger log = Log.ForContext(typeof(ResearchPlanner));
+
+		// While nothing has been spent on the tech under way, another costs
+		// nothing: the first of the game is chosen before we have a city, and
+		// what we trade for changes what is best.
+		public static void Reconsider(Player player, GameData gameData) {
+			if (!On(player) || player.beakers > 0 || player.turnsResearched > 0 || player.freeTechsRemaining > 0 || player.currentlyResearchedTech == null) {
+				return;
+			}
+			List<Tech> available = player.GetAvailableTechsToResearch(gameData.techs).ToList();
+			Tech best = Choose(player, gameData, available);
+			if (best != null && best.id != player.currentlyResearchedTech) {
+				player.ResearchQueue.Clear();
+				player.AddTechItemToResearchQueue(best);
+				player.SetCurrentlyResearchedTech(best.id);
+			}
+		}
+
+		public static Tech Choose(Player player, GameData gameData, List<Tech> available) {
+			if (available.Count == 0) {
+				return null;
+			}
+			Values values = new(player, gameData);
+			// The free tech for the first to learn Philosophy: the dearest
+			// thing we want.
+			if (player.freeTechsRemaining > 0) {
+				Tech prize = available.MaxBy(t => values.Of(t) + t.Cost * gameData.map.techRate / 10f);
+				log.Debug("{Player} takes {Tech} for nothing", player, prize.Name);
+				return prize;
+			}
+			Tech best = null;
+			HashSet<Tech> bestPath = null;
+			float bestRatio = 0;
+			Tech gift = Gift(player, gameData), last = null;
+			if (gift != null && PathTo(player, gameData, gift) is HashSet<Tech> toGift) {
+				// The tech to take as the gift: with all it needs learned
+				// before the one that brings it, it costs nothing itself.
+				float beakers = Math.Max(3, player.BeakersPerTurn());
+				foreach (Tech prize in gameData.techs) {
+					if (player.knownTechs.Contains(prize.id) || prize.EraCivilopediaName == EraUtils.HIDDEN_CVLPD || toGift.Contains(prize)) {
+						continue;
+					}
+					HashSet<Tech> path = PathTo(player, gameData, prize);
+					if (path == null || path.Any(t => t.EraCivilopediaName != gift.EraCivilopediaName)) {
+						continue;
+					}
+					path.UnionWith(toGift);
+					path.Remove(prize);
+					float cost = path.Sum(values.Cost);
+					float turns = TurnsToLearn(cost, beakers), odds = GiftOdds(player, gameData.turn + turns);
+					float prizeWorth = values.Of(prize) + .3f * values.Cost(prize);
+					float worth = path.Sum(values.Of) - values.GiftWorth(gift) + odds * prizeWorth;
+					float ratio = worth / Math.Max(1, cost) * (float)Math.Pow(.97, path.Count - 1);
+					// Beakers spent on anything else first make it later, and
+					// us less likely to be the first.
+					ratio += (odds - GiftOdds(player, gameData.turn + turns + 1)) * prizeWorth / (beakers + .3f * turns);
+					// A government is worth going straight for: the small techs
+					// others start with can be had by trade later.
+					if (odds >= Beeline && gameData.governments.Exists(g => g.prerequisiteTech == prize.id && !g.transitionType && gameData.rules.AllowsGovernment(g))) {
+						ratio += 100;
+					}
+					if (ratio > bestRatio) {
+						(best, bestPath, bestRatio, last) = (prize, path, ratio, gift);
+					}
+				}
+			}
+			foreach (Tech target in gameData.techs) {
+				if (player.knownTechs.Contains(target.id) || target.EraCivilopediaName == EraUtils.HIDDEN_CVLPD) {
+					continue;
+				}
+				HashSet<Tech> path = PathTo(player, gameData, target);
+				if (path == null) {
+					continue;
+				}
+				float worth = path.Sum(values.Of), cost = path.Sum(values.Cost);
+				// A long way off, much can change.
+				float ratio = worth / Math.Max(1, cost) * (float)Math.Pow(.97, path.Count - 1);
+				if (ratio > bestRatio) {
+					(best, bestPath, bestRatio, last) = (target, path, ratio, null);
+				}
+			}
+			if (best == null) {
+				return available[0];
+			}
+			// Of the steps open now, first those no one we know has: the
+			// others may be had by trade in the meantime.
+			// And the one that brings a gift only once all else is in place.
+			Tech next = available.Where(bestPath.Contains).OrderBy(t => t == last).ThenBy(t => values.Known(t) > 0).ThenByDescending(t => values.Of(t) / values.Cost(t)).FirstOrDefault() ?? available[0];
+			log.Debug("{Player} researches {Tech} for {Goal} ({Ratio:0.00}){Gift}", player, next.Name, best.Name, bestRatio, last == null ? "" : ", to be given it");
+			return next;
+		}
+
+		// The tech whose first learner is given another, if none of the civs we
+		// know has it; or null.
+		public static Tech Gift(Player player, GameData gameData) {
+			return gameData.techs.Find(t => t.BonusTechToFirstCivThatResearches && !player.knownTechs.Contains(t.id)
+				&& !gameData.players.Exists(p => !p.IsIndependent && p != player && player.playerRelationships.ContainsKey(p.id) && p.knownTechs.Contains(t.id)));
+		}
+
+		// Whether we may still be the first to learn it, and have begun to
+		// settle: until then nothing comes before more citizens.
+		public static bool InRace(Player player) {
+			GameData gameData = EngineStorage.gameData;
+			return On(player) && gameData.turn >= RaceFrom && gameData.turn < AdvancedTuning.Get(player, GiftTurnKnob) + 10 && Gift(player, gameData) != null;
+		}
+
+		private const int RaceFrom = 40;
+
+		// How likely we must be to be the first to go straight for it.
+		private const float Beeline = .5f;
+
+		// HEURISTIC: how likely we are to be the first if we learn it on the
+		// turn. The Standard AIs come to Philosophy between turns 60 and 85
+		// (measured with tools/ai-ladder at Monarch).
+		private static float GiftOdds(Player player, float turn) => 1 / (1 + (float)Math.Exp((turn - AdvancedTuning.Get(player, GiftTurnKnob)) / 6));
+
+		public const string GiftTurnKnob = "GiftTurn";
+		public const string ResaleKnob = "ResaleWorth";
+
+		// The turns the beakers take us, as our science grows: by .3 a turn in
+		// the first hundred (measured likewise).
+		private static float TurnsToLearn(float cost, float beakers) => (float)(Math.Sqrt(beakers * beakers + .6 * cost) - beakers) / .3f;
+
+		// The techs still to learn for the target, itself included, or null if
+		// it is out of reach. A later era also needs all the techs its
+		// forerunners require.
+		public static HashSet<Tech> PathTo(Player player, GameData gameData, Tech target) {
+			HashSet<Tech> path = new();
+			Add(player, target, path);
+			int era = Player.EraIndex(target.EraCivilopediaName);
+			if (era < 0) {
+				return null;
+			}
+			if (era > player.EraIndex() + 1) {
+				return null;
+			}
+			if (era > player.EraIndex()) {
+				foreach (Tech t in gameData.techs) {
+					if (t.RequiredForEraAdvancement && t.EraCivilopediaName == player.eraCivilopediaName) {
+						Add(player, t, path);
+					}
+				}
+			}
+			return path;
+		}
+
+		private static void Add(Player player, Tech tech, HashSet<Tech> path) {
+			if (player.knownTechs.Contains(tech.id) || !path.Add(tech)) {
+				return;
+			}
+			foreach (Tech t in tech.Prerequisites) {
+				Add(player, t, path);
+			}
+		}
+
+		// What techs are worth to the player this turn, in gold.
+		internal sealed class Values {
+			private readonly Player player;
+			private readonly GameData gameData;
+			private readonly Empire empire;
+			private readonly List<Player> known;
+			private readonly Dictionary<Tech, float> worth = new();
+			private readonly Dictionary<Tech, int> cost = new();
+			private readonly float growth;
+			private float? governmentNow;
+			private readonly float attackNow;
+			private readonly int defenceNow;
+
+			public Values(Player player, GameData gameData) {
+				this.player = player;
+				this.gameData = gameData;
+				empire = Empire.Of(player);
+				known = gameData.players.Where(p => p != player && !p.IsIndependent && !p.defeated && player.playerRelationships.ContainsKey(p.id)).ToList();
+				// What helps an empire that is still growing helps more later.
+				growth = gameData.turn < 60 ? 2.2f : gameData.turn < 100 ? 1.8f : gameData.turn < 150 ? 1.4f : 1.1f;
+				foreach (UnitPrototype u in gameData.unitPrototypes) {
+					if (!Empire.IsSoldier(u) || u.unproducible || !u.IsProducibleBy(player.civilization) || !player.HasRequiredTechnology(u) || !CanSupply(u)) {
+						continue;
+					}
+					if (u.attack > 1 && u.attack >= u.defense) {
+						attackNow = Math.Max(attackNow, WarPlanner.AttackerWorth(empire, u));
+					}
+					defenceNow = Math.Max(defenceNow, u.defense);
+				}
+			}
+
+			public int Cost(Tech t) => cost.TryGetValue(t, out int c) ? c : cost[t] = Math.Max(1, gameData.TechCostFor(t, player));
+
+			// How many civs we know have it.
+			public int Known(Tech t) => known.Count(p => p.knownTechs.Contains(t.id));
+
+			public float Of(Tech t) => worth.TryGetValue(t, out float w) ? w : worth[t] = Find(t);
+
+			// Whether we have the resources a unit needs, or can't know yet.
+			private bool CanSupply(UnitPrototype u) {
+				foreach (Resource r in u.requiredResources) {
+					if (!player.KnowsAboutResource(r)) {
+						continue;
+					}
+					if (!empire.gameData.GetTradeNetwork().GetResourcesAvailableToCity(player, player.cities.Find(c => c.IsCapital()) ?? player.cities[0]).ContainsKey(r)) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			// Whether ships of the kind can cross water ours can't yet.
+			private bool OpensSea(UnitPrototype ship) => gameData.terrainTypes.Exists(w => (w.IsSea && !ship.sinksInSea || w.IsOcean && !ship.sinksInOcean) && !player.CanSailSafelyOn(w));
+
+			private float Find(Tech t) {
+				float total = 5;
+				bool wider = false;
+
+				foreach (Government g in gameData.governments) {
+					if (g.transitionType || g.prerequisiteTech != t.id || !gameData.rules.AllowsGovernment(g)) {
+						continue;
+					}
+					governmentNow ??= BestGovernmentNow();
+					float gain = GovernmentPlanner.Worth(player, gameData, g) - governmentNow.Value;
+					if (gain > 0) {
+						// By the time we have it, a young empire is several
+						// times the size.
+						total += gain * Horizon * (1 + 6 * (float)Math.Exp(-gameData.turn / 35f)) * (float)AdvancedTuning.Get(player, GovernmentPlanner.WorthKnob);
+					}
+				}
+
+				foreach (Building b in gameData.Buildings) {
+					if (b.requiredTech != t || (b.requiredGovernment != null && b.requiredGovernment != player.government)) {
+						continue;
+					}
+					if (b.IsGreatWonder() || b.isSmallWonder) {
+						total += b.isForbiddenPalace ? 100 : 15;
+						continue;
+					}
+					total += BuildPlanner.WorthToEmpire(empire, b) * growth;
+				}
+
+				foreach (UnitPrototype u in gameData.unitPrototypes) {
+					if (u.requiredTech != t || u.unproducible || !u.IsProducibleBy(player.civilization)) {
+						continue;
+					}
+					if (Empire.IsSoldier(u) && CanSupply(u)) {
+						if (u.attack > 1 && u.attack >= u.defense) {
+							float better = WarPlanner.AttackerWorth(empire, u) / Math.Max(.0001f, attackNow) - 1;
+							total += Math.Clamp(better, 0, 2) * WarPlanner.ArmyWorth(empire);
+						}
+						if (u.defense > defenceNow) {
+							total += Math.Min(1.5f, (u.defense - defenceNow) / (float)Math.Max(1, defenceNow)) * (30 + 12 * empire.cities.Count);
+						}
+						if (Empire.IsSiege(u)) {
+							total += WarPlanner.ArmyWorth(empire) * .12f;
+						}
+					}
+					if (AI.SeaRoutes.IsTransport(u) && AI.SeaRoutes.BuildableTransport(player) == null) {
+						total += SeaWorth();
+					}
+					if (u.IsSeaUnit() && OpensSea(u) && Conquest.WantsWiderSeas(player)) {
+						wider = true;
+					}
+				}
+				if (wider) {
+					total += WarPlanner.ArmyWorth(empire);
+				}
+
+				// The first to learn it learns another too.
+				if (t == Gift(player, gameData)) {
+					total += GiftWorth(t);
+				}
+
+				if (t.HasFlag(SaveTech.Flag.DoublesWorkerRate)) {
+					total += empire.workers * 25;
+				}
+				if (t.HasFlag(SaveTech.Flag.EnablesIrrigationEverywhere)) {
+					total += empire.cities.Count * 15;
+				}
+				if (t.EnablesBridges) {
+					total += empire.cities.Count * 5;
+				}
+				foreach (Terraform job in gameData.Terraforms) {
+					if (job.RequiredTech == t.id && job.Improvement?.key == Tile.TileOverlays.RAILROAD) {
+						total += empire.cities.Sum(c => c.size) * .5f * Horizon;
+					}
+				}
+
+				// The rivals pay for what only we know: often each with a tech of
+				// its own.
+				int have = Known(t), lack = known.Count - have;
+				if (lack > 0 && !t.CannotBeTraded) {
+					total += Cost(t) * (have == 0 ? .14f * (float)AdvancedTuning.Get(player, ResaleKnob) : .05f) * Math.Min(4, lack);
+				}
+				return total;
+			}
+
+			// What the gift is worth if the tech that brings it is learned next:
+			// the dearest of those then open.
+			public float GiftWorth(Tech gift) => .5f * gameData.techs.Where(x => x != gift && !player.knownTechs.Contains(x.id)
+				&& x.EraCivilopediaName != EraUtils.HIDDEN_CVLPD && Player.EraIndex(x.EraCivilopediaName) <= player.EraIndex()
+				&& x.Prerequisites.TrueForAll(q => q == gift || player.knownTechs.Contains(q.id))).Select(Cost).DefaultIfEmpty(0).Max();
+
+			private float BestGovernmentNow() {
+				Government best = GovernmentPlanner.Best(player, gameData);
+				return best == null ? 0 : GovernmentPlanner.Worth(player, gameData, best);
+			}
+
+			// Ships: the more land there is that only they reach, and the
+			// less there is at home.
+			private float SeaWorth() {
+				int home = empire.cities.GroupBy(c => c.city.location.continent).Sum(g => empire.SitesOn(g.Key).Count);
+				return home > empire.cities.Count / 2 ? 60 : 350;
+			}
+		}
+	}
+}

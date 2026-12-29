@@ -40,7 +40,8 @@ namespace C7Engine.AI {
 		// Not in Kings & Nomads, whose horde takes cities its own way (see
 		// KingsAndNomadsAI): the two would fight over the same units.
 		public static bool Enabled(Player player) {
-			return !player.isHuman && !player.IsIndependent && !KingsAndNomadsAI.IsActive(EngineStorage.gameData) && !Civ3War.On(player);
+			return !player.isHuman && !player.IsIndependent && !KingsAndNomadsAI.IsActive(EngineStorage.gameData) && !Civ3War.On(player)
+				&& !Conquest.On(player);
 		}
 
 		private enum Phase {
@@ -283,6 +284,9 @@ namespace C7Engine.AI {
 		// campaign: units bought near it join the campaign soonest (see
 		// DevelopmentAI.HurryProduction).
 		public static City CampaignStagingCity(Player player) {
+			if (Conquest.On(player)) {
+				return Conquest.StagingCity(player);
+			}
 			return campaigns.TryGetValue(player, out Campaign c) && c.target != null ? StagingCity(player, c) : null;
 		}
 
@@ -307,7 +311,7 @@ namespace C7Engine.AI {
 		// Whether we have a campaign planned or under way against them, from
 		// the first turn of gathering: no trading with them meanwhile.
 		public static bool IsPlannedTarget(Player player, Player enemy) {
-			return Civ3War.Plots(player, enemy) || (campaigns.TryGetValue(player, out Campaign c) && c.enemy == enemy);
+			return Civ3War.Plots(player, enemy) || Conquest.IsVictim(player, enemy) || (campaigns.TryGetValue(player, out Campaign c) && c.enemy == enemy);
 		}
 
 		// Whether we have a campaign planned or under way against anyone.

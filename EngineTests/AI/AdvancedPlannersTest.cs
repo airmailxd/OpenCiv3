@@ -1,0 +1,607 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using C7Engine;
+using C7Engine.AI;
+using C7Engine.AI.Advanced;
+using C7Engine.AI.UnitAI;
+using C7GameData;
+using C7GameData.AIData;
+using EngineTests.Utils;
+using Xunit;
+using static C7GameData.PlayerRelationship;
+
+namespace EngineTests.AI;
+
+// What the Advanced AI plans for itself: its cities' citizens and builds, its
+// guards and settlers, its wars and its deals (see C7Engine/AI/Advanced).
+public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisposable {
+	private readonly C7GameData.GameData gameData;
+	private readonly Player us;
+	private readonly Player them;
+	private readonly Player third;
+
+	public AdvancedPlannersTest(SaveGameFixture fixture) {
+		gameData = fixture.saveGame.ToGameData(fixture.behaviors);
+		EngineStorage.InitializeGameDataForTests(gameData);
+		EngineStorage.animationsEnabled = false;
+		Player[] civs = gameData.players.Where(p => !p.isHuman && !p.IsIndependent).ToArray();
+		(us, them, third) = (civs[0], civs[1], civs[2]);
+		us.aiType = AiType.Advanced;
+		SwitchOn();
+		us.EnsureRelationshipExists(them);
+		us.EnsureRelationshipExists(third);
+		them.EnsureRelationshipExists(third);
+	}
+
+	public void Dispose() {
+		AdvancedTuning.Override("");
+		while (EngineStorage.TryDequeueNextMessageToUI(out _)) { }
+	}
+
+	private void SwitchOn() {
+		foreach (string behaviour in AdvancedTuning.BehavioursOn(us)) {
+			AiExperiments.Enable(us, behaviour);
+		}
+	}
+
+	private UnitPrototype Unit(string name) => gameData.unitPrototypes.First(p => p.name == name);
+	private Building Building(string name) => gameData.Buildings.First(b => b.name == name);
+
+	private static bool IsOpenLand(Tile t) => t != Tile.NONE && t.IsLand() && !t.HasCity() && t.unitsOnTile.Count == 0 && !t.hasBarbarianCamp
+		&& !t.IsImpassable() && t.OwningPlayer() == null;
+
+	// Grassland and plains with room around for a city and more.
+	private Tile Site(Func<Tile, bool> where = null) => gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities()
+		&& t.overlayTerrainType.Key is "grassland" or "plains" && t.GetTilesWithinRankDistance(3).All(IsOpenLand) && (where == null || where(t)));
+
+	private City Found(Player owner, Tile site, int size = 1) {
+		CityInteractions.BuildCity(site, owner, owner.civilization.name + owner.cities.Count);
+		City city = site.cityAtTile;
+		while (city.residents.Count < size) {
+			city.residents.Add(new CityResident { citizenType = city.residents[0].citizenType, nationality = owner.civilization, city = city });
+		}
+		CityInteractions.ReassignAllCitizens(gameData, city);
+		return city;
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// Which game types
+
+	// The League's fast game types keep the older behaviours: the planners
+	// are made for games at Civ3's own pace.
+	[Fact]
+	public void ThePlannersLeaveAcceleratedGamesAlone() {
+		Assert.Contains(Conquest.Switch, AdvancedTuning.BehavioursOn(us));
+		Assert.Contains(BuildPlanner.Switch, AdvancedTuning.BehavioursOn(us));
+		int all = AdvancedTuning.BehavioursOn(us).Count();
+		us.rules.AcceleratedProduction = true;
+		Assert.DoesNotContain(Conquest.Switch, AdvancedTuning.BehavioursOn(us));
+		Assert.DoesNotContain(BuildPlanner.Switch, AdvancedTuning.BehavioursOn(us));
+		// The others stay on.
+		Assert.Equal(all - 10, AdvancedTuning.BehavioursOn(us).Count());
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// Citizens
+
+	// A city just taken may have fewer citizens at work than a plan made
+	// before takes away from it: this once ended a game.
+	[Fact]
+	public void ACityMayHaveFewerCitizensThanThePlanTakes() {
+		City city = Found(us, Site(), 2);
+		CityModel model = new(gameData, city);
+		Assert.Equal(0, model.Best(us.luxuryRate, us.scienceRate, -5).labourers);
+		Assert.True(float.IsFinite(model.WorthOfFaces(1, -5)));
+	}
+
+	[Fact]
+	public void ACityThatMakesSettlersIsPutToWorkForFoodAndShields() {
+		City city = Found(us, Site(t => t.GetTilesWithinRankDistance(1).Any(n => n.overlayTerrainType.Key == "plains")
+			&& t.GetTilesWithinRankDistance(1).Any(n => n.overlayTerrainType.Key == "grassland")), 3);
+		CityModel model = new(gameData, city);
+		// The settler needs forty food and thirty shields: neither is left out
+		// for the other.
+		(int food, int shields) = model.Settling(3, 40, 30);
+		Assert.True(food > 0 && shields > 0, $"{food} food, {shields} shields");
+		// Where only shields count it would go hungry for them.
+		Assert.True(model.Settling(3, 40_000, 1).shields > shields);
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// Settlers and their escorts
+
+	private SettlerAIData Heading(MapUnit settler, Tile to) {
+		SettlerAIData data = new() { goal = SettlerAIData.SettlerGoal.BUILD_CITY, destination = to };
+		settler.currentAI = new SettlerAI(data);
+		return data;
+	}
+
+	[Fact]
+	public void ASettlerWaitsForTheEscortThatIsComing() {
+		City city = Found(us, Site());
+		MapUnit settler = gameData.SpawnUnit(us, Unit("Settler"), city.location);
+		Tile next = city.location.neighbors.Values.First(t => t != Tile.NONE && t.IsLand());
+		MapUnit warrior = gameData.SpawnUnit(us, Unit("Warrior"), next);
+		SettlerAIData data = Heading(settler, city.location.GetTilesWithinRankDistance(3).First(t => t.DistanceTo(city.location) == 3));
+		// None at all, and no strangers about: it goes alone.
+		Assert.False(Garrisons.WaitsForEscort(settler, us, data));
+		data.escort = warrior;
+		warrior.currentAI = new EscortAI(new EscortAIData { unitToEscort = settler });
+		Assert.True(Garrisons.WaitsForEscort(settler, us, data));
+		// But not for ever.
+		gameData.turn += 6;
+		Assert.False(Garrisons.WaitsForEscort(settler, us, data));
+		gameData.turn -= 6;
+		// Once it is there they go.
+		MapUnit there = gameData.SpawnUnit(us, Unit("Warrior"), city.location);
+		there.currentAI = new EscortAI(new EscortAIData { unitToEscort = settler });
+		data.escort = there;
+		Assert.False(Garrisons.WaitsForEscort(settler, us, data));
+	}
+
+	[Fact]
+	public void WithStrangersAboutASettlerWaitsOnlyALittleForNoOne() {
+		City city = Found(us, Site());
+		MapUnit settler = gameData.SpawnUnit(us, Unit("Settler"), city.location);
+		SettlerAIData data = Heading(settler, city.location.GetTilesWithinRankDistance(3).First(t => t.DistanceTo(city.location) == 3));
+		Tile near = city.location.GetTilesWithinRankDistance(2).First(t => t.DistanceTo(city.location) == 2 && IsOpenLand(t));
+		gameData.SpawnUnit(them, Unit("Archer"), near);
+		us.tileKnowledge.AddTilesToKnown(city.location);
+		AIFogOfWar.Refresh(us);
+		AdvancedTuning.Override("LoneWait=3");
+		Assert.True(Garrisons.WaitsForEscort(settler, us, data));
+		gameData.turn += 3;
+		Assert.False(Garrisons.WaitsForEscort(settler, us, data));
+		AdvancedTuning.Override("LoneWait=0");
+		data.waitingSinceTurn = -1;
+		Assert.False(Garrisons.WaitsForEscort(settler, us, data));
+	}
+
+	// A city's only soldier has its post there, and none is left without one
+	// while another has two.
+	[Fact]
+	public void EveryCityGetsAGuardBeforeAnyGetsTwo() {
+		Tile site = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		City first = Found(us, site);
+		City second = Found(us, site.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(site) == 4 && IsOpenLand(t) && t.IsAllowCities() && t.continent == site.continent));
+		gameData.turn = 40;
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		MapUnit one = gameData.SpawnUnit(us, Unit("Spearman"), first.location), two = gameData.SpawnUnit(us, Unit("Spearman"), first.location);
+		Garrisons.Plan plan = Garrisons.Assign(us);
+		Assert.Equal(new HashSet<Tile> { first.location, second.location }, new HashSet<Tile> { plan.posts[one], plan.posts[two] });
+		// With only one there is a gap to build for.
+		two.RemoveFromPlay();
+		Empire.Refresh(us);
+		plan = Garrisons.Assign(us);
+		Assert.Equal(first.location, plan.posts[one]);
+		Assert.Contains(plan.gaps, g => g.tile == second.location);
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// Wars
+
+	private void Strengthen(Player player, int soldiers) {
+		Tile at = player.cities[0].location;
+		for (int i = 0; i < soldiers; ++i) {
+			gameData.SpawnUnit(player, Unit("Swordsman"), at);
+		}
+	}
+
+	private Conquest.War WarOf(int turns) {
+		gameData.turn = 200;
+		return new Conquest.War { enemy = them, atWar = true, since = 200 - turns, lastGain = 200 - turns };
+	}
+
+	[Fact]
+	public void TheStrongerCivKeepsAWarUp() {
+		Found(us, Site(), 6);
+		Found(them, Site(), 3);
+		Strengthen(us, 8);
+		Strengthen(them, 2);
+		Conquest.War war = WarOf(15);
+		// Heavy losses don't end it: we can afford them, and they can't.
+		war.losses.Add((190, 9));
+		war.losses.Add((195, 9));
+		Assert.False(Conquest.IsHopeless(us, war));
+		// No gain for very long does.
+		Assert.True(Conquest.IsHopeless(us, WarOf(120)));
+	}
+
+	[Fact]
+	public void TheWeakerCivGivesUpAWarThatCostsItMoreThanItBrings() {
+		Found(us, Site(), 3);
+		Found(them, Site(), 6);
+		Strengthen(us, 2);
+		Strengthen(them, 8);
+		Conquest.War war = WarOf(15);
+		Assert.False(Conquest.IsHopeless(us, war));
+		war.losses.Add((190, 9));
+		war.losses.Add((195, 9));
+		Assert.True(Conquest.IsHopeless(us, war));
+		// Not if it takes as many people as it loses.
+		war.gains.Add((192, 12));
+		Assert.False(Conquest.IsHopeless(us, war));
+		// Nor in the first turns, when the enemy's soldiers all come.
+		Conquest.War young = WarOf(5);
+		young.losses.Add((198, 9));
+		young.losses.Add((199, 9));
+		Assert.False(Conquest.IsHopeless(us, young));
+	}
+
+	// Our city and one of theirs so far away, over open land, at war; the garrison
+	// is all there is in theirs.
+	private (City ours, City theirs) AtWarNear(int distance, int size, string garrison, int guards) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		City ours = Found(us, home, 6);
+		City theirs = Found(them, home.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(home) == distance && IsOpenLand(t) && t.IsAllowCities() && t.continent == home.continent), size);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		for (int i = 0; i < guards; ++i) {
+			gameData.SpawnUnit(them, Unit(garrison), theirs.location).Fortify();
+		}
+		// One keeps the town.
+		gameData.SpawnUnit(us, Unit("Infantry"), home);
+		gameData.turn = 250;
+		DeclareWar(us, them, false, gameData.turn);
+		us.tileKnowledge.AddTilesToKnown(home);
+		us.tileKnowledge.AddTilesToKnown(theirs.location);
+		return (ours, theirs);
+	}
+
+	private void Station(Tile at, string kind, int count) {
+		for (int i = 0; i < count; ++i) {
+			gameData.SpawnUnit(us, Unit(kind), at);
+		}
+	}
+
+	// Soldiers with two moves don't gather and march first: they ride to a city
+	// near by and storm it the same turn.
+	[Fact]
+	public async Task FastSoldiersStormACityTheSameTurn() {
+		(City ours, City theirs) = AtWarNear(3, 4, "Warrior", 1);
+		Station(ours.location, "Cavalry", 6);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(us, theirs.owner);
+	}
+
+	// Siege engines that fire over two tiles wear a garrison down that the
+	// horsemen alone would leave alone.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public async Task ABatteryOpensTheWayForTheStrike(int battery) {
+		(City ours, City theirs) = AtWarNear(2, 8, "Infantry", 4);
+		Station(ours.location, "Cavalry", 12);
+		Station(ours.location, "Artillery", 16);
+		AdvancedTuning.Override("Battery=" + battery);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(battery == 1 ? us : them, theirs.owner);
+	}
+
+	// More cities for us, far from the others.
+	private void FoundMore(int count) {
+		for (int i = 0; i < count; ++i) {
+			Found(us, Site(t => t.GetTilesWithinRankDistance(3).All(IsOpenLand)));
+		}
+	}
+
+	// A great leader forms an army with the soldiers at hand, and the army goes
+	// on attacking until the city is taken: one defender after the other.
+	[Fact]
+	public async Task ALeadersArmyTakesACityByItself() {
+		(City ours, City theirs) = AtWarNear(2, 4, "Spearman", 3);
+		FoundMore(3);
+		Station(ours.location, "Cavalry", 3);
+		Station(ours.location, "Leader", 1);
+		await Conquest.PlayTurn(us, gameData);
+		MapUnit army = Assert.Single(us.units, u => u.IsArmy());
+		Assert.Equal(3, army.PassengerCount());
+		Assert.DoesNotContain(us.units, u => u.IsLeader());
+		Assert.Equal(us, theirs.owner);
+		Assert.True(us.hasVictoriousArmy);
+	}
+
+	// It doesn't throw itself at a garrison that would likely beat it.
+	[Fact]
+	public async Task AnArmyLeavesAStrongGarrisonAlone() {
+		(City ours, City theirs) = AtWarNear(2, 8, "Infantry", 4);
+		FoundMore(3);
+		Station(ours.location, "Knight", 3);
+		Station(ours.location, "Leader", 1);
+		await Conquest.PlayTurn(us, gameData);
+		MapUnit army = Assert.Single(us.units, u => u.IsArmy());
+		Assert.Equal(army.CompositeMaxHitPoints(), army.CompositeHitPoints());
+		Assert.Equal(them, theirs.owner);
+	}
+
+	// Once an army has won, one city builds the Military Academy, the most
+	// productive one, and armies after that.
+	[Fact]
+	public void TheBestCityMakesTheArmies() {
+		(City ours, City theirs) = AtWarNear(6, 4, "Spearman", 1);
+		FoundMore(8);
+		us.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+		us.hasVictoriousArmy = true;
+		Building academy = gameData.Buildings.First(b => b.allowsBuildArmy);
+		float?[] Worth(IProducible item) => Empire.Refresh(us).cities.Select(c => Conquest.WorthForArmies(Empire.Of(us), c, item)).ToArray();
+		Assert.Single(Worth(academy), w => w > 0);
+		City best = Empire.Of(us).cities.First(c => Conquest.WorthForArmies(Empire.Of(us), c, academy) > 0).city;
+		Assert.Equal(Empire.Of(us).cities.Max(c => c.shields), Empire.Of(us)[best].shields);
+		// With nobody to fight in it an army is no use.
+		UnitPrototype army = Unit("Army");
+		best.AddBuilding(academy);
+		Assert.All(Worth(army), w => Assert.Equal(0, w));
+		Station(ours.location, "Cavalry", 8);
+		Assert.True(Conquest.WorthForArmies(Empire.Refresh(us), Empire.Of(us)[best], army) > 0);
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// What a human would take from us
+
+	// A new turn: our units can move again.
+	private void NextTurn() {
+		++gameData.turn;
+		foreach (MapUnit u in us.units) {
+			u.movementPoints.reset(u.MaxMovementPoints());
+		}
+	}
+
+	private static bool CanDefend(MapUnit u) => u.CanDefendOnLand() && !u.IsLoaded();
+
+	// The siege engines anyone could walk up to and take tonight.
+	private List<MapUnit> BareGuns() => us.units.Where(g => g.unitType.bombard > 0 && !CanDefend(g) && g.location.cityAtTile == null && !g.location.unitsOnTile.Exists(CanDefend)
+		&& gameData.players.Where(p => p != us).SelectMany(p => p.units).Any(u => u.CanAttack() && u.location.DistanceTo(g.location) <= u.MaxMovementPoints())).ToList();
+
+	// Our second town, so far from the first and not nearer to theirs.
+	private City SecondTown(City first, City theirs, int distance) => Found(us, first.location.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(first.location) == distance
+		&& t.IsAllowCities() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.continent == first.location.continent && t.DistanceTo(theirs.location) >= first.location.DistanceTo(theirs.location)), 3);
+
+	// We have been everywhere, and see who is in our own land, which goes four
+	// tiles out from the city.
+	private void SeeAllAbout(City city) {
+		city.perPlayerCulture[us] = 1000;
+		gameData.UpdateTileOwners();
+		foreach (Tile t in gameData.map.tiles) {
+			us.tileKnowledge.AddTilesToKnown(t, false);
+		}
+		us.tileKnowledge.RecomputeActiveTiles();
+	}
+
+	// Siege engines can't defend themselves. However long the way, they spend no
+	// night where a foreign soldier could come and take them: neither an enemy's
+	// nor one of a civ at peace with us, which may declare war for them.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SiegeEnginesSpendNoNightWhereTheyCouldBeTaken(bool enemies) {
+		(City ours, City theirs) = AtWarNear(6, 4, "Infantry", 4);
+		SeeAllAbout(ours);
+		City second = SecondTown(ours, theirs, 5);
+		gameData.SpawnUnit(us, Unit("Infantry"), second.location);
+		// The strangers stand between our towns.
+		Tile between = ours.location.GetTilesWithinRankDistance(3).First(t => IsOpenLand(t) || t.OwningPlayer() == us && !t.HasCity() && t.unitsOnTile.Count == 0
+			&& t.DistanceTo(ours.location) == 3 && t.DistanceTo(second.location) <= 3);
+		for (int i = 0; i < 3; ++i) {
+			gameData.SpawnUnit(enemies ? them : third, Unit("Cavalry"), between);
+		}
+		Station(ours.location, "Cannon", 4);
+		Station(second.location, "Cannon", 4);
+		Station(ours.location, "Cavalry", 6);
+		for (int turn = 0; turn < 8; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			Assert.Empty(BareGuns());
+			NextTurn();
+		}
+	}
+
+	// Those that were left in the field come home, or a soldier goes to stand by
+	// them.
+	[Fact]
+	public async Task SiegeEnginesLeftInTheFieldAreLookedAfter() {
+		(City ours, City theirs) = AtWarNear(6, 4, "Infantry", 4);
+		SeeAllAbout(ours);
+		Tile StrangersAt(Tile field) => field.GetTilesWithinRankDistance(2).Find(t => t.DistanceTo(field) == 2 && t.IsLand() && t.OwningPlayer() == us && t.DistanceTo(ours.location) >= 2 && t.unitsOnTile.Count == 0);
+		Tile field = ours.location.GetTilesWithinRankDistance(3).First(t => t.DistanceTo(ours.location) == 3 && t.IsLand() && t.continent == ours.location.continent
+			&& t.DistanceTo(theirs.location) >= 4 && StrangersAt(t) != null);
+		Station(field, "Cannon", 2);
+		Station(ours.location, "Infantry", 3);
+		gameData.SpawnUnit(third, Unit("Cavalry"), StrangersAt(field));
+		us.tileKnowledge.RecomputeActiveTiles();
+		Assert.Equal(2, BareGuns().Count);
+		// (Infantry get there on the second day.)
+		await Conquest.PlayTurn(us, gameData);
+		NextTurn();
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Empty(BareGuns());
+		for (int turn = 0; turn < 4; ++turn) {
+			NextTurn();
+			await Conquest.PlayTurn(us, gameData);
+			Assert.Empty(BareGuns());
+		}
+		Assert.All(us.units.Where(u => u.unitType.name == "Cannon"), g => Assert.Equal(ours, g.location.cityAtTile));
+	}
+
+	// When they have fired and can't move, those who stand by them stay: not just
+	// the best soldier by its name, who may be all but dead.
+	[Fact]
+	public async Task SiegeEnginesKeepSoundDefendersAboutThem() {
+		(City ours, City theirs) = AtWarNear(6, 4, "Infantry", 4);
+		SeeAllAbout(ours);
+		Tile field = ours.location.GetTilesWithinRankDistance(3).First(t => t.DistanceTo(ours.location) == 3 && t.IsLand() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.continent == ours.location.continent && t.DistanceTo(theirs.location) >= 4);
+		Station(field, "Cannon", 8);
+		Station(field, "Infantry", 1);
+		field.unitsOnTile.Single(CanDefend).hitPointsRemaining = 1;
+		Station(field, "Rifleman", 3);
+		Tile near = field.GetTilesWithinRankDistance(2).First(t => t.DistanceTo(field) == 2 && t.IsLand() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.DistanceTo(ours.location) >= 2);
+		for (int i = 0; i < 3; ++i) {
+			gameData.SpawnUnit(them, Unit("Cavalry"), near);
+		}
+		us.tileKnowledge.RecomputeActiveTiles();
+		foreach (MapUnit gun in us.units.Where(u => u.unitType.name == "Cannon")) {
+			gun.movementPoints.onConsumeAll();
+		}
+		for (int turn = 0; turn < 5; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			Assert.All(us.units.Where(g => g.unitType.name == "Cannon" && g.location.cityAtTile == null), g => Assert.Contains(g.location.unitsOnTile, u => u.owner == us && CanDefend(u) && u.hitPointsRemaining >= 3));
+			NextTurn();
+		}
+	}
+
+	// In a war a soldier with nothing else to do stands by the workers an enemy
+	// could come for tonight.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SoldiersStandByTheWorkersNearTheFront(bool war) {
+		(City ours, City _) = AtWarNear(6, 4, "Infantry", 1);
+		SeeAllAbout(ours);
+		if (!war) {
+			SignPeaceAfterWar(us, them, gameData);
+		}
+		Station(ours.location, "Infantry", 2);
+		Tile field = ours.location.neighbors.Values.First(t => t.IsLand() && !t.HasCity());
+		gameData.SpawnUnit(us, Unit("Worker"), field);
+		gameData.SpawnUnit(them, Unit("Cavalry"), field.GetTilesWithinRankDistance(2).First(t => t.DistanceTo(field) == 2 && t.IsLand() && !t.HasCity() && t.unitsOnTile.Count == 0));
+		us.tileKnowledge.RecomputeActiveTiles();
+		await Conquest.CoverWorkers(us);
+		Assert.Equal(war, field.unitsOnTile.Exists(CanDefend));
+		Assert.Contains(ours.location.unitsOnTile, CanDefend);
+	}
+
+	// An army can take in soldiers only in the city it was made in, before it
+	// leaves it: it waits there for the third.
+	[Fact]
+	public async Task AnArmyDoesNotLeaveBeforeItIsFull() {
+		(City ours, City theirs) = AtWarNear(2, 4, "Spearman", 2);
+		FoundMore(3);
+		Station(ours.location, "Cavalry", 2);
+		Station(ours.location, "Leader", 1);
+		// The third is two days away.
+		Tile field = ours.location.GetTilesWithinRankDistance(5).First(t => t.DistanceTo(ours.location) == 5 && IsOpenLand(t) && t.continent == ours.location.continent && t.DistanceTo(theirs.location) > 4);
+		us.tileKnowledge.AddTilesToKnown(field);
+		Station(field, "Cavalry", 1);
+		await Conquest.PlayTurn(us, gameData);
+		MapUnit army = Assert.Single(us.units, u => u.IsArmy());
+		Assert.Equal((2, ours.location), (army.PassengerCount(), army.location));
+		Assert.Equal(them, theirs.owner);
+		for (int turn = 0; turn < 4 && theirs.owner == them; ++turn) {
+			Assert.True(army.location == ours.location || army.PassengerCount() == 3);
+			NextTurn();
+			await Conquest.PlayTurn(us, gameData);
+		}
+		Assert.Equal(3, army.PassengerCount());
+		Assert.Equal(us, theirs.owner);
+	}
+
+	// Nor is one made where there is nobody to fill it.
+	[Fact]
+	public async Task ALeaderWaitsForSoldiers() {
+		(City ours, City _) = AtWarNear(2, 4, "Spearman", 2);
+		FoundMore(3);
+		Station(ours.location, "Cavalry", 1);
+		Station(ours.location, "Leader", 1);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.DoesNotContain(us.units, u => u.IsArmy());
+		Assert.Single(us.units, u => u.IsLeader());
+	}
+
+	// A worker whom an enemy could catch goes where it is safest tonight, not
+	// just to the nearest town: an empty one falls with whoever is in it.
+	[Fact]
+	public void AWorkerGoesWhereItIsSafest() {
+		(City ours, City theirs) = AtWarNear(6, 4, "Infantry", 1);
+		SeeAllAbout(ours);
+		City empty = SecondTown(ours, theirs, 2);
+		Tile field = ours.location.neighbors.Values.First(t => t.IsLand() && !t.HasCity() && t.DistanceTo(empty.location) == 1);
+		MapUnit worker = gameData.SpawnUnit(us, Unit("Worker"), field);
+		Assert.Null(Conquest.ShelterFor(us, worker));
+		Tile near = field.GetTilesWithinRankDistance(2).First(t => t.DistanceTo(field) == 2 && t.IsLand() && !t.HasCity() && t.unitsOnTile.Count == 0);
+		gameData.SpawnUnit(them, Unit("Cavalry"), near);
+		++gameData.turn;
+		Assert.Equal(ours.location, Conquest.ShelterFor(us, worker)?.destination);
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// Overseas
+
+	// Once an island is ours the soldiers who took it have nothing left to do
+	// there: ships bring them home, but for a guard.
+	[Fact]
+	public async Task SoldiersAreFetchedFromAnIslandTheyHaveTaken() {
+		bool IsPort(Tile t) => IsOpenLand(t) && t.IsAllowCities() && t.NeighborsOcean();
+		Tile home = gameData.map.tiles.Where(IsPort).GroupBy(t => t.continent).OrderByDescending(g => g.Count()).First().First();
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		City first = Found(us, home, 6);
+		Found(us, home.GetTilesWithinRankDistance(5).First(t => t.DistanceTo(home) >= 3 && t.continent == home.continent && IsOpenLand(t) && t.IsAllowCities()));
+		Station(home, "Transport", 1);
+		MapUnit ship = us.units.First(SeaRoutes.IsTransport);
+		City island = Found(us, gameData.map.tiles.First(t => IsPort(t) && t.continent != home.continent && SeaRoutes.CanSailTo(ship, t.neighbors.Values.First(n => n != Tile.NONE && n.IsWater() && !n.isFreshWater))), 3);
+		foreach (City c in us.cities) {
+			gameData.SpawnUnit(us, Unit("Infantry"), c.location);
+		}
+		Station(island.location, "Cavalry", 9);
+		gameData.turn = 250;
+		for (int turn = 0; turn < 40 && us.units.Exists(u => u.unitType.name == "Cavalry" && (u.IsLoaded() || u.location.continent != home.continent)); ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.All(us.units.Where(u => u.unitType.name == "Cavalry"), u => Assert.Equal((home.continent, false), (u.location.continent, u.IsLoaded())));
+		Assert.Contains(island.location.unitsOnTile, CanDefend);
+	}
+
+	////////////////////////////////////////////////////////////////////////
+	// Deals
+
+	private static MultiTurnDeal GoldFor(int gold) => new(DealType.Gold, DealSubType.GoldPerTurn, DealDetails.Outbound, gold, null, 20);
+
+	// We don't go to war on a civ we still pay for a tech, but may on one that
+	// sends us a luxury for a gold a turn.
+	[Fact]
+	public void OnlyATechPaidForByTheTurnIsADebt() {
+		Assert.False(Broker.Owes(us, them));
+		RegisterMultiTurnDeal(us, them, GoldFor(1));
+		RegisterMultiTurnDeal(us, them, new MultiTurnDeal(DealType.Luxury, DealSubType.LuxuryPerTurn, DealDetails.Inbound, 0, "spices", 20));
+		Assert.False(Broker.Owes(us, them));
+		RegisterMultiTurnDeal(us, them, GoldFor(8));
+		Assert.True(Broker.Owes(us, them));
+		Assert.False(Broker.Owes(us, third));
+	}
+
+	// A Standard AI answers our call to arms by Civ3's rules for its AIs among
+	// themselves: for its price it joins, for less it doesn't. A human's call
+	// is judged by the other rules.
+	[Fact]
+	public void AStandardAiJoinsOurWarForItsPrice() {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		Tile Near(int distance) => home.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(home) == distance && IsOpenLand(t) && t.IsAllowCities() && t.continent == home.continent);
+		Found(us, home);
+		Found(them, Near(4));
+		Found(third, Near(6));
+		us.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+		us.playerRelationships[them.id].hasEmbassy = them.playerRelationships[us.id].hasEmbassy = true;
+		gameData.turn = 40;
+		// Not to a war there isn't.
+		Assert.Null(Civ3Talks.PriceToJoin(gameData, us, them, third));
+		DeclareWar(us, third, false, gameData.turn);
+		us.gold = 5000;
+		them.gold = 0;
+		int price = Assert.NotNull(Civ3Talks.PriceToJoin(gameData, us, them, third));
+		TradeOffer Call(int gold) => new() { militaryAllianceAgainst = third.id, gold = gold };
+		TradeOffer theirs = new() { militaryAllianceAgainst = third.id };
+		Assert.True(Civ3Talks.Answer(gameData, them, us, Call(price), theirs));
+		if (price > 0) {
+			Assert.False(Civ3Talks.Answer(gameData, them, us, Call(price - 1), theirs));
+		}
+		// Other deals, and a human's, are for the other rules.
+		Assert.Null(Civ3Talks.Answer(gameData, them, us, new TradeOffer { gold = 10 }, new TradeOffer { gold = 5 }));
+		us.isHuman = true;
+		Assert.Null(Civ3Talks.Answer(gameData, them, us, Call(price), theirs));
+	}
+}

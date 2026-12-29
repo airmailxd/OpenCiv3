@@ -11,8 +11,8 @@ using Xunit;
 
 namespace EngineTests.AI;
 
-// The Advanced AI: a plan that steers the Standard AI, and no advantage
-// over a human.
+// The Advanced AI: a plan that steers the Standard AI. (What it gets from
+// the difficulty level is in AiBonusesTest.)
 public sealed class AdvancedAITest : IClassFixture<SaveGameFixture>, IDisposable {
 	private readonly SaveGameFixture fixture;
 	private readonly C7GameData.GameData gameData;
@@ -160,15 +160,11 @@ public sealed class AdvancedAITest : IClassFixture<SaveGameFixture>, IDisposable
 	}
 
 	[Fact]
-	public void TheAdvancedAiGetsNoDifficultyBonusOrHouseRule() {
-		Difficulty regent = gameData.AiRulesDifficulty();
-		gameData.gameDifficulty = gameData.difficulties.Last();
+	public void TheAdvancedAiGetsNoHouseRuleAndSeesNoMoreThanAHuman() {
 		gameData.rules.AiCostPercent = 50;
-		Assert.NotEqual(regent, gameData.AiBonusDifficulty(player));
 		Assert.Equal(.5f, AiHouseRules.CostFactor(player));
 
 		player.aiType = AiType.Advanced;
-		Assert.Equal(regent, gameData.AiBonusDifficulty(player));
 		Assert.Equal(1f, AiHouseRules.CostFactor(player));
 		Assert.True(AIFogOfWar.EnabledFor(player));
 	}

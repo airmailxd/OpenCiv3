@@ -50,6 +50,9 @@ namespace C7Engine {
 					//but right now we'll just spike the football to stop the clock and avoid building immediately next to another city.
 					settlerAiData.goal = SettlerAIData.SettlerGoal.JOIN_CITY;
 					log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to JOIN_CITY due to lack of locations to settle");
+					if (player.IsAdvancedAi) {
+						AI.Advanced.Empire.NowhereToSettle(player, unit.location);
+					}
 				} else {
 					ChooseRoute(unit, player, settlerAiData);
 					log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to BUILD_CITY with destination of " + settlerAiData.destination);
@@ -275,6 +278,10 @@ namespace C7Engine {
 					if (WaitForEscort(unit, player) is C7GameData.UnitAI.MoveResult waits) {
 						return waits;
 					}
+					if (C7Engine.AI.Advanced.Garrisons.WaitsForEscort(unit, player, data)) {
+						unit.movementPoints.onConsumeAll();
+						return C7GameData.UnitAI.Result.InProgress;
+					}
 					if (data.port != null) {
 						return GoToPort(unit, player);
 					} else {
@@ -478,7 +485,7 @@ namespace C7Engine {
 						|| !u.CanDefendOnLand() || !DevelopmentAI.IsMilitaryLandUnit(u.unitType)
 						|| !(u.currentAI == null || u.currentAI is C7Engine.AI.UnitAI.DefenderAI || u.currentAI is ExplorerAI
 							|| (u.currentAI is C7Engine.AI.UnitAI.Civ3WarAI && StockWarPlotting.IsDefensive(u)))
-						|| u.location.continent != unit.location.continent) {
+						|| u.location.continent != unit.location.continent || C7Engine.AI.Advanced.Garrisons.HasPost(u)) {
 					continue;
 				}
 				int distance = u.location.DistanceTo(unit.location);
@@ -699,8 +706,8 @@ namespace C7Engine {
 		// those caps even where a city could grow further, to keep this
 		// simple; that never joins a city Civ3 would refuse.
 		public static bool HasRoomToJoin(City city, int population, Player player) {
-			return city.residents.Count + population <= player.rules.GrowthLimitWithoutAqueduct
-				&& city.FoodGrowthPerTurn() >= 0;
+			int cap = C7Engine.AI.Advanced.BuildPlanner.On(player) ? C7Engine.AI.Advanced.CityFacts.SizeCap(city, player.rules) : player.rules.GrowthLimitWithoutAqueduct;
+			return city.residents.Count + population <= cap && city.FoodGrowthPerTurn() >= 0;
 		}
 
 		private static int PopulationOf(MapUnit unit) {
@@ -762,6 +769,10 @@ namespace C7Engine {
 				data.port = null;
 				data.landing = null;
 				log.Information($"Settler {unit.id} has no reachable destination left, joining a city instead");
+				if (player.IsAdvancedAi) {
+					AI.Advanced.Empire.NoWayTo(player, data.unreachableDestinations);
+					AI.Advanced.Empire.NowhereToSettle(player, unit.location);
+				}
 			} else {
 				data.destination = newDestination;
 				ChooseRoute(unit, player, data);

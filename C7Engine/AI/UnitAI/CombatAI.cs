@@ -130,7 +130,7 @@ namespace C7Engine.AI.UnitAI {
 			// Not for barbarians' camps and units, found by the hunt (see
 			// PlayerAI.HuntBarbarians): looked at again too, the civ hunted
 			// a tenth as many, and had 0.8 cities fewer by turn 100.
-			if (HordeWar.On(player) && data.path.PathLength() == 1 && destinationHasEnemyCity && !dest.cityAtTile.owner.isBarbarians
+			if ((HordeWar.On(player) || C7Engine.AI.Advanced.Garrisons.On(player)) && data.path.PathLength() == 1 && destinationHasEnemyCity && !dest.cityAtTile.owner.isBarbarians
 					&& ScoreTile(dest, unit, player, GetPlayersAtWarWith(player)) == int.MinValue) {
 				return C7GameData.UnitAI.Result.Done;
 			}
@@ -261,6 +261,12 @@ namespace C7Engine.AI.UnitAI {
 			MapUnit defender = hasEnemyUnits && seesUnits ? t.FindTopDefender(unit) : MapUnit.NONE;
 			double winChance = MapUnit.IsMapUnitValid(defender) ? EstimateChanceToWin(unit, defender) : 1.0;
 			if (winChance < MIN_CHANCE_TO_ATTACK) {
+				return int.MinValue;
+			}
+			// The Advanced AI's stacks take the cities; its other soldiers only
+			// walk into those with no one in them, and fight at good odds.
+			if (C7Engine.AI.Advanced.Garrisons.On(player) && !(hasEnemyCity && t.cityAtTile.owner.isBarbarians)
+					&& (hasEnemyCity ? !seesUnits || MapUnit.IsMapUnitValid(defender) : winChance < C7Engine.AI.Advanced.Garrisons.LoneChance)) {
 				return int.MinValue;
 			}
 			if (MapUnit.IsMapUnitValid(defender)

@@ -172,7 +172,7 @@ namespace C7Engine.AI {
 				Sign(gameData, us, them, new TradeOffer { rightOfPassage = true }, 0);
 			}
 			if (Pacts.ProblemSigningMutualProtectionPact(gameData, us, them) == null
-					&& Treaties(gameData, us) < 2 && Treaties(gameData, them) < 2 && OneIn(16)) {
+					&& Treaties(gameData, us) < MostTreaties && Treaties(gameData, them) < MostTreaties && OneIn(16)) {
 				int price = PactValue(gameData, us, them) - PactValue(gameData, them, us);
 				if (price >= 0 && price <= 2 * us.gold) {
 					Sign(gameData, us, them, new TradeOffer { mutualProtectionPact = true }, price);
@@ -227,6 +227,81 @@ namespace C7Engine.AI {
 				tradeEmbargoAgainst = weGive.tradeEmbargoAgainst,
 			};
 			us.ExecuteDeal(gameData, them, weWant, weGive);
+		}
+
+		////////////////////////////////////////////////////////////////////
+		// Offers of an AI that isn't a Standard one
+
+		// Whether a Standard AI answers another AI: Civ3's AIs don't hold
+		// broken deals against each other (see Civ3Trades), only against
+		// humans.
+		public static bool IsAmongAis(Player us, Player them) => !us.isHuman && !them.isHuman && Civ3War.On(us);
+
+		// How a Standard AI answers an Advanced AI that offers it a military
+		// alliance, a protection pact or a resource for a resource: as it would
+		// another Standard AI (see TalkPacts, and Civ3Trades). Civ3's rules for its AIs among
+		// themselves ask neither whether the other ever broke its word nor for
+		// the markup a human pays. Null if the deal isn't one of these, or a
+		// human has a part in it.
+		public static bool? Answer(GameData gameData, Player us, Player them, TradeOffer theirOffer, TradeOffer ourOffer) {
+			if (!IsAmongAis(us, them) || Civ3War.On(them)) {
+				return null;
+			}
+			ID target = TradeOffer.AllianceTarget(theirOffer, ourOffer);
+			bool pact = TradeOffer.IncludesMutualProtectionPact(theirOffer, ourOffer);
+			if (target == null && !pact) {
+				return Civ3Trades.WouldSwap(gameData, us, them, theirOffer, ourOffer);
+			}
+			TradeOffer rest = ourOffer.Copy();
+			rest.militaryAllianceAgainst = null;
+			rest.mutualProtectionPact = false;
+			if (!rest.IsEmpty() || theirOffer.GivesOverTime() || (target != null && pact)) {
+				return null;
+			}
+			if (pact) {
+				return PriceOfPact(gameData, them, us) is int cost && Pays(gameData, us, them, theirOffer, cost);
+			}
+			Player enemy = gameData.GetPlayer(target);
+			if (AtWar(us, enemy)) {
+				return true;
+			}
+			if (PriceToJoin(gameData, them, us, enemy) is not int price) {
+				return false;
+			}
+			return Pays(gameData, us, them, theirOffer, price);
+		}
+
+		// Whether they offer us the price, or all their gold if it is half of it.
+		private static bool Pays(GameData gameData, Player us, Player them, TradeOffer theirOffer, int price) {
+			int value = theirOffer.GoldEquivalentFor(gameData, us, counterpart: them);
+			return value >= price || (price <= 2 * them.gold && value >= them.gold);
+		}
+
+		// What we pay them for a mutual protection pact, or null if they won't
+		// sign one (see TalkPacts). As in PriceToJoin, one they gain more by
+		// than we do costs nothing.
+		internal static int? PriceOfPact(GameData gameData, Player us, Player them) {
+			if (Pacts.ProblemSigningMutualProtectionPact(gameData, us, them) != null || Attitudes.Level(gameData, them, us) == AttitudeLevel.Furious
+					|| Treaties(gameData, us) >= MostTreaties || Treaties(gameData, them) >= MostTreaties) {
+				return null;
+			}
+			return Math.Max(0, PactValue(gameData, us, them) - PactValue(gameData, them, us));
+		}
+
+		// The peace treaties and pacts from which a civ signs no other pact.
+		private const int MostTreaties = 2;
+
+		// What we pay them to join our war on the enemy, or null if they won't
+		// or needn't. (Where they gain more by it than we do, Civ3's AI signs
+		// nothing; we count that as a price of nothing, as in the alliances
+		// Civ3's AI offers a human, see Civ3Offers.Alliance.) As in Sign, all
+		// our gold does if it is half the price.
+		internal static int? PriceToJoin(GameData gameData, Player us, Player them, Player enemy) {
+			if (!AtWar(us, enemy) || AtWar(us, them) || AtWar(them, enemy) || !TryGetRelationship(them, enemy, out _)
+					|| Attitudes.Level(gameData, them, enemy) == AttitudeLevel.Gracious || !CanAsk(gameData, us, them, enemy)) {
+				return null;
+			}
+			return Math.Max(0, WarValue(gameData, us, them, enemy) - WarValue(gameData, them, us, enemy));
 		}
 
 		// What the player gains by fighting the enemy at the partner's side,

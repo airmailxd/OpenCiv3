@@ -7,8 +7,9 @@ using static C7GameData.PlayerRelationship;
 
 namespace C7Engine.AI.Advanced {
 	// The Advanced AI: the Standard AI steered by a plan (see StrategicPlan,
-	// PlanEffects), and playing with no advantage over a human: no
-	// difficulty bonuses (GameData.AiBonusDifficulty), no house rules
+	// PlanEffects) and with planners of its own (AdvancedTuning.Behaviours),
+	// and playing with less of an advantage over a human: part of the
+	// bonuses of the level below the game's (AiBonuses), no house rules
 	// (AiHouseRules) and the fog of war (AIFogOfWar).
 	//
 	// The plan is set every PlanEveryTurns turns, and at once when the

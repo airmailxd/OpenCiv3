@@ -35,6 +35,12 @@ namespace C7Engine.AI {
 		// Lets AiTrialTest count battles and war declarations. Null outside
 		// a trial.
 		internal static Action<MapUnit, MapUnit, CombatResult> onCombat;
+		// What each fight began with, told before the first round: the
+		// strengths with all bonuses, the hit points (the attacker's before
+		// any defensive fire), the chance that such fire hits, and the
+		// attacker's chance to win.
+		internal readonly record struct FightOdds(double attack, double defence, int attackerHitPoints, int defenderHitPoints, double defensiveFire, double winChance);
+		internal static Action<MapUnit, MapUnit, FightOdds> onFight;
 		internal static Action<Player, Player> onWarDeclared;
 		// And techs sold for gold: the seller, the buyer, the gold paid at
 		// once and the gold per turn promised, and the turn.
@@ -57,6 +63,9 @@ namespace C7Engine.AI {
 		// (captured, or destroyed by barbarians): the unit, still its
 		// owner's, and the taker.
 		internal static Action<MapUnit, Player> onUnitTaken;
+		// And an AI's turn done: how its units stand until the others have
+		// moved.
+		internal static Action<Player> onTurnPlayed;
 		// And techs bought with gold or gold per turn: the buyer and how
 		// many.
 		internal static Action<Player, int> onTechsBought;

@@ -66,7 +66,9 @@ namespace C7Engine.AI {
 		// passengers to deliver.
 		public static IEnumerable<MapUnit> AvailableTransports(Player player) {
 			foreach (MapUnit unit in player.units) {
-				if (IsTransport(unit) && unit.currentAI is not FerryAI && unit.PassengerCount() == 0) {
+				// (Those of the Advanced AI's convoys have work, see
+				// Advanced.Conquest.)
+				if (IsTransport(unit) && unit.currentAI is not (FerryAI or WarCampaign.MemberAI) && unit.PassengerCount() == 0) {
 					yield return unit;
 				}
 			}
@@ -104,7 +106,7 @@ namespace C7Engine.AI {
 
 		// Whether a ship may sail onto the tile: water it won't risk sinking
 		// in, or one of our cities.
-		private static bool Sailable(MapUnit ship, Tile t) {
+		internal static bool Sailable(MapUnit ship, Tile t) {
 			if (t.HasCity()) {
 				return t.cityAtTile.owner == ship.owner;
 			}

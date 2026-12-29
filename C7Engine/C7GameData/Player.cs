@@ -1084,12 +1084,16 @@ namespace C7GameData {
 			if (TradeOffer.ProblemWithDeal(gameData, other, this, theirOffer, ourOffer) != null) {
 				return false;
 			}
+			if (WillAcceptCommunicationFrom(other, gameData.turn) && C7Engine.AI.Civ3Talks.Answer(gameData, this, other, theirOffer, ourOffer) is bool answer) {
+				return answer;
+			}
 			// A civ that broke a deal it paid for over time isn't trusted to
 			// pay over time again (see PlayerRelationship.TradingReputationBroken).
 			// Civ3's AI doesn't hold that against a peace treaty, nor add its
 			// markup to one (0x442cd0).
 			bool civ3Peace = (theirOffer.partOfPeaceTreaty || ourOffer.partOfPeaceTreaty) && C7Engine.AI.Civ3War.On(this);
-			if (!civ3Peace && (theirOffer.GivesOverTime() || TradeOffer.IncludesAllianceOrPact(theirOffer, ourOffer))
+			if (!civ3Peace && !C7Engine.AI.Civ3Talks.IsAmongAis(this, other)
+				&& (theirOffer.GivesOverTime() || TradeOffer.IncludesAllianceOrPact(theirOffer, ourOffer))
 				&& TradingReputationBroken(this, other, gameData.players)) {
 				return false;
 			}
@@ -2336,16 +2340,13 @@ namespace C7GameData {
 		public (int, int, int) TotalUnitsAllowedUnitsAndSupportCostRaw() {
 			int freeUnits = 0;
 
-			Difficulty difficulty = EngineStorage.gameData.AiBonusDifficulty(this);
-			if (!isHuman) {
-				freeUnits += difficulty.AdditionalFreeUnitSupport;
-			}
+			freeUnits += AiBonuses.FreeUnits(EngineStorage.gameData, this, cities.Count);
 			// A house rule may support more of the AI's units (see AiHouseRules).
 			int extraPerCity = AiHouseRules.ExtraFreeUnitsPerCity(this);
 
 			foreach (City city in cities) {
 				if (!isHuman) {
-					freeUnits += difficulty.UnitSupportBonusForEachSettlement + extraPerCity;
+					freeUnits += extraPerCity;
 				}
 
 				if (city.residents.Count <= rules.MaximumLevel1CitySize) {
@@ -3306,10 +3307,10 @@ namespace C7GameData {
 			City city = cities.Find(c => c.capital) ?? cities[0];
 			Difficulty bonuses = gD.AiBonusDifficulty(this);
 
-			for (int i = 0; i < bonuses.ExtraStartUnit1; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.ExtraStartUnit1); ++i) {
 				city.AddUnit(gD.unitPrototypes.Find(x => x.name == gD.rules.StartUnitType1), gD);
 			}
-			for (int i = 0; i < bonuses.ExtraStartUnit2; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.ExtraStartUnit2); ++i) {
 				city.AddUnit(gD.unitPrototypes.Find(x => x.name == gD.rules.StartUnitType2), gD);
 			}
 			// The best defender and attacker the city can build, if it can
@@ -3317,10 +3318,10 @@ namespace C7GameData {
 			List<UnitPrototype> buildableUnits = city.ListProductionOptions(gD).OfType<UnitPrototype>().ToList();
 			UnitPrototype bestDefender = buildableUnits.MaxBy(u => u.defense);
 			UnitPrototype bestAttacker = buildableUnits.MaxBy(u => u.attack);
-			for (int i = 0; i < bonuses.NumberOfAIDefensiveStartingUnits && bestDefender != null; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.NumberOfAIDefensiveStartingUnits) && bestDefender != null; ++i) {
 				city.AddUnit(bestDefender, gD);
 			}
-			for (int i = 0; i < bonuses.NumberOfAIOffensiveStartingUnits && bestAttacker != null; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.NumberOfAIOffensiveStartingUnits) && bestAttacker != null; ++i) {
 				city.AddUnit(bestAttacker, gD);
 			}
 		}
@@ -3348,8 +3349,7 @@ namespace C7GameData {
 				return int.MaxValue;
 			}
 			// At higher difficulties, AI players get a cost discount.
-			Difficulty difficulty = EngineStorage.gameData.AiBonusDifficulty(this);
-			float costFactor = isHuman ? 1.0f : difficulty.AiCostFactor / (float)(difficulty.HumanCostFactor);
+			float costFactor = AiBonuses.ShieldCostFactor(EngineStorage.gameData, this);
 			// A house rule may make it cheaper still (see AiHouseRules).
 			costFactor *= AiHouseRules.CostFactor(this);
 			// Accelerated Production halves the shield box (see

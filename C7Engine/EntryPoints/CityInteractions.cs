@@ -172,6 +172,10 @@ namespace C7Engine {
 				Civ3Citizens.Manage(gameData, city, everyone: true);
 				return;
 			}
+			if (C7Engine.AI.Advanced.CitizenPlanner.On(city.owner)) {
+				C7Engine.AI.Advanced.CitizenPlanner.Place(gameData, city);
+				return;
+			}
 			CitizenType defaultCitizen = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
 			List<Civilization> nationalities = city.residents.Select(r => r.nationality ?? city.owner.civilization).ToList();
 			// The resisters are the last citizens, and stay so (see

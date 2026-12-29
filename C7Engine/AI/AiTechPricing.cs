@@ -37,9 +37,10 @@ namespace C7Engine.AI {
 		}
 
 		// The least share, in percent, of a tech's value an AI takes from an
-		// AI that has nothing more to give.
-		public static int LeastSharePercent(GameData gameData) {
-			int rate = gameData?.gameDifficulty?.AIToAITradeRate ?? 100;
+		// AI that has nothing more to give: all of it when one of them is an
+		// Advanced AI (see AiBonuses.TradeRate).
+		public static int LeastSharePercent(GameData gameData, Player seller = null, Player buyer = null) {
+			int rate = AiBonuses.TradeRate(gameData, seller, buyer);
 			if (rate <= 100) {
 				return 100;
 			}
@@ -67,7 +68,7 @@ namespace C7Engine.AI {
 				&& TradeOffer.EmbargoTarget(theirOffer, ourOffer) == null && !TradeOffer.IncludesRightOfPassage(theirOffer, ourOffer)
 				&& !theirOffer.partOfPeaceTreaty && !ourOffer.partOfPeaceTreaty;
 			return plain && GivesAllItCan(gameData, them, us, theirOffer)
-				&& (long)theirGoldValue * 100 >= (long)ourGoldValue * LeastSharePercent(gameData);
+				&& (long)theirGoldValue * 100 >= (long)ourGoldValue * LeastSharePercent(gameData, us, them);
 		}
 	}
 }

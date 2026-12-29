@@ -8,7 +8,7 @@ namespace C7GameData {
 	// While a bonus is on trial (see AiTrialTest), an AiExperiments switch
 	// turns it on for some AI players only, overriding the rule's value.
 	public static class AiHouseRules {
-		// Not the Advanced AI, which plays with no advantage over a human.
+		// Not the Advanced AI, which has only what AiBonuses gives it.
 		private static bool IsAi(Player player) {
 			return player != null && !player.isHuman && player.civilization?.IsIndependent != true && !player.IsAdvancedAi;
 		}

@@ -1,0 +1,436 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using C7GameData;
+
+namespace C7Engine.AI.Advanced {
+	// Where the Advanced AI's citizens work: of all the ways a city could
+	// divide them between its tiles and specialists, the one that makes the
+	// most, its growth included, without a riot.
+	//
+	// So a city with room to grow works its food, one making settlers balances
+	// food against shields, one that is full feeds itself and no more, and
+	// where corruption takes nearly all a tile makes, whoever the fields can
+	// feed is a scientist: corruption doesn't touch what specialists make.
+	//
+	// UNVERIFIED: the weights are the AI's judgement, not Civ3's rules.
+	internal static class CitizenPlanner {
+		public const string Switch = "planned-citizens";
+		public const string CitizenWorthKnob = "CitizenWorth";
+		public const string GrowthWeightKnob = "GrowthWeight";
+
+		public static bool On(Player player) => player != null && !player.isHuman && !player.IsIndependent && player.IsAdvancedAi
+			&& AiExperiments.Has(player, Switch) && !KingsAndNomadsAI.PlaysFor(player);
+
+		// Places all of the city's citizens afresh.
+		public static void Place(GameData gameData, City city) {
+			if (city.residents.Count > 0) {
+				new CityModel(gameData, city).Place();
+			}
+		}
+
+		// Places everyone. Cities share tiles, so those that keep the most of
+		// what they make choose first.
+		public static void PlaceAll(GameData gameData, Player player) {
+			foreach (City city in player.cities) {
+				CityModel.TakeOffTiles(city);
+			}
+			foreach (City city in player.cities.OrderBy(c => c.corruption).ThenBy(c => c.id.ToString())) {
+				Place(gameData, city);
+			}
+		}
+
+		// The luxury rate under which the cities would make the most.
+		public static int BestLuxuryRate(GameData gameData, Player player, int most) {
+			List<CityModel> cities = player.cities.Where(c => c.residents.Count > 0).Select(c => new CityModel(gameData, c)).ToList();
+			int best = 0;
+			float highest = float.MinValue;
+			for (int rate = 0; rate <= most; ++rate) {
+				float made = cities.Sum(c => c.Best(rate, 0).worth);
+				if (made > highest + .01f) {
+					(best, highest) = (rate, made);
+				}
+			}
+			return best;
+		}
+	}
+
+	// What a city would make in a turn with its citizens working this way or
+	// that.
+	internal sealed class CityModel {
+		private readonly record struct Field(Tile tile, int food, int shields, int commerce);
+
+		// The tiles in the order one set of weights would take them, and what
+		// the first so many make.
+		private sealed class Order {
+			public Field[] fields;
+			public int[] food, shields, commerce;
+		}
+
+		internal readonly record struct Work(int order, int labourers, int entertainers, int specialists, float worth);
+
+		// HEURISTIC: what a food is worth to a city that can't put it to
+		// better use: with two it feeds a specialist.
+		private const float SpareFood = .9f;
+		// And what a food too few costs: the city shrinks.
+		private const float Hunger = 6;
+		// What it takes to please one more citizen.
+		private const float Discontent = .6f;
+
+		private readonly GameData gameData;
+		private readonly City city;
+		private readonly Player owner;
+		private readonly Rules rules;
+		private readonly List<CityResident> citizens;
+		private readonly float commerceWorth;
+		private readonly CitizenType entertainer, specialist;
+		private readonly float specialistWorth;
+		private readonly List<Order> orders = new();
+		private readonly int fields;
+
+		// The city's own tile, and what its people eat.
+		private readonly int food, shields, commerce;
+		private readonly bool anarchy;
+		private readonly float kept, commerceBoost, luxuryBoost, shieldWorth;
+		private readonly int shieldBonus;
+		private readonly int contentFaces, unhappyFaces, happyFaces, bornContent, unhappyPercent;
+
+		// The citizens it is thought to have, and what they eat; how many
+		// more it has room for; and content faces it hasn't got yet.
+		private int count, eaten, room, extraFaces;
+		private readonly int most;
+		// What the next citizen would be worth a turn.
+		private float next;
+		// The food each new citizen takes, the food in store, and the least
+		// each is worth a turn.
+		private readonly float box;
+		private readonly int stored;
+		private readonly float horizon, leastCitizen, growthWeight;
+
+		// The settlers or workers it is making: the food and shields each
+		// takes, what it has of both, and what one is worth.
+		private readonly bool makesUnit;
+		private readonly float unitFood, unitShields, foodHad, shieldsHad, unitWorth, mostUnits, unitTurns;
+
+		public CityModel(GameData gameData, City city) {
+			this.gameData = gameData;
+			this.city = city;
+			owner = city.owner;
+			rules = gameData.rules;
+			citizens = city.WorkingResidents().ToList();
+			horizon = (float)AdvancedTuning.Get(owner, BuildPlanner.HorizonKnob);
+
+			food = city.location.FoodYield(city).yield;
+			shields = city.location.ProductionYield(city).yield;
+			commerce = city.location.CommerceYield(city).yield;
+			commerceWorth = BuildPlanner.CommerceWorth(owner);
+			anarchy = owner.government?.transitionType ?? false;
+			kept = anarchy ? 0 : 1 - city.corruption;
+
+			List<CityBuilding> buildings = city.EffectiveBuildings();
+			float research = 0, taxes = 0, luxury = 0;
+			foreach (CityBuilding cb in buildings) {
+				research += (cb.building.increasesResearch ? .5f : 0) + (cb.building.doublesResearch ? 1 : 0);
+				taxes += cb.building.increasesTax ? .5f : 0;
+				luxury += cb.building.increasesLuxury ? .5f : 0;
+			}
+			commerceBoost = 1 + .55f * research + .35f * taxes;
+			luxuryBoost = 1 + luxury;
+			shieldBonus = City.ProductionBonusPercent(buildings);
+			shieldWorth = city.itemBeingProduced is Inflow ? commerceWorth / Math.Max(1, rules.ShieldCostPerGold) : 1;
+
+			(contentFaces, unhappyFaces, happyFaces) = city.FacesBesidesCommerce(gameData);
+			bornContent = gameData.AiRulesDifficulty().NumberOfCitizensBornContent + AiHouseRules.ExtraContentCitizens(owner);
+			unhappyPercent = Math.Clamp(rules?.BornUnhappyPercent ?? 100, 0, 100);
+
+			most = city.CanGrowPopulationByOne(gameData) ? Math.Max(city.residents.Count + 1, CityFacts.SizeCap(city, rules)) : city.residents.Count;
+			box = city.FoodNeededToGrow() * (city.HasGranary() ? .5f : 1);
+			stored = city.foodStored;
+
+			// While there is land, two citizens are a settler.
+			float sites = BuildPlanner.SitesPerCity(owner, city.location.continent);
+			leastCitizen = Math.Max((float)AdvancedTuning.Get(owner, CitizenPlanner.CitizenWorthKnob),
+				Math.Min(1, sites) * (float)AdvancedTuning.Get(owner, BuildPlanner.SettlerWorthKnob) * .4f / horizon);
+			growthWeight = (float)AdvancedTuning.Get(owner, CitizenPlanner.GrowthWeightKnob);
+
+			if (BuildPlanner.IsMaking(city, out UnitPrototype unit, out float worth)) {
+				makesUnit = true;
+				unitFood = Math.Max(1, unit.populationCost * box);
+				unitShields = Math.Max(1, owner.ShieldCost(unit));
+				foodHad = stored * box / Math.Max(1, city.FoodNeededToGrow());
+				shieldsHad = city.shieldsStored;
+				unitWorth = worth;
+				mostUnits = unit.isSettler ? Math.Max(1, sites) : 1;
+				unitTurns = unit.isSettler ? 30 : 15;
+			}
+
+			List<CitizenType> specialists = owner.GetKnownSpecialists(gameData);
+			if (specialists.Count > 0) {
+				entertainer = specialists.MaxBy(t => t.Luxuries);
+				bool idleScience = PlayerAI.NothingToResearch(owner);
+				float Worth(CitizenType t) => commerceWorth * (t.Taxes + (idleScience ? 0 : t.Research))
+					+ (city.itemBeingProduced is Building && !anarchy ? t.Construction : 0)
+					+ (anarchy ? 0 : Math.Min(t.Corruption, city.TotalCommerce() * city.corruption) * (1 + commerceWorth));
+				specialist = specialists.MaxBy(Worth);
+				specialistWorth = Worth(specialist);
+			}
+
+			List<Field> found = new();
+			foreach (Tile t in city.GetWorkableTiles()) {
+				if (t.personWorkingTile == null || t.personWorkingTile.city == city) {
+					found.Add(new Field(t, t.FoodYield(city).yield, t.ProductionYield(city).yield, t.CommerceYield(city).yield));
+				}
+			}
+			fields = found.Count;
+			foreach ((float foodWeight, float shieldWeight) in weights) {
+				orders.Add(Arrange(found, foodWeight, shieldWeight));
+			}
+		}
+
+		// What a food and a shield count for beside each other and commerce.
+		private const int SteadyOrder = 2;
+		private static readonly (float food, float shield)[] weights = [
+			(0, 1), (.4f, 1), (.9f, 1), (1.5f, 1), (2.5f, 1), (5, 1), (20, 1), (1, 3), (2.5f, 3), (6, 3), (0, 10), (3, 10),
+		];
+
+		private Order Arrange(List<Field> found, float foodWeight, float shieldWeight) {
+			// Even where almost nothing is kept, a shield is better than none.
+			float shield = shieldWeight * Math.Max(.05f, kept) * (1 + shieldBonus / 100f);
+			float trade = commerceWorth * Math.Max(.05f, kept) * commerceBoost;
+			Order o = new() {
+				fields = found.OrderByDescending(f => foodWeight * f.food + shield * f.shields + trade * f.commerce)
+					.ThenBy(f => f.tile.XCoordinate).ThenBy(f => f.tile.YCoordinate).ToArray(),
+				food = new int[found.Count + 1],
+				shields = new int[found.Count + 1],
+				commerce = new int[found.Count + 1],
+			};
+			for (int i = 0; i < o.fields.Length; ++i) {
+				o.food[i + 1] = o.food[i] + o.fields[i].food;
+				o.shields[i + 1] = o.shields[i] + o.fields[i].shields;
+				o.commerce[i + 1] = o.commerce[i] + o.fields[i].commerce;
+			}
+			return o;
+		}
+
+		private int Keep(int made) => anarchy ? 0 : new CorruptableValue(made, city.corruption, city.corruptionCapTenths).useful;
+
+		private int Luxuries(int useful, int luxuryRate, int scienceRate) {
+			int spent = Math.Min((useful * luxuryRate + 5) / 10, useful - Math.Min(useful, (useful * scienceRate + 5) / 10));
+			return (int)(spent * luxuryBoost);
+		}
+
+		// How many more of so many labourers could turn unhappy before the
+		// city riots, with so many happy faces from its commerce and
+		// entertainers (see City.RecalculateCitizenMoods).
+		private int Slack(int labourers, int faces) {
+			int content = labourers - (labourers - Math.Min(bornContent, labourers)) * unhappyPercent / 100;
+			int unhappy = labourers - content;
+			int faced = contentFaces + extraFaces;
+			int turned = faced >= 0 ? Math.Min(faced, unhappy) : -Math.Min(-faced, content);
+			content += turned;
+			unhappy -= turned;
+			turned = Math.Min(unhappyFaces, content);
+			content -= turned;
+			unhappy += turned;
+			int left = happyFaces + faces;
+			int happy = Math.Min(left, content);
+			left -= happy;
+			turned = Math.Min(left / 2, unhappy);
+			happy += turned;
+			unhappy -= turned;
+			left -= 2 * turned;
+			unhappy -= Math.Min(left, unhappy);
+			return happy - unhappy;
+		}
+
+		// How the citizens' present work looks to the model: the unhappy the
+		// city could still bear, and what it is worth. For tests and logs.
+		public (int slack, float worth) AsPlaced() {
+			Best(owner.luxuryRate, owner.scienceRate);
+			Field[] worked = citizens.Where(r => r.tileWorked != Tile.NONE && r.tileWorked != null)
+				.Select(r => new Field(r.tileWorked, r.tileWorked.FoodYield(city).yield, r.tileWorked.ProductionYield(city).yield, r.tileWorked.CommerceYield(city).yield)).ToArray();
+			Order order = new() {
+				fields = [.. worked, .. orders[0].fields.Where(f => !Array.Exists(worked, w => w.tile == f.tile))],
+				food = Enumerable.Repeat(worked.Sum(f => f.food), fields + 1).ToArray(),
+				shields = Enumerable.Repeat(worked.Sum(f => f.shields), fields + 1).ToArray(),
+				commerce = Enumerable.Repeat(worked.Sum(f => f.commerce), fields + 1).ToArray(),
+			};
+			int entertained = citizens.Sum(r => r.citizenType.Luxuries);
+			int made = Keep(commerce + order.commerce[0]);
+			int spent = Math.Min(made, (made * owner.luxuryRate + 5) / 10);
+			int idle = citizens.Count(r => r.citizenType == specialist);
+			return (Slack(worked.Length, Luxuries(made, owner.luxuryRate, owner.scienceRate) + entertained),
+				Worth(order, worked.Length, made - spent, entertained) + idle * specialistWorth);
+		}
+
+		// What so many more content citizens would bring the city a turn, or
+		// so many more citizens in it with them.
+		public float WorthOfFaces(int faces, int more) =>
+			Best(owner.luxuryRate, owner.scienceRate, more, faces).worth - Best(owner.luxuryRate, owner.scienceRate, more).worth;
+
+		// The food to spare and the shields a turn of a city of this size, its
+		// citizens placed to gather soonest the food and shields a settler
+		// takes.
+		public (int food, int shields) Settling(int size, float unitFood, float unitShields) {
+			extraFaces = 0;
+			int labourers = Math.Min(size, fields), eats = size * City.FoodPerCitizen(rules);
+			while (labourers > 1 && Slack(labourers, (size - labourers) * (entertainer?.Luxuries ?? 0)) < 0) {
+				--labourers;
+			}
+			(int food, int shields) best = (0, 0);
+			float highest = float.MinValue;
+			foreach (Order o in orders) {
+				int surplus = food + o.food[labourers] - eats, made = Keep(shields + o.shields[labourers]);
+				made += made * shieldBonus / 100;
+				float fed = surplus / unitFood, built = made / unitShields, score = Math.Min(fed, built) + .1f * (fed + built);
+				if (score > highest) {
+					(best, highest) = ((surplus, made), score);
+				}
+			}
+			return best;
+		}
+
+		// The best way to work at these rates, with so many more citizens (or
+		// fewer) and content faces than it has.
+		public Work Best(int luxuryRate, int scienceRate, int more = 0, int moreFaces = 0) {
+			more = Math.Max(more, -citizens.Count);
+			count = citizens.Count + more;
+			eaten = (city.residents.Count + more) * City.FoodPerCitizen(rules);
+			room = Math.Max(0, most - city.residents.Count - more);
+			extraFaces = moreFaces;
+			next = NextCitizen();
+			Work best = new(0, 0, count, 0, float.MinValue);
+			int faces = entertainer?.Luxuries ?? 0;
+			for (int o = 0; o < orders.Count; ++o) {
+				Order order = orders[o];
+				for (int idle = Math.Max(0, specialist == null ? 0 : count - fields); idle >= 0 && idle <= count; ++idle) {
+					// As few entertainers as keep the peace.
+					for (int e = 0; e + idle <= count; ++e) {
+						int labourers = count - idle - e;
+						if (labourers > fields) {
+							continue;
+						}
+						int made = Keep(commerce + order.commerce[labourers]);
+						int luxuries = Luxuries(made, luxuryRate, scienceRate);
+						if (Slack(labourers, luxuries + e * faces) < 0) {
+							continue;
+						}
+						int spent = (made * luxuryRate + 5) / 10;
+						float worth = Worth(order, labourers, made - Math.Min(spent, made), e * faces) + idle * specialistWorth;
+						if (worth > best.worth) {
+							best = new(o, labourers, e, idle, worth);
+						}
+						break;
+					}
+					if (specialist == null) {
+						break;
+					}
+				}
+			}
+			return best;
+		}
+
+		// What the city would keep of a turn's work with everyone placed the
+		// best way: shields, commerce, the food to spare, and what its
+		// specialists bring, in gold.
+		public (int shields, int commerce, int food, float specialists) Makes(int luxuryRate, int scienceRate) {
+			Work work = Best(luxuryRate, scienceRate);
+			Order order = orders[work.order];
+			int made = Keep(shields + order.shields[work.labourers]);
+			return (made + made * shieldBonus / 100, Keep(commerce + order.commerce[work.labourers]), food + order.food[work.labourers] - eaten,
+				work.specialists * specialistWorth / Math.Max(.1f, commerceWorth));
+		}
+
+		// What the city makes a turn with the first so many of the tiles
+		// worked, in shields.
+		private float Worth(Order order, int labourers, int trade, int entertained) {
+			int surplus = food + order.food[labourers] - eaten;
+			int made = Keep(shields + order.shields[labourers]);
+			made += made * shieldBonus / 100;
+			float worth = trade * commerceWorth * commerceBoost;
+			if (surplus < 0) {
+				worth += Hunger * surplus;
+			}
+			if (makesUnit) {
+				// Settlers and workers take citizens and shields together: over
+				// the coming turns, as many as there is enough of both for.
+				float had = foodHad + (count - 1) * box;
+				float fed = had + surplus * unitTurns, built = shieldsHad + made * unitTurns;
+				float units = Math.Clamp(Math.Min(fed / unitFood, built / unitShields), 0, mostUnits);
+				worth += (units * unitWorth + (built - units * unitShields) * .7f) / unitTurns;
+				// The food they leave goes into growth.
+				return worth + Growth(Math.Max(0, surplus - Math.Max(0, units * unitFood - had) / unitTurns));
+			}
+			return worth + made * shieldWorth + Growth(surplus);
+		}
+
+		// What the food to spare is worth: the citizens it brings, each for
+		// as long as the city has room for more.
+		private float Growth(float surplus) => surplus <= 0 ? 0 : room == 0 ? .02f * surplus : growthWeight * next * Citizens(surplus, room);
+
+		// What one more citizen would bring: the best tile the others, all at
+		// work, would leave it. The same however they work now, or idling some
+		// would seem to make room for it.
+		private float NextCitizen() {
+			float worth = 0;
+			if (count < fields) {
+				Field f = orders[SteadyOrder].fields[count];
+				worth = f.shields * kept * (1 + shieldBonus / 100f) + f.commerce * commerceWorth * kept * commerceBoost + (f.food - City.FoodPerCitizen(rules)) * SpareFood;
+				// Keeping one more content will cost something.
+				if (Slack(count + 1, 0) < 0) {
+					worth -= Discontent;
+				}
+			}
+			return Math.Max(leastCitizen, worth);
+		}
+
+		// The citizens this much food a turn is worth over the horizon, when
+		// there is room for so many more: past what brings them all in time,
+		// more food only brings them sooner.
+		private float Citizens(float surplus, int most) {
+			float needed = Math.Max(1, most * box - stored * Math.Min(1, box / Math.Max(1, city.FoodNeededToGrow())));
+			float x = surplus * horizon / needed;
+			return most * (x <= 1 ? x : 1 + MathF.Log(x));
+		}
+
+		////////////////////////////////////////////////////////////////////
+
+		public static void TakeOffTiles(City city) {
+			foreach (CityResident r in city.residents) {
+				if (r.tileWorked != Tile.NONE && r.tileWorked != null) {
+					if (r.tileWorked.personWorkingTile == r) {
+						r.tileWorked.personWorkingTile = null;
+					}
+					r.tileWorked = Tile.NONE;
+				}
+			}
+		}
+
+		// Sets the citizens to work the best way.
+		public void Place() {
+			Work work = Best(owner.luxuryRate, owner.scienceRate);
+			CitizenType labourer = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
+			TakeOffTiles(city);
+			Order order = orders[work.order];
+			for (int i = 0; i < citizens.Count; ++i) {
+				CityResident r = citizens[i];
+				if (i < work.labourers) {
+					r.citizenType = labourer;
+					r.tileWorked = order.fields[i].tile;
+					r.tileWorked.personWorkingTile = r;
+				} else {
+					r.citizenType = (i < work.labourers + work.entertainers ? entertainer : specialist) ?? labourer;
+				}
+			}
+			// The rules have the last word on moods.
+			for (int i = citizens.Count - 1; city.RecalculateCitizenMoods(gameData) == City.Mood.Unhappy && i >= 0 && entertainer != null; --i) {
+				CityResident r = citizens[i];
+				if (r.tileWorked != Tile.NONE) {
+					r.tileWorked.personWorkingTile = null;
+					r.tileWorked = Tile.NONE;
+				}
+				r.citizenType = entertainer;
+			}
+		}
+	}
+}

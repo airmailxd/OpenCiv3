@@ -1,0 +1,64 @@
+# AI ladder
+
+Plays whole games of one Advanced AI civ against a field of Standard AIs, with
+no window and no human, and counts its successes. The Advanced AI has to succeed
+in 75% of the games on a rung before it moves on to the next:
+
+| Rung | Advanced AI | Standard AIs |
+| --- | --- | --- |
+| 1 | Monarch | Chieftain |
+| 2 | Monarch | Regent |
+| 3 | Monarch | Monarch |
+| 4 | Monarch | Emperor |
+| 5 | Emperor | Demigod |
+| 6 | Demigod | Deity |
+
+What the Advanced AI gets from its level is in
+`C7Engine/C7GameData/AiBonuses.cs`.
+
+A game is a success if the Advanced AI wins it, or if it conquers its whole home
+continent on a Continents map, whoever wins later: at some point no rival has a
+city left there, and if one has landed since, at least 90% of the continent's
+land is still ours at the end. The summaries show outright wins beside the
+successes.
+
+## A rung
+
+From the repository's root, in PowerShell:
+
+```powershell
+python tools/ai-ladder/ladder.py snapshot C:/temp/ladder-build
+powershell -ExecutionPolicy Bypass -File tools/advanced-ai-training/run-throttled.ps1 -Cores 12 -MemGB 8 `
+  -Run "python tools/ai-ladder/ladder.py exam 1 --build C:/temp/ladder-build --out C:/temp/ladder --saves trials"
+```
+
+- `snapshot` builds the runner and copies it with the rules, so that later
+  builds don't disturb a run.
+- `run-throttled.ps1` gives the games only idle time, on 12 cores here.
+- `exam` plays seeds 1-20 (`--seeds` for others) and says whether the rung was
+  passed. Results go to `<out>/<name>/results.jsonl`; seeds already there
+  aren't played again, so a run that was stopped goes on where it was.
+- With `--saves trials`, each game is saved as it ended, to
+  `trials/<name>/<name>-seed-<n>.json`, which the game loads like any other
+  of its saves: you then play the Advanced AI's civ.
+
+`ladder.py run NAME --advanced LEVEL --standard LEVEL ...` plays any other
+match, and `ladder.py show DIR/NAME ...` prints summaries again.
+
+## The games
+
+Civ3's standard rules on a Standard map (100 x 100, 70% water) with 8 civs,
+roaming barbarians and all the usual victories, up to turn 540. Even seeds are
+Pangaea, odd ones Continents. The seed also picks the Advanced AI's civ and
+start. The same seed and build always play the same game, but a small change to
+the AI leads to quite another one, so compare averages over many seeds.
+
+## One game
+
+```powershell
+C:/temp/ladder-build/AiLadder.exe --advanced Monarch --standard Monarch --seed 7 --turns 200 --log game.log --log-only Conquest
+```
+
+The options are listed at the top of `Program.cs`. For a closer look at a run,
+`timeline.py DIR SEED` prints one game turn by turn, and `economy.py DIR ...`
+compares what the civs make.

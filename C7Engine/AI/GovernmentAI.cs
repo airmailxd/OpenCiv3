@@ -47,7 +47,8 @@ namespace C7Engine.AI {
 				// Leave anarchy as soon as the rules allow, as a human picking a
 				// government would (see SelectGovernmentMsg).
 				if (gameData.turn >= player.inAnarchyUntilTurn) {
-					Government best = BestGovernment(player, gameData, WarPressure(player, gameData));
+					Government best = Advanced.GovernmentPlanner.On(player) ? Advanced.GovernmentPlanner.Best(player, gameData)
+						: BestGovernment(player, gameData, WarPressure(player, gameData));
 					if (best != null) {
 						log.Information("{Player} leaves anarchy for {Government}", player, best.name);
 						player.AdoptGovernment(best);
@@ -126,6 +127,10 @@ namespace C7Engine.AI {
 				}
 				Government wanted = BestGovernment(player, gameData);
 				return wanted == player.government ? null : wanted;
+			}
+
+			if (Advanced.GovernmentPlanner.On(player)) {
+				return Advanced.GovernmentPlanner.RevolutionTarget(player, gameData);
 			}
 
 			// Anarchy in the middle of a war is costly, so the AI waits for
@@ -515,11 +520,10 @@ namespace C7Engine.AI {
 			if (government.allUnitsFree) {
 				return 0;
 			}
-			Difficulty difficulty = EngineStorage.gameData.AiBonusDifficulty(player);
-			int free = difficulty.AdditionalFreeUnitSupport;
+			int free = AiBonuses.FreeUnits(EngineStorage.gameData, player, player.cities.Count);
 			int extraPerCity = AiHouseRules.ExtraFreeUnitsPerCity(player);
 			foreach (City city in player.cities) {
-				free += difficulty.UnitSupportBonusForEachSettlement + extraPerCity;
+				free += extraPerCity;
 				if (city.residents.Count <= player.rules.MaximumLevel1CitySize) {
 					free += government.freeUnitsPerTown;
 				} else if (city.residents.Count <= player.rules.MaximumLevel2CitySize) {

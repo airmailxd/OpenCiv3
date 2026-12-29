@@ -10,6 +10,7 @@ using C7Engine;
 
 [assembly: InternalsVisibleTo("EngineTests")]
 [assembly: InternalsVisibleTo("Relay.Tests")]
+[assembly: InternalsVisibleTo("AiLadder")]
 namespace C7GameData {
 	public class GameData {
 		private static ILogger log = Log.ForContext<GameData>();
@@ -130,12 +131,16 @@ namespace C7GameData {
 		// section 1.2).
 		// The difficulty whose AI bonuses (cost factor, free unit support,
 		// extra start units, the anarchy cap) an AI player gets: the game's,
-		// except for an Advanced AI, which gets Regent's, where Civ3 gives
-		// the AI none. The Advanced AI is meant to beat a human with no
-		// advantage over one (see doc/ai-roadmap.md).
+		// except for an Advanced AI, which plays a level lower (see
+		// AiBonuses, which says how much of that level's it gets).
 		public Difficulty AiBonusDifficulty(Player player) {
-			return player != null && player.IsAdvancedAi ? AiRulesDifficulty() : gameDifficulty;
+			return player != null && player.IsAdvancedAi ? AiBonuses.AdvancedLevel(this) : gameDifficulty;
 		}
+
+		// The level the game's Advanced AIs play at, for AI trials that match
+		// levels against each other; null, as in a real game, for the one
+		// below the game's.
+		public Difficulty advancedAiDifficulty;
 
 		public Difficulty DifficultyFor(Player player) {
 			return player == null || player.isHuman ? gameDifficulty : AiRulesDifficulty();
@@ -997,7 +1002,7 @@ namespace C7GameData {
 		// (see doc/civ3-compendium/04-science-and-wonders.md).
 		public int FutureTechCostFor(Player player) {
 			// The difficulty factor as in TechCostFor.
-			int difficultyFactor = player.isHuman ? Math.Min(gameDifficulty.AiCostFactor, 10) : gameDifficulty.HumanCostFactor;
+			int difficultyFactor = AiBonuses.ResearchCostFactor(this, player);
 			float researchCost = map.techRate * 10 * rules.FutureTechCost / (float)(difficultyFactor * 10);
 			researchCost *= AiHouseRules.CostFactor(player);
 			// Accelerated Production halves future techs as it does other
@@ -1033,14 +1038,8 @@ namespace C7GameData {
 				}
 			}
 
-			// CF is the difficulty's cost factor, and only the human pays it: the
-			// AI always researches as if on Regent (CF 10), while on Emperor (CF 8)
-			// a human's techs cost 10/8 as much. See
-			// https://forums.civfanatics.com/threads/ai-difficulty-level-bonuses.37490/.
-			// "For the purposes of the research cost formula, CF has a maximum
-			// value of 10" (https://forums.civfanatics.com/threads/research-cost-formula-v1-29f.29485/),
-			// so below Regent a human's techs cost no less than on Regent.
-			int difficultyFactor = player.isHuman ? Math.Min(gameDifficulty.AiCostFactor, 10) : gameDifficulty.HumanCostFactor;
+			// CF is the difficulty's cost factor (see AiBonuses).
+			int difficultyFactor = AiBonuses.ResearchCostFactor(this, player);
 			float knowledgeFactor = 1.0f - knownCivsThatKnowTheTech / (civsLeft * 1.75f);
 			float researchCost = map.techRate * 10 * tech.Cost  * knowledgeFactor/ (difficultyFactor * 10);
 			// A house rule may make the AI's research cheaper (see AiHouseRules).

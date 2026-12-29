@@ -239,12 +239,12 @@ namespace C7Engine {
 			AIThreat threat = AIThreat.Assess(player);
 			if (threat.AnyEnemies || PlayerRelationship.IsInAnyWar(player, EngineStorage.gameData.players)) {
 				foreach (Tile t in highPriorityTiles) {
-					if (threat.IsUnsafeForCivilian(t)) {
+					if (threat.IsUnsafeForCivilian(t) || WorkerPlanner.IsUnsafe(player, t)) {
 						reservedTiles.Add(t);
 					}
 				}
 				foreach (Tile t in lowPriorityTiles) {
-					if (threat.IsUnsafeForCivilian(t)) {
+					if (threat.IsUnsafeForCivilian(t) || WorkerPlanner.IsUnsafe(player, t)) {
 						reservedTiles.Add(t);
 					}
 				}
@@ -299,6 +299,11 @@ namespace C7Engine {
 				if (index >= 0) {
 					return MakePlan(unit, outpostSites[index], WorkerHoldingsAI.OutpostTerraform(unit), path);
 				}
+			}
+
+			// The Advanced AI plans all its workers' jobs together.
+			if (WorkerPlanner.On(player)) {
+				return WorkerPlanner.Choose(unit, player, reservedTiles, reachable) is (Tile at, Terraform job, TilePath way) ? MakePlan(unit, at, job, way) : null;
 			}
 
 			// Joining our cities and resources to the capital by road comes
@@ -532,7 +537,13 @@ namespace C7Engine {
 			// our cities; one whose job is where enemies could catch it
 			// finds another (see AIThreat).
 			AIThreat threat = AIThreat.Assess(player);
-			if (threat.IsUnsafeForCivilian(unit.location) && MakeForCity(player, unit, "runs from the enemy to") is UnitAI.MoveResult flee) {
+			if (WorkerPlanner.Shelter(player, unit) is TilePath shelter) {
+				UnitAI.MoveResult run = this.TryToMoveAlongPath(unit, ref shelter);
+				if (run.Result != UnitAI.Result.Error) {
+					return run;
+				}
+			}
+			if ((threat.IsUnsafeForCivilian(unit.location) || WorkerPlanner.IsUnsafe(player, unit.location)) && MakeForCity(player, unit, "runs from the enemy to") is UnitAI.MoveResult flee) {
 				return flee;
 			}
 			if (data == null) {
@@ -545,7 +556,7 @@ namespace C7Engine {
 			// garrison (see CityStateRoadAI).
 			bool escorted = data.needsEscort && data.escort != null;
 			if (unit.location != data.destination
-					&& (escorted ? !CityStateRoadAI.SafeWithEscort(threat, player, data.destination) : threat.IsUnsafeForCivilian(data.destination))) {
+					&& (escorted ? !CityStateRoadAI.SafeWithEscort(threat, player, data.destination) : threat.IsUnsafeForCivilian(data.destination) || WorkerPlanner.IsUnsafe(player, data.destination))) {
 				log.Debug("{Unit} gives up its job at {Destination}, where enemies could catch it", unit, data.destination);
 				return UnitAI.Result.Error;
 			}
@@ -590,9 +601,15 @@ namespace C7Engine {
 				return this.TryToMoveAlongPath(unit, ref data.pathToDestination);
 			}
 			Terraform? improvement = unit.workerAutomation is WorkerAutomation how && how.kind != WorkerAutomation.Kind.NoAltering
-				? WorkerAutomationJobOnTheWay(unit, how) : GetTileImprovement(unit.location, unit);
+				? WorkerAutomationJobOnTheWay(unit, how)
+				: WorkerPlanner.On(player) ? WorkerPlanner.OnTheWay(unit, player, data.destination, data.workerMove) : GetTileImprovement(unit.location, unit);
 			if (improvement != null) {
 				return PerformWorkerMove(unit, improvement);
+			}
+			// Better a turn lost than a worker.
+			if (WorkerPlanner.EndsUnsafe(player, unit, data.pathToDestination)) {
+				unit.movementPoints.onConsumeAll();
+				return UnitAI.Result.InProgress;
 			}
 
 			return this.TryToMoveAlongPath(unit, ref data.pathToDestination);

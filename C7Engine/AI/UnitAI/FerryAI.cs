@@ -126,8 +126,7 @@ namespace C7Engine {
 					Tile other = ship.location.neighbors.Values.FirstOrDefault(n => n != Tile.NONE && n.IsLand()
 						&& n.continent == voyage.destination.continent && SeaRoutes.CanLandOn(n, player));
 					if (other == null) {
-						ship.movementPoints.onConsumeAll();
-						return UnitAI.Result.InProgress;
+						return HeldUp(player, ship, voyage);
 					}
 					voyage.landing = other;
 				}
@@ -141,10 +140,50 @@ namespace C7Engine {
 			if (moved.Result == UnitAI.Result.Error) {
 				// The way is blocked: look for another landing next turn.
 				data.path = PathToLanding(ship, voyage);
-				ship.movementPoints.onConsumeAll();
+				return HeldUp(player, ship, voyage);
+			}
+			data.heldUpSinceTurn = -1;
+			return moved;
+		}
+
+		// How many turns a ship waits at sea for its landing to come free, or
+		// the way there, and how many other sites it then looks at.
+		private const int MaxTurnsHeldUp = 3;
+		private const int MostSitesTried = 6;
+
+		// Someone stands at the landing, or it can't be reached. That may
+		// pass. If it doesn't (another civ has settled there, say), the
+		// settler makes for the best site on any shore the ship gets to, or
+		// else goes home. (Ships used to wait there for the rest of the game,
+		// the settler aboard.)
+		private UnitAI.MoveResult HeldUp(Player player, MapUnit ship, SettlerAIData voyage) {
+			ship.movementPoints.onConsumeAll();
+			int turn = EngineStorage.gameData.turn;
+			if (data.heldUpSinceTurn < 0) {
+				data.heldUpSinceTurn = turn;
+			}
+			if (turn - data.heldUpSinceTurn < MaxTurnsHeldUp) {
 				return UnitAI.Result.InProgress;
 			}
-			return moved;
+			data.heldUpSinceTurn = -1;
+			for (int i = 0; i < MostSitesTried; ++i) {
+				voyage.unreachableDestinations.Add(voyage.destination);
+				foreach (Tile n in voyage.destination.neighbors.Values) {
+					voyage.unreachableDestinations.Add(n);
+				}
+				Tile site = SettlerLocationAI.FindSettlerLocation(ship.location, player, voyage.unreachableDestinations);
+				if (site == Tile.NONE) {
+					break;
+				}
+				voyage.destination = site;
+				voyage.landing = site;
+				data.path = PathToLanding(ship, voyage);
+				if (data.path != null) {
+					log.Information("{Ship} was held up and makes for {Destination} instead", ship, site);
+					return UnitAI.Result.InProgress;
+				}
+			}
+			return GiveUp(ship, voyage);
 		}
 
 		// Puts the settler and everyone else aboard ashore, and hands the

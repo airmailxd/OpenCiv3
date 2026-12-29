@@ -98,6 +98,7 @@ namespace C7GameData.Save {
 				Difficulties = data.difficulties,
 				GameDifficulty = data.gameDifficulty,
 				GameDifficultyIndex = data.difficulties.IndexOf(data.gameDifficulty) is int index && index >= 0 ? index : null,
+				AdvancedAiDifficultyIndex = data.difficulties.IndexOf(data.advancedAiDifficulty) is int level && level >= 0 ? level : null,
 				Rules = data.rules,
 				TimeOptions = data.timeOptions,
 				History = data.history,
@@ -397,6 +398,7 @@ namespace C7GameData.Save {
 				worldSizes = WorldSizes,
 				difficulties = Difficulties,
 				gameDifficulty = ResolveGameDifficulty(),
+				advancedAiDifficulty = AdvancedAiDifficultyIndex is int level && level >= 0 && level < Difficulties.Count ? Difficulties[level] : null,
 				ids = new ID.Factory(this),
 				experienceLevels = ExperienceLevels,
 				rules = Rules,
@@ -825,6 +827,9 @@ namespace C7GameData.Save {
 		// GameDifficulty's place in Difficulties, or null in saves made
 		// before it was saved (see ResolveGameDifficulty).
 		public int? GameDifficultyIndex;
+		// The place in Difficulties of the level the Advanced AIs play at, in
+		// games that set one (see GameData.advancedAiDifficulty).
+		public int? AdvancedAiDifficultyIndex;
 
 		public GameMode.Config GameModeConfig = new("civ3");
 

@@ -159,6 +159,9 @@ namespace C7Engine.AI {
 			if (Civ3Techs.On(player)) {
 				return Civ3Techs.ChooseResearch(EngineStorage.gameData, player, available.ToList());
 			}
+			if (Advanced.ResearchPlanner.On(player)) {
+				return Advanced.ResearchPlanner.Choose(player, EngineStorage.gameData, available.ToList());
+			}
 			return ChooseResearchAsCiv3(player, available.ToList());
 		}
 
@@ -588,7 +591,7 @@ namespace C7Engine.AI {
 		// but a lost city loses them all.
 		public static void DefendThreatenedCities(Player player) {
 			GameData gameData = EngineStorage.gameData;
-			if (gameData == null || player.isHuman || player.IsIndependent) {
+			if (gameData == null || player.isHuman || player.IsIndependent || Advanced.Garrisons.On(player)) {
 				return;
 			}
 			foreach (City city in player.cities) {

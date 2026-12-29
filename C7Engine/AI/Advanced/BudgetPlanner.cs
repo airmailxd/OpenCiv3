@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using C7GameData;
+
+namespace C7Engine.AI.Advanced {
+	// The Advanced AI's rates: as much for luxuries as saves more citizens
+	// from entertaining than it costs, then as much science as leaves the
+	// treasury what it needs.
+	//
+	// UNVERIFIED: the weights are the AI's judgement, not Civ3's rules.
+	internal static class BudgetPlanner {
+		public const string Switch = "planned-budget";
+		public const string SpendKnob = "SpendLeast";
+		public const string UpgradeKnob = "UpgradeWorth";
+
+		public static bool On(Player player) => player != null && player.IsAdvancedAi && AiExperiments.Has(player, Switch) && player.cities.Count > 0;
+
+		// What a citizen's work is worth in gold, for one made an entertainer.
+		private const float CitizenGold = 3.2f;
+
+		// The gold the treasury keeps for the unforeseen.
+		public static int KeepFor(Player player, GameData gameData) {
+			int loss = Math.Max(0, -player.CalculateGoldPerTurn());
+			return (gameData.turn < 60 ? 0 : 2 * player.cities.Count) + 5 * loss + Broker.Saving(player) + Conquest.PeaceFund(player, gameData).fund;
+		}
+
+		public static void SetRates(Player player, GameData gameData) {
+			int most = player.maxRate;
+			bool planned = CitizenPlanner.On(player);
+			int luxury = planned ? CitizenPlanner.BestLuxuryRate(gameData, player, Math.Min(most, player.maxLuxuryRate))
+				: LuxuryRate(player, gameData, Math.Min(most, player.maxLuxuryRate));
+			player.luxuryRate = luxury;
+			player.scienceRate = 0;
+			player.taxRate = 10 - luxury;
+			// Those whose moods the rate doesn't mend entertain.
+			if (planned) {
+				CitizenPlanner.PlaceAll(gameData, player);
+			} else {
+				foreach (City city in player.cities) {
+					CityInteractions.ReassignAllCitizens(gameData, city);
+				}
+			}
+
+			if (PlayerAI.NothingToResearch(player)) {
+				player.ApplyGovernmentRateCap();
+				return;
+			}
+			int fixedGold = player.CalculateGoldPerTurn() - PlayerAI.CityTaxesAndWealth(player);
+			int reserve = Reserve(player, gameData);
+			// The treasury over the reserve is spent over ten turns; under it,
+			// it is filled in twenty.
+			int over = player.gold - reserve;
+			int wanted = over >= 0 ? -over / 10 : Math.Max(1, -over / 20);
+			// An ally, or peace, is worth a turn or two of research.
+			int saving = Math.Max(Broker.Saving(player), Conquest.PeaceFund(player, gameData).asked);
+			if (saving > player.gold) {
+				wanted = Math.Max(wanted, (saving - player.gold + 1) / 2);
+			}
+			int science = Math.Min(most, 10 - luxury);
+			while (true) {
+				player.scienceRate = science;
+				player.taxRate = 10 - luxury - science;
+				if (science == 0 || (player.taxRate <= most && fixedGold + PlayerAI.CityTaxesAndWealth(player) >= wanted)) {
+					break;
+				}
+				if (player.taxRate >= most) {
+					break;
+				}
+				--science;
+			}
+			player.ApplyGovernmentRateCap();
+			// Science may round the last luxury away.
+			foreach (City city in player.cities) {
+				if (city.RecalculateCitizenMoods(gameData) == City.Mood.Unhappy) {
+					CityInteractions.ReassignAllCitizens(gameData, city);
+				}
+			}
+		}
+
+		////////////////////////////////////////////////////////////////////
+		// What the gold is spent on
+
+		// Whether its gold goes where it brings most (see Spend), under a
+		// government whose people work for pay.
+		public static bool Spends(Player player) => On(player) && BuildPlanner.On(player) && AdvancedTuning.Get(player, SpendKnob) > 0
+			&& player.government.hurryingType == Government.HurryProductionType.PaidLabor;
+
+		// Finishes what the cities build and upgrades units, first what brings
+		// the most shields' worth for its gold: three gold a shield for an
+		// upgrade, four for a new unit or building. What brings less than
+		// SpendLeast for each gold is left.
+		public static void Spend(Player player, GameData gameData) {
+			float least = (float)AdvancedTuning.Get(player, SpendKnob);
+			List<(float value, int cost, Action act)> options = new();
+			foreach (City city in player.cities) {
+				// From an empty box it costs double.
+				if (city.hurriedThisTurn || city.itemBeingProduced == null || city.shieldsStored == 0 || city.TurnsUntilProductionFinished() <= 1
+						|| city.itemBeingProduced.populationCost >= city.residents.Count) {
+					continue;
+				}
+				int missing = player.ShieldCost(city.itemBeingProduced) - city.shieldsStored;
+				City.HurryProductionDetails details = city.GetHurryProductionDetails();
+				if (missing > 0 && details.errorMessage == null && details.goldCost > 0) {
+					options.Add((BuildPlanner.ScoreOf(city) * missing / details.goldCost, details.goldCost, () => city.HurryProduction()));
+				}
+			}
+			WarPlanner.Needs war = BuildPlanner.War(player);
+			float army = war == null || war.urgency == WarPlanner.Urgency.Peace ? 1 : war.worth;
+			bool byStrength = AdvancedTuning.Get(player, UpgradeKnob) >= .5;
+			Empire empire = Empire.Of(player);
+			foreach (MapUnit unit in player.units) {
+				if (unit.GetAvailableUpgrade() is not UnitPrototype better) {
+					continue;
+				}
+				int cost = unit.UpgradeCost(better);
+				float shields = byStrength ? BetterBy(empire, unit.unitType, better) : better.shieldCost - unit.unitType.shieldCost;
+				float worth = !Empire.IsSoldier(better) ? .3f
+					: Empire.IsAttacker(better) || Empire.IsSiege(better) || unit.currentAI is WarCampaign.MemberAI ? army
+					: Garrisons.HasPost(unit) && Garrisons.IsExposed(player, unit.location.cityAtTile) ? army / 2 : .3f;
+				options.Add((cost <= 0 ? 99 : Math.Max(worth * shields, Garrisons.UpgradeWorth(player, unit, better)) / cost, cost, () => unit.UpgradeTo(better)));
+			}
+			int keep = KeepFor(player, gameData);
+			foreach ((float value, int cost, Action act) in options.OrderByDescending(o => o.value)) {
+				if (value < least) {
+					break;
+				}
+				if (player.gold - cost >= keep) {
+					act();
+				}
+			}
+		}
+
+		// What an upgrade brings, in shields: those it would take of the old
+		// unit to fight as well as the new one. (A Cavalry costs ten shields
+		// more than a Knight and wins far more of its fights.)
+		private static float BetterBy(Empire empire, UnitPrototype old, UnitPrototype better) {
+			float more = better.shieldCost - old.shieldCost;
+			if (Empire.IsAttacker(old) && Empire.IsAttacker(better)) {
+				float then = WarPlanner.AttackerWorth(empire, better) * better.shieldCost, now = WarPlanner.AttackerWorth(empire, old) * old.shieldCost;
+				more = old.shieldCost * (then / Math.Max(.01f, now) - 1);
+			} else if (Empire.IsSiege(old) && Empire.IsSiege(better)) {
+				more = old.shieldCost * (better.bombard * better.rateOfFire / (float)Math.Max(1, old.bombard * old.rateOfFire) - 1);
+			}
+			return Math.Clamp(more, better.shieldCost - old.shieldCost, 2 * better.shieldCost);
+		}
+
+		private static int Reserve(Player player, GameData gameData) {
+			if (gameData.turn < 60) {
+				return 5;
+			}
+			int reserve = 20 + 3 * player.cities.Count + Conquest.PeaceFund(player, gameData).fund;
+			// Gold finishes what a war is short of.
+			if (WarPlanner.IsPlanningWar(player) && player.government.hurryingType == Government.HurryProductionType.PaidLabor) {
+				reserve *= 2;
+			}
+			return reserve;
+		}
+
+		// The luxury rate that costs the least: each tenth takes a tenth of
+		// the commerce, and gives each city a face for each commerce.
+		private static int LuxuryRate(Player player, GameData gameData, int most) {
+			player.luxuryRate = 0;
+			List<(int slack, int entertainers, int commerce, float perCommerce)> cities = new();
+			int total = 0;
+			foreach (City city in player.cities) {
+				(int slack, int entertainers) = Slack(city, gameData);
+				int commerce = city.TotalCommerce() - city.CurrentCommerceYieldRaw(respectCivilDisorder: false).corrupted;
+				float boost = 1 + city.EffectiveBuildings().Count(b => b.building.increasesLuxury) / 2f;
+				total += commerce;
+				// With everyone at work: each entertainer is one more to
+				// please, and pleases one less.
+				cities.Add((slack - 2 * entertainers, entertainers, commerce, boost));
+			}
+			int best = 0;
+			float least = float.MaxValue;
+			for (int rate = 0; rate <= most; ++rate) {
+				float cost = total * rate / 10f;
+				foreach ((int slack, int _, int commerce, float boost) in cities) {
+					int faces = (int)((commerce * rate + 5) / 10 * boost);
+					int unhappy = -(slack + faces);
+					if (unhappy > 0) {
+						cost += (unhappy + 1) / 2 * CitizenGold;
+					}
+				}
+				if (cost < least - .01f) {
+					(best, least) = (rate, cost);
+				}
+			}
+			return best;
+		}
+
+		// How many more citizens could turn unhappy before the city riots
+		// (negative: it does), and its entertainers.
+		private static (int slack, int entertainers) Slack(City city, GameData gameData) {
+			city.RecalculateCitizenMoods(gameData);
+			int happy = 0, unhappy = 0, entertainers = 0;
+			foreach (CityResident r in city.residents) {
+				if (r.citizenType.IsDefaultCitizen) {
+					happy += r.mood == CityResident.Mood.Happy ? 1 : 0;
+					unhappy += r.mood == CityResident.Mood.Unhappy ? 1 : 0;
+				} else if (r.citizenType.Luxuries > 0) {
+					++entertainers;
+				}
+			}
+			return (happy - unhappy, entertainers);
+		}
+	}
+}
