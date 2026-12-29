@@ -45,7 +45,6 @@ namespace C7Engine.AI.Advanced {
 		public const string SendMarginKnob = "SendMargin";
 		public const string TogetherKnob = "HomeTogether";
 		public const string FastTurnsKnob = "FastTurns";
-		public const string InterceptKnob = "Intercept";
 		public const string MarchRiskKnob = "MarchRisk";
 		public const string MusterKnob = "MusterTurns";
 		public const string ArmySizeKnob = "ArmySize";
@@ -59,7 +58,6 @@ namespace C7Engine.AI.Advanced {
 		public const string GiveUpKnob = "GiveUpTurns";
 		public const string WeakPreyKnob = "WeakPrey";
 		public const string NearPreyKnob = "NearPrey";
-		public const string VultureKnob = "Vulture";
 		public const string EarlyArmyKnob = "EarlyArmy";
 		public const string FrontKnob = "Front";
 		public const string WallsKnob = "MindStrangers";
@@ -71,13 +69,10 @@ namespace C7Engine.AI.Advanced {
 		public const string GunShareKnob = "GunShare";
 		public const string GunlessKnob = "Gunless";
 		public const string GunsAlongKnob = "GunsAlong";
-		public const string EscortsAlongKnob = "EscortsAlong";
-		public const string IdleWarKnob = "IdleWar";
 		public const string ResolveKnob = "Resolve";
 		public const string ForceCareKnob = "ForceCare";
 		public const string BuyPeaceKnob = "BuyPeace";
 		public const string EdgeKnob = "LeastEdge";
-		public const string ForceKnob = "LeastForce";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
@@ -144,8 +139,6 @@ namespace C7Engine.AI.Advanced {
 			public readonly Dictionary<int, City> front = new();
 			// The turns in a row that much of the army had nothing to attack.
 			public int idle;
-			// The last turn we were at war with someone we mean to conquer.
-			public int lastAtWar;
 			// How much better our weapons are than what guards their towns, as of
 			// this turn (see EdgeOver).
 			public int qualityTurn = -1;
@@ -204,24 +197,14 @@ namespace C7Engine.AI.Advanced {
 			public readonly HashSet<Tile> barriers = new(ReferenceEqualityComparer.Instance);
 			// Our cities when last looked at.
 			public readonly HashSet<City> ours = new();
-			// How many cities each civ had not long ago: a peak that wears off
-			// by one in seventy a turn.
-			public readonly Dictionary<Player, float> peak = new();
-			public int peakTurn = -1;
 			// How strong each rival's army was in the last turns.
 			public readonly List<(int turn, Dictionary<Player, float> strength)> armies = new();
-			// The cities of each civ's that we could take on the first day of a
-			// war, and as of when (see AtOnce).
-			public readonly Dictionary<Player, (int turn, int cities)> firstDays = new();
 			// The ways to the enemy (see ConquestWays.cs), as of this turn and
 			// from these cities.
 			public readonly Dictionary<Gait, Ways> ways = new();
 			// The same from one of our cities alone.
 			public readonly Dictionary<(Gait, City), Ways> campWays = new();
 			public int waysTurn = -99;
-			// From where our soldiers come (see Supply).
-			public Ways supplied;
-			public int suppliedTurn = -99;
 			// How far each of our cities is from the front (see WalkToFront).
 			public Dictionary<City, float> walks;
 			public int walksTurn = -99;
@@ -264,9 +247,6 @@ namespace C7Engine.AI.Advanced {
 		public static Player Victim(Player player) => On(player) && states.TryGetValue(player, out State s) ? s.wars.FirstOrDefault()?.enemy : null;
 		// The cities its soldiers gather in for the next attack.
 		public static List<City> Fronts(Player player) => On(player) && states.TryGetValue(player, out State s) ? s.front.Values.Where(c => c.owner == player).ToList() : [];
-
-		// Its soldiers in the field, or on their way.
-		public static int ArmyOf(Player player) => On(player) && states.TryGetValue(player, out State s) ? s.pool.Count + s.stacks.Sum(k => k.units.Count) : 0;
 
 		public static bool IsVictim(Player player, Player other) => other != null && On(player) && states.TryGetValue(player, out State s) && s.WarOn(other) != null;
 
@@ -340,7 +320,6 @@ namespace C7Engine.AI.Advanced {
 				Scout(s, player);
 			}
 			await RaiseArmies(s, player);
-			await Intercept(s, player);
 			List<City> targets = Targets(s, player);
 			if (targets.Count == 0 && s.stacks.Count == 0) {
 				s.pool.ForEach(Release);
@@ -392,12 +371,6 @@ namespace C7Engine.AI.Advanced {
 			}
 			s.ours.Clear();
 			s.ours.UnionWith(us.cities);
-			if (s.peakTurn != Turn) {
-				s.peakTurn = Turn;
-				foreach (Player p in EngineStorage.gameData.players) {
-					s.peak[p] = Math.Max(p.cities.Count, s.peak.GetValueOrDefault(p) * .985f);
-				}
-			}
 		}
 
 		////////////////////////////////////////////////////////////////////
@@ -589,17 +562,11 @@ namespace C7Engine.AI.Advanced {
 					.Where(c => !ours.Contains(c.location.continent) && reached.Contains(c.location.continent) && AIFogOfWar.KnowsTile(us, c.location))
 					.OrderBy(c => s.WarOn(c.owner) != null ? 0 : 1).ThenBy(c => c.residents.Count).Take(more));
 			}
-			float attackers = 0, hits = 0, defence = 0, train = 0;
-			bool trains = attacker != null && gun != null && AdvancedTuning.Get(us, TrainKnob) > 0;
+			float attackers = 0, hits = 0, defence = 0;
 			foreach (City c in next) {
 				List<Defender> garrison = GarrisonOf(s, us, c);
 				float hp = garrison.Sum(d => d.hp), strength = garrison.Count == 0 ? 0 : garrison.Average(d => d.strength);
 				float each = attacker == null ? 1.5f : Hits(attacker.attack, 3 + attacker.hpBonus, strength);
-				if (trains && garrison.Count > 0 && BySiege(us, attacker, gun, garrison.Count, hp, strength) is (float guns_, float men) and { guns_: > 0 }) {
-					train += guns_;
-					attackers += Math.Max(2, men);
-					continue;
-				}
 				attackers += Math.Max(2, 1.2f * hp / Math.Max(.5f, each));
 				hits += hp;
 				defence += strength / Math.Max(1, next.Count);
@@ -607,16 +574,12 @@ namespace C7Engine.AI.Advanced {
 			float size = (float)AdvancedTuning.Get(us, ArmySizeKnob), gunShare = (float)AdvancedTuning.Get(us, GunShareKnob);
 			int fighters = Math.Max(6, (int)Math.Ceiling(size * attackers));
 			// And enough to be clearly stronger than each of them.
-			if (attacker != null) {
-				bool byArmy = ByArmy(us);
-				float edge = byArmy ? (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * 1.15f : (float)AdvancedTuning.Get(us, ForceKnob);
-				float missing = foes.Max(p => edge * MightOf(us, p)) - us.CalculateMilitaryStrength();
-				int more_ = (int)Math.Ceiling(missing / StrengthOf(attacker));
-				fighters = Math.Max(fighters, byArmy ? us.units.Count(IsFighter) + more_ : Math.Min(2 * fighters, us.units.Count(IsFighter) + more_));
+			if (attacker != null && ByArmy(us)) {
+				float missing = foes.Max(p => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * 1.15f * MightOf(us, p)) - us.CalculateMilitaryStrength();
+				fighters = Math.Max(fighters, us.units.Count(IsFighter) + (int)Math.Ceiling(missing / StrengthOf(attacker)));
 			}
 			// Two of each defender's three hit points, over two turns.
 			int guns = gun == null ? 0 : Math.Clamp((int)Math.Ceiling(gunShare * size * hits * 2 / 3 / 2 / GunHits(gun, defence)), 3, 3 + (int)(gunShare * fighters * 2 / 3));
-			guns += (int)Math.Ceiling(train * AdvancedTuning.Get(us, TrainKnob));
 			if (gun != null && gun.bombardRange > 1 && AdvancedTuning.Get(us, BatteryKnob) >= .5) {
 				// Enough of those that fire over two tiles for a city or two a
 				// turn, whatever older ones there are.
@@ -629,25 +592,6 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		private const int LeastBattery = 8, MostBattery = 24;
-
-		public const string TrainKnob = "SiegeTrain";
-		// The share of a siege engine's shields that a siege wears off: it
-		// goes on to the next city, if no one catches it in the open.
-		private const float GunWear = .12f;
-
-		// The siege engines that would wear a garrison down in a turn and the
-		// attackers it then takes, if that costs fewer shields than attackers
-		// alone: none, if not. (Cavalry won 11% of their attacks on Infantry
-		// with all its hit points, 30% on hurt ones and 71% on those with one
-		// left; measured with tools/ai-ladder.)
-		private static (float guns_, float men) BySiege(Player us, UnitPrototype attacker, UnitPrototype gun, int defenders, float hp, float strength) {
-			float price = us.ShieldCost(attacker) * (attacker.movement > 1 ? .6f : 1);
-			float alone = hp / Math.Max(.1f, Hits(attacker.attack, 3 + attacker.hpBonus, strength)) * price;
-			float win = Math.Max(.05f, Empire.ChanceToWin(attacker.attack, 3 + attacker.hpBonus, strength, 1));
-			float guns = 1.2f * Math.Max(0, hp - defenders) / Math.Max(.05f, GunHits(gun, strength));
-			float together = defenders * (1 - win) / win * price + guns * us.ShieldCost(gun) * GunWear;
-			return together < alone ? (guns, 1.3f * defenders / win) : (0, 0);
-		}
 
 		// How many times more the army is worth in the turns when the near land
 		// is settled and the rivals still hold a city with one or two
@@ -717,7 +661,7 @@ namespace C7Engine.AI.Advanced {
 			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
 			WatchArmies(s, us);
 			LookAhead(s, us, gameData, attacker, gun);
-			bool enough = s.wars.Count(w => KeepsBusy(us, w)) >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob))) && AdvancedTuning.Get(us, IdleWarKnob) < .5;
+			bool enough = s.wars.Count(w => KeepsBusy(us, w)) >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob)));
 			if (Turn < (int)AdvancedTuning.Get(us, FirstWarKnob) || s.wars.Count >= MaxWars || enough || (s.wars.Count > 0 && s.idle < IdleTurns)) {
 				return;
 			}
@@ -725,7 +669,7 @@ namespace C7Engine.AI.Advanced {
 			float bestScore = 0;
 			foreach (Player p in gameData.players) {
 				if (p == us || p.IsIndependent || p.defeated || p.cities.Count == 0 || s.WarOn(p) != null || !MayFight(us, p)
-						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until) || OutOfReach(s, us, p, attacker) && AtOnce(s, us, p) == 0) {
+						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until) || OutOfReach(s, us, p, attacker)) {
 					if (p != us && !p.IsIndependent && !p.defeated && s.WarOn(p) == null) {
 						log.Debug("{Player} passes over {Other}: {Why}", us, p, !MayFight(us, p) ? WhyNoFight(us, p) : OutOfReach(s, us, p, attacker) ? $"too strong ({Edge(us, p):0.00}, army {Force(us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)"
 							: $"left alone until {s.barredUntil.GetValueOrDefault(p)}");
@@ -733,12 +677,8 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				float score = VictimScore(s, us, p, attacker, gun) * (p == before ? 1.3f : 1) * (AtWar(us, p) ? 1.6f : 1);
-				if (AtOnce(s, us, p) is int day and > 0) {
-					log.Debug("{Player} could take {Count} cities of {Other} on the first day", us, day, p);
-					score *= 1 + .15f * day;
-				}
-				log.Debug("{Player} rates {Other} {Score:0.000}, {Count} cities in reach, {Near:0.0} turns from us and {Full:0.0} for our soldiers, army {Force:0.00}, {Turns:0} turns to arm", us, p, score, Within(us, p).Count,
-					Within(us, p).Select(c => Distance(us, c)).DefaultIfEmpty(99).Min(), Within(us, p).Select(c => FullDistance(us, c)).DefaultIfEmpty(99).Average(), Force(us, p), TurnsToArm(s, us, p, attacker));
+				log.Debug("{Player} rates {Other} {Score:0.000}, {Count} cities in reach, {Near:0.0} turns from us, army {Force:0.00}, {Turns:0} turns to arm", us, p, score, Within(us, p).Count,
+					Within(us, p).Select(c => Distance(us, c)).DefaultIfEmpty(99).Min(), Force(us, p), TurnsToArm(s, us, p, attacker));
 				if (score > bestScore) {
 					(best, bestScore) = (p, score);
 				}
@@ -796,7 +736,7 @@ namespace C7Engine.AI.Advanced {
 		// with one. (With less than 1.3 times a victim's army we lost as many
 		// cities to it as we took over the next twenty turns, with less than .7
 		// times five more; measured with tools/ai-ladder.)
-		private static bool Outmatched(Player us, Player them) => Force(us, them) < (ByArmy(us) ? .95f * EdgeOver(us, them) : AdvancedTuning.Get(us, ForceKnob));
+		private static bool Outmatched(Player us, Player them) => ByArmy(us) && Force(us, them) < .95f * EdgeOver(us, them);
 
 		// Whether to give a war up: it brings nothing for long, or costs a civ
 		// no stronger than the enemy more of its people than it brings. One
@@ -819,13 +759,10 @@ namespace C7Engine.AI.Advanced {
 			Player before = s.next, later = null;
 			s.next = null;
 			s.nextIsFar = false;
-			if (s.wars.Exists(w => w.atWar)) {
-				s.lastAtWar = Turn;
-			}
 			if (!Resolute(us) || s.wars.Sum(w => Within(us, w.enemy).Count(c => Distance(us, c) <= MaxDistance)) > Math.Max(4, us.cities.Count / 5)) {
 				return;
 			}
-			bool races = Races(us), bored = IsBored(s, us);
+			bool races = Races(us);
 			float best = 0, bestLater = 0;
 			foreach (Player p in gameData.players) {
 				bool near = p != us && Within(us, p).Count > 0;
@@ -833,7 +770,7 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				bool soon = near && !OutOfReach(s, us, p, attacker);
-				if (!soon && !races && !(bored && TurnsToArm(s, us, p, attacker) <= LongBuildUp)) {
+				if (!soon && !races) {
 					continue;
 				}
 				// One whose land we can't get to, because of whom else stands
@@ -892,11 +829,8 @@ namespace C7Engine.AI.Advanced {
 				return 0;
 			}
 			float ours = Math.Max(1, us.CalculateMilitaryStrength()), theirs = Math.Max(1, MightOf(us, them));
-			// One that is losing its cities to others is easy prey, and what we
-			// don't take of it makes them bigger.
-			float falling = Math.Max(0, 1 - them.cities.Count / Math.Max(1, s.peak.GetValueOrDefault(them)));
 			return worth / cost * (float)Math.Pow(Math.Clamp(ours / theirs, .3f, 1.5f), AdvancedTuning.Get(us, WeakPreyKnob))
-				* (1 + falling * (float)AdvancedTuning.Get(us, VultureKnob)) * Nearness(us, near) * near.Average(x => HomeWeight(us, x.city));
+				* Nearness(us, near) * near.Average(x => HomeWeight(us, x.city));
 		}
 
 		// The turns' march from which a city is out of reach.
@@ -1109,15 +1043,12 @@ namespace C7Engine.AI.Advanced {
 		// tiles around it, along the roads there are.
 		private sealed class Reach {
 			private readonly Dictionary<Tile, float> turns = new(ReferenceEqualityComparer.Instance);
-			// The tiles of the enemy's land on the way.
-			private readonly Dictionary<Tile, int> exposed = new(ReferenceEqualityComparer.Instance);
 
 			public Reach(Player us, Tile to, bool wheels = false, float most = MaxMusterTurns) {
 				UnitPrototype type = Ways.TypeFor(wheels ? Gait.Wheels : Gait.Foot);
 				bool strangers = AdvancedTuning.Get(us, WallsKnob) >= .5;
 				PriorityQueue<Tile, float> open = new();
 				turns[to] = 0;
-				exposed[to] = 0;
 				open.Enqueue(to, 0);
 				while (open.TryDequeue(out Tile t, out float at)) {
 					if (at > turns[t]) {
@@ -1137,15 +1068,11 @@ namespace C7Engine.AI.Advanced {
 						}
 						if (then <= most && then < turns.GetValueOrDefault(n, float.MaxValue)) {
 							turns[n] = then;
-							exposed[n] = exposed[t] + (n.cityAtTile?.owner != us && AIThreat.IsHostileTerritory(us, n) ? 1 : 0);
 							open.Enqueue(n, then);
 						}
 					}
 				}
 			}
-
-			// Whether the way goes through the enemy's land.
-			public bool IsExposed(Tile from) => exposed.GetValueOrDefault(from, 99) > MostExposed;
 
 			// The movement it takes.
 			public float CostOf(MapUnit u) => CostOf(u.location);
@@ -1163,41 +1090,21 @@ namespace C7Engine.AI.Advanced {
 
 		private sealed record Move(City target, City from, List<MapUnit> force, float odds, int defenders, int turns, float march, float score);
 
-		public const string MarchTurnsKnob = "MarchTurns";
-		// How much further than the nearest city a stack may go where that one
-		// is far away too.
-		private const float NextNearest = 2;
-
-		// The cities near enough to send a stack to: the turns' march the knob
-		// gives, or on a landmass where none is that near, the nearest. (Of the
-		// stacks sent up to 4 tiles against Demigods 7 in 10 took their city
-		// and lost a soldier or two on the way; of those sent 14 or more, 2 to
-		// 4 in 10, and they lost 6 to 8; measured with tools/ai-ladder.)
-		internal static List<City> NearEnough(Player us, List<City> targets) {
-			float most = (float)AdvancedTuning.Get(us, MarchTurnsKnob);
-			return targets.GroupBy(c => c.location.continent).SelectMany(land => {
-				float far = Math.Max(most, land.Min(c => Distance(us, c)) + NextNearest);
-				return land.Where(c => Distance(us, c) <= far);
-			}).ToList();
-		}
-
 		// Sends a stack against each city there are soldiers for, first where
 		// they gain the most for the time it takes them.
 		private static async Task SendOut(State s, Player us) {
-			List<City> open = NearEnough(us, Targets(s, us)).Where(c => !s.stacks.Exists(k => k.target == c) && (AtWar(us, c.owner) || WarCampaign.CanDeclareWarOn(us, c.owner) && !Outmatched(us, c.owner)))
+			List<City> open = Targets(s, us).Where(c => !s.stacks.Exists(k => k.target == c) && (AtWar(us, c.owner) || WarCampaign.CanDeclareWarOn(us, c.owner) && !Outmatched(us, c.owner)))
 				.OrderBy(c => Distance(us, c)).Take(MaxTargets).ToList();
 			// The strongest first.
 			List<MapUnit> pool = s.pool.Where(u => PlayerAI.IsStillOurs(u, us) && (IsGun(u) || Health(u) >= ReadyHealth(us)) && !IsRearming(s, u))
 				.OrderByDescending(u => (IsGun(u) ? u.unitType.bombard : IsEscort(u) ? u.unitType.defense : u.CombatBaseStrength(CombatRole.Attack)) * Health(u)).ThenBy(u => u.id.ToString()).ToList();
-			Dictionary<Tile, int> together = pool.GroupBy(u => u.location).ToDictionary(g => g.Key, g => g.Count());
 			Dictionary<City, Dictionary<MapUnit, float>> away = new();
 			Dictionary<MapUnit, float> Away(City from) {
 				if (!away.TryGetValue(from, out Dictionary<MapUnit, float> turns)) {
 					Reach walk = new(us, from.location), roll = new(us, from.location, wheels: true);
-					bool grouped = GroupsUp(us), careful = MindsGuns(us);
+					bool careful = MindsGuns(us);
 					away[from] = turns = pool.ToDictionary(u => u, u => careful && IsGun(u) ? SafeWaysTo(s, us, from.location, u.unitType).Within(MaxMusterTurns).TurnsOf(u)
-						: grouped && u.location != from.location && together[u.location] < Company && walk.IsExposed(u.location)
-						? float.PositiveInfinity : (u.unitType.isWheeled ? roll : walk).TurnsOf(u));
+						: (u.unitType.isWheeled ? roll : walk).TurnsOf(u));
 				}
 				return turns;
 			}
@@ -1353,9 +1260,7 @@ namespace C7Engine.AI.Advanced {
 					List<MapUnit> guns = pool.Where(u => IsGun(u) && InTime(u)).ToList();
 					more.AddRange(guns.Take(Math.Max(0, (OneDay ? GunsToSoften(GarrisonOf(s, us, k.target), k.units.Concat(guns)) : (int)Math.Ceiling(AdvancedTuning.Get(us, GunsAlongKnob) * defenders)) - k.units.Count(IsGun))));
 				}
-				// The defenders are the guards of the city, once it is ours.
-				int along = (int)Math.Round(k.units.Concat(more).Count(u => !IsEscort(u)) * AdvancedTuning.Get(us, EscortsAlongKnob)) - k.units.Count(IsEscort);
-				more.AddRange(pool.Where(u => IsEscort(u) && InTime(u)).Take(Math.Max(escorts, along)));
+				more.AddRange(pool.Where(u => IsEscort(u) && InTime(u)).Take(escorts));
 			}
 			if (more.Count == 0) {
 				return;
@@ -1385,8 +1290,6 @@ namespace C7Engine.AI.Advanced {
 			float need = MarginToGo(us, atWar) * (1 + (float)AdvancedTuning.Get(us, MarchRiskKnob) * march);
 			int before = -1;
 			int most = (int)AdvancedTuning.Get(us, MusterKnob);
-			float care = (float)AdvancedTuning.Get(us, LossCareKnob);
-			Move best = null;
 			foreach (int window in musterTurns.Where(w => w < most).Append(most)) {
 				List<MapUnit> ready = pool.Where(u => away[u] <= window).ToList();
 				if (ready.Count == before) {
@@ -1399,18 +1302,10 @@ namespace C7Engine.AI.Advanced {
 				}
 				int muster = (int)force.Max(u => away[u]);
 				float turns = muster + march + (gait == Gait.Wheels ? 2 : .5f);
-				if (care > 0) {
-					// Whether it pays to wait for more of them.
-					float gain = WorthOf(us, city) * CitizenShields * HomeWeight(us, city) + garrison.Sum(d => d.strength) * KillShields - care * LossesOf(us, force, garrison);
-					if (gain > 0 && (best == null || gain / (turns + 3) > best.score)) {
-						best = new Move(city, from, force, Odds(force, garrison), garrison.Count, muster, march, gain / (turns + 3));
-					}
-					continue;
-				}
 				float worth = WorthOf(us, city) * HomeWeight(us, city) * Gaits[gait] * (gait == Gait.Wheels ? 1 : (float)AdvancedTuning.Get(us, GunlessKnob)) * Thrift(us, force);
 				return new Move(city, from, force, Odds(force, garrison), garrison.Count, muster, march, worth / (turns + 3));
 			}
-			return best;
+			return null;
 		}
 
 		// What taking a city is worth, in citizens: its own, its land and what
@@ -1430,30 +1325,9 @@ namespace C7Engine.AI.Advanced {
 			return care <= 0 ? 1 : (float)Math.Pow(UsualForce / Math.Max(30f, force.Sum(u => u.unitType.shieldCost)), care);
 		}
 
-		// How much the soldiers likely to fall count when a city to attack is
-		// chosen, beside what it is worth: so many shields for each citizen and
-		// three more, about what a city taken has cost us (measured with
-		// tools/ai-ladder), and half of what its defenders cost.
-		public const string LossCareKnob = "LossCare";
-		private const float CitizenShields = 40, KillShields = 3.5f;
-
-		// The shields' worth of our soldiers that are likely to fall clearing
-		// the garrison, once it has been bombarded.
-		private static float LossesOf(Player us, List<MapUnit> force, List<Defender> garrison) {
-			List<MapUnit> fighters = force.Where(IsFighter).ToList();
-			if (fighters.Count == 0) {
-				return 0;
-			}
-			float attack = fighters.Average(u => (float)u.CombatBaseStrength(CombatRole.Attack)), lost = 0;
-			int hp = Math.Max(1, (int)Math.Round(fighters.Average(u => u.CompositeHitPoints())));
-			foreach (Defender d in Softened(garrison, force, bombardment)) {
-				float win = Math.Max(.05f, Empire.ChanceToWin(attack, hp, d.strength, d.hp));
-				// Those who fall leave it hurt for the next.
-				lost += Math.Min((1 - win) / win, d.hp / Math.Max(.05f, Hits(attack, hp, d.strength)));
-			}
-			// One with two moves gets away from half the fights it loses.
-			return Math.Min(lost, fighters.Count) * (float)fighters.Average(u => us.ShieldCost(u.unitType) * (u.MaxMovementPoints() > 1 ? .5f : 1));
-		}
+		// So many shields a city is worth for each citizen and three more, about
+		// what one taken has cost us (measured with tools/ai-ladder).
+		private const float CitizenShields = 40;
 
 		// The better part of a siege is done by the siege engines: without
 		// them more soldiers die.
@@ -1623,7 +1497,6 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 			}
-			Dictionary<(int land, bool wheels), City> halts = GroupsUp(us) ? Halts(s, us) : new();
 			stays = log.IsEnabled(Serilog.Events.LogEventLevel.Debug) ? new() : null;
 			int free = 0;
 			bool walkOn = AdvancedTuning.Get(us, WalkOnKnob) >= .5;
@@ -1644,9 +1517,6 @@ namespace C7Engine.AI.Advanced {
 				// On its way there it goes on, and doesn't turn back to the city
 				// it has just left.
 				Tile to = home ? hurt ? null : rally : hurt || rally == null || !walkOn || danger.Catches(u, u.location) ? NearestCity(us, u.location)?.location : rally;
-				if (home && !hurt && halts.TryGetValue((u.location.continent, u.unitType.isWheeled), out City halt) && together.GetValueOrDefault(u.location) < Company) {
-					to = halt.location;
-				}
 				if (s.stuck.Count > 0 && !hurt && IsEscort(u) && u.unitType.defense >= LeastEscort(us) && s.stuck.Where(t => t.continent == u.location.continent).OrderBy(t => t.DistanceTo(u.location)).FirstOrDefault() is Tile stuck) {
 					to = stuck;
 					s.stuck.Remove(stuck);
@@ -1683,39 +1553,6 @@ namespace C7Engine.AI.Advanced {
 		// Another turn on which so many of our fighters had nothing to attack.
 		private static void CountIdle(State s, int free, int fighters) {
 			s.idleLately = Math.Clamp(s.idleLately + (free >= Math.Max(6, fighters * .5f) ? 1 : -1), 0, MostIdle);
-		}
-
-		public const string GroupsKnob = "GroupUp";
-		// The tiles of the enemy's land a soldier crosses alone.
-		private const int MostExposed = 2;
-
-		private const float AcrossTheLand = 60;
-
-		private static bool GroupsUp(Player us) => AdvancedTuning.Get(us, GroupsKnob) >= .5;
-
-		// Where the soldiers for a rally in the enemy's land wait until they
-		// are enough to go on: our city nearest to it that is reached from the
-		// biggest of the landmass through our own land. (Between turns 150 and
-		// 300 some 17 soldiers a game were lost walking there alone, measured
-		// with tools/ai-ladder.)
-		private static Dictionary<(int land, bool wheels), City> Halts(State s, Player us) {
-			Dictionary<(int land, bool wheels), City> halts = new();
-			foreach (((int land, bool wheels) key, City rally) in s.rally) {
-				City home = us.cities.Where(c => c.location.continent == key.land).OrderByDescending(c => c.IsCapital()).ThenByDescending(c => c.residents.Count).ThenBy(c => c.id.ToString()).FirstOrDefault();
-				if (home == null || rally == home) {
-					continue;
-				}
-				Reach fromHome = new(us, home.location, most: AcrossTheLand);
-				if (!fromHome.IsExposed(rally.location)) {
-					continue;
-				}
-				Reach near = new(us, rally.location, most: AcrossTheLand);
-				City halt = us.cities.Where(c => c.location.continent == key.land && !fromHome.IsExposed(c.location)).OrderBy(c => near.CostOf(c.location)).ThenBy(c => c.id.ToString()).FirstOrDefault();
-				if (halt != null) {
-					halts[key] = halt;
-				}
-			}
-			return halts;
 		}
 
 		private static bool Declare(State s, Player us, City first, int count) {
@@ -1976,9 +1813,6 @@ namespace C7Engine.AI.Advanced {
 		// The turns a stack stands before a city without a blow or a shot.
 		private const int MostStill = 3;
 
-		public const string GunsFirstKnob = "GunsFirst";
-		private const float CertainOdds = .92f;
-
 		private static async Task Siege(State s, Stack k, Player us) {
 			Tile city = k.target.location;
 			await CatchUp(s, k, us);
@@ -1996,26 +1830,21 @@ namespace C7Engine.AI.Advanced {
 			if (!AtWar(us, k.target.owner) && !Strikes(s, k, us, body)) {
 				return;
 			}
-			int fired = 0, silent = 0;
+			int fired = 0;
 			foreach (MapUnit gun in body.Where(IsGun).ToList()) {
 				if (gun.movementPoints.canMove && gun.CanAttackAgainThisTurn() && gun.CanBombardTile(city) && MapUnit.IsMapUnitValid(city.FindTopDefenderForBombard(gun))) {
 					++fired;
 					await gun.Bombard(city);
-				} else {
-					++silent;
 				}
 			}
 			AIFogOfWar.Refresh(us);
 			Look(s, us, EngineStorage.gameData);
-			// Those with two moves could strike on the day they come, but the
-			// siege engines fire only the day after.
-			bool waits = silent >= 2 && fired == 0 && AdvancedTuning.Get(us, GunsFirstKnob) >= .5;
-			bool allOut = !waits && StormsNow(k, us, body, 1.15f);
-			float least = allOut ? LeastInStorm(k, us, body) : waits ? CertainOdds : SureOdds;
+			bool allOut = StormsNow(k, us, body, 1.15f);
+			float least = allOut ? LeastInStorm(k, us, body) : SureOdds;
 			while (HasEnemy(us, city) && await AttackOnce(us, body, city, least)) {
 				// Reckoned again as it goes.
-				allOut = !waits && StormsNow(k, us, body, .9f);
-				least = allOut ? Math.Min(least, (float)AdvancedTuning.Get(us, AllOutKnob)) : waits ? CertainOdds : SureOdds;
+				allOut = StormsNow(k, us, body, .9f);
+				least = allOut ? Math.Min(least, (float)AdvancedTuning.Get(us, AllOutKnob)) : SureOdds;
 				k.struck = Turn;
 			}
 			if (fired > 0) {
@@ -2185,47 +2014,6 @@ namespace C7Engine.AI.Advanced {
 				List<MapUnit> escorts = Body(k, us).Where(e => IsEscort(e) && e.movementPoints.canMove).OrderByDescending(e => e.unitType.defense * Health(e)).ToList();
 				if (escorts.Count >= 2) {
 					await escorts[1].Move(k.at.DirectionTo(u.location));
-				}
-			}
-		}
-
-		// The most attacks on one tile in our land a turn.
-		private const int MostStrikes = 6;
-
-		// Strikes the enemies in our land with the idle soldiers that can get
-		// to them this turn: in the open they are easier to beat than behind
-		// walls, and few come with defenders.
-		private static async Task Intercept(State s, Player us) {
-			if (AdvancedTuning.Get(us, InterceptKnob) < .5) {
-				return;
-			}
-			List<Tile> tiles = new();
-			foreach (Player them in EngineStorage.gameData.players) {
-				if (them == us || !AIThreat.IsHostile(us, them)) {
-					continue;
-				}
-				foreach (MapUnit u in them.units) {
-					Tile at = u.location;
-					if (at != null && at != Tile.NONE && u.IsLandUnit() && !u.IsLoaded() && !at.HasCity() && at.OwningPlayer() == us && AIFogOfWar.SeesUnitsOn(us, at) && !tiles.Contains(at)) {
-						tiles.Add(at);
-					}
-				}
-			}
-			foreach (Tile tile in tiles.OrderBy(t => NearestCity(us, t) is City c ? c.location.DistanceTo(t) : 99).ThenBy(t => t.Id.ToString())) {
-				List<MapUnit> free = us.units.Where(u => IsFighter(u) && u.location != null && u.location.continent == tile.continent && (s.pool.Contains(u) || u.currentAI is not WarCampaign.MemberAI)
-					&& !Garrisons.HasPost(u) && u.currentAI is not EscortAI && !u.IsLoaded() && !u.IsLockedInArmy() && Health(u) >= ReadyHealth(us) && u.movementPoints.canMove).ToList();
-				if (free.Count == 0) {
-					return;
-				}
-				Reach reach = new(us, tile);
-				for (int i = 0; i < MostStrikes && HasEnemy(us, tile); ++i) {
-					MapUnit best = free.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u) && u.movementPoints.canMove && reach.CostOf(u) <= u.movementPoints.remaining && (!u.IsArmy() || Chance(u, tile) > .85f))
-						.OrderByDescending(u => Chance(u, tile)).ThenBy(u => u.id.ToString()).FirstOrDefault();
-					if (best == null || Chance(best, tile) < SureOdds) {
-						break;
-					}
-					free.Remove(best);
-					await Go(us, best, tile);
 				}
 			}
 		}

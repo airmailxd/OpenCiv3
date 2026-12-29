@@ -181,20 +181,6 @@ namespace C7Engine.AI.Advanced {
 
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
 
-		public const string PatienceKnob = "Patience";
-		// The turn from which it counts how long we have been at peace, and the
-		// longest build-up that is worth it then.
-		private const int QuietFrom = 90, LongBuildUp = 50;
-
-		// Whether we have been at peace with nobody to attack for so long that a
-		// long build-up is better than none. (On a fifth of the maps no
-		// neighbour could be matched within twenty turns, and with few soldiers
-		// none ever could: up to turn 180 we took no town there at all. Armed for
-		// it from turn 150 on we took sixteen by turn 200 on one of them, from
-		// neighbours with fewer towns than we had; measured with tools/ai-ladder
-		// on Demigod.)
-		private static bool IsBored(State s, Player us) => AdvancedTuning.GetInt(us, PatienceKnob) is int turns and > 0 && Turn >= QuietFrom && Turn - s.lastAtWar >= turns;
-
 		// Whom the army is built up against: a victim or, with none, the one we
 		// mean to turn on once a treaty with it runs out or our last war with it
 		// is long enough ago. The army would shrink beside its army until then,
@@ -249,14 +235,9 @@ namespace C7Engine.AI.Advanced {
 			return s.homeToClear < 0 || city.location.continent == s.homeToClear ? 1 : AwayWeight;
 		}
 
-		// How much of what a war could bring is left with the way there: by the
-		// nearest city, or by all of them and the way our soldiers have to go
-		// from all over the country. (A civ with a town between ours and the rest
-		// of its land behind a third civ's is no neighbor.)
-		private static float Nearness(Player us, List<(City city, float distance)> near) {
-			float scale = (float)AdvancedTuning.Get(us, NearPreyKnob);
-			return MindsSupply(us) ? near.Average(x => 1 / (1 + Math.Min(99, FullDistance(us, x.city)) / scale)) : 1 / (1 + near[0].distance / scale);
-		}
+		// How much of what a war could bring is left with the way there, by the
+		// nearest city.
+		private static float Nearness(Player us, List<(City city, float distance)> near) => 1 / (1 + near[0].distance / (float)AdvancedTuning.Get(us, NearPreyKnob));
 
 		// What a defender's place adds to its strength, about: dug in, in a
 		// city or behind walls.

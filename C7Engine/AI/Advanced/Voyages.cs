@@ -23,7 +23,6 @@ namespace C7Engine.AI.Advanced {
 		public const string DetourKnob = "DetourTurns";
 		public const string UntilKnob = "SailUntil";
 		public const string ShipsKnob = "SpareShips";
-		public const string ContestKnob = "Contest";
 
 		public static bool On(Player us) => BuildPlanner.On(us) && AdvancedTuning.GetInt(us, TripKnob) > 0;
 
@@ -36,9 +35,8 @@ namespace C7Engine.AI.Advanced {
 		public static Tile ChooseSite(MapUnit settler, Player us, SettlerAIData data) {
 			Tile from = settler.location;
 			List<Tile> tried = new();
-			Func<Tile, float> hurry = Contested(us);
 			foreach (Tile site in SettlerLocationAI.GetScoredSettlerCandidates(from, us, data.unreachableDestinations)
-					.OrderByDescending(s => s.Value * FastExpand.SiteTravelFactor(from, s.Key) * hurry(s.Key)).Select(s => s.Key)) {
+					.OrderByDescending(s => s.Value * FastExpand.SiteTravelFactor(from, s.Key)).Select(s => s.Key)) {
 				if (tried.Exists(t => t.DistanceTo(site) <= 2)) {
 					continue;
 				}
@@ -60,25 +58,6 @@ namespace C7Engine.AI.Advanced {
 			data.landing = null;
 			data.pathToDestination = null;
 			return Tile.NONE;
-		}
-
-		// How near a rival's city must be for its settlers to be there before long,
-		// and by how many tiles nearer it counts in full.
-		private const int RivalDistance = 12, Closer = 6;
-
-		// What a site counts beside its worth: more, the nearer it is to a rival's
-		// city that we know of. Those further in are still free later on.
-		private static Func<Tile, float> Contested(Player us) {
-			float more = (float)AdvancedTuning.Get(us, ContestKnob);
-			if (more <= 0) {
-				return _ => 1;
-			}
-			List<Tile> theirs = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent).SelectMany(p => p.cities)
-				.Select(c => c.location).Where(t => AIFogOfWar.KnowsTile(us, t)).ToList();
-			return t => {
-				int near = theirs.Where(o => o.continent == t.continent).Select(o => o.DistanceTo(t)).DefaultIfEmpty(RivalDistance).Min();
-				return 1 + more * Math.Clamp((RivalDistance - near) / (float)Closer, 0, 1);
-			};
 		}
 
 		// Another site for the settler aboard, the best a few turns' sail from

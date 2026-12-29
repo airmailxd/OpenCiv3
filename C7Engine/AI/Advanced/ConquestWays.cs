@@ -23,15 +23,14 @@ namespace C7Engine.AI.Advanced {
 
 			private readonly Dictionary<Tile, (float turns, City from)> found = new(ReferenceEqualityComparer.Instance);
 
-			// With starts, the turns it takes to get to each of our cities first;
-			// with a city, from that one only.
-			public Ways(Player us, Gait gait, Dictionary<City, float> starts = null, City only = null) {
+			// With a city, from that one only.
+			public Ways(Player us, Gait gait, City only = null) {
 				UnitPrototype type = TypeFor(gait);
 				float moves = gait == Gait.Fast ? 2 : 1;
 				PriorityQueue<Tile, float> open = new();
 				foreach (City c in only == null ? us.cities : [only]) {
 					// A city in resistance is a poor place to gather.
-					float start = (c.resisters > 0 ? 2 : 0) + (starts?.GetValueOrDefault(c) ?? 0);
+					float start = c.resisters > 0 ? 2 : 0;
 					found[c.location] = (start, c);
 					open.Enqueue(c.location, start);
 				}
@@ -52,7 +51,7 @@ namespace C7Engine.AI.Advanced {
 							}
 							then += 1;
 						}
-						if (then > (starts == null ? Furthest : Furthest + FarOff) || found.TryGetValue(n, out var known) && known.turns <= then) {
+						if (then > Furthest || found.TryGetValue(n, out var known) && known.turns <= then) {
 							continue;
 						}
 						found[n] = (then, from);
@@ -65,23 +64,6 @@ namespace C7Engine.AI.Advanced {
 				List<UnitPrototype> all = EngineStorage.gameData.unitPrototypes;
 				return gait == Gait.Wheels && all.Find(u => Empire.IsSiege(u) && u.isWheeled) is UnitPrototype gun ? gun
 					: all.Find(u => Empire.IsSoldier(u) && !u.isWheeled && !u.allTerrainAsRoads && u.ignoreMovementCost.Count == 0 && (u.movement > 1) == (gait == Gait.Fast)) ?? all.Find(Empire.IsSoldier);
-			}
-
-			// The turns between our cities, where the land around them meets.
-			public Dictionary<City, Dictionary<City, float>> Between(Player us) {
-				Dictionary<City, Dictionary<City, float>> between = us.cities.ToDictionary(c => c, _ => new Dictionary<City, float>());
-				UnitPrototype type = TypeFor(Gait.Foot);
-				foreach ((Tile t, (float turns, City from) here) in found) {
-					foreach ((TileDirection dir, Tile n) in t.neighbors) {
-						if (n != Tile.NONE && found.TryGetValue(n, out var there) && there.from != here.from && type.CanMoveBetween(t, n)) {
-							float turns = here.turns + UnitWalker.EdgeCost(us, t, dir, n, 1, type) + there.turns;
-							if (turns < between[here.from].GetValueOrDefault(there.from, float.MaxValue)) {
-								between[here.from][there.from] = between[there.from][here.from] = turns;
-							}
-						}
-					}
-				}
-				return between;
 			}
 
 			// The turns to the tile, and from where.
@@ -192,7 +174,6 @@ namespace C7Engine.AI.Advanced {
 			if (Turn - s.waysTurn >= WaysTurns || Turn < s.waysTurn || !s.waysFrom.SetEquals(us.cities)) {
 				s.ways.Clear();
 				s.campWays.Clear();
-				s.supplied = null;
 				s.waysTurn = Turn;
 				s.waysFrom.Clear();
 				s.waysFrom.UnionWith(us.cities);
@@ -230,58 +211,8 @@ namespace C7Engine.AI.Advanced {
 			: pool.Where(u => IsFighter(u) && u.location.cityAtTile?.owner == us).GroupBy(u => u.location.cityAtTile).Where(g => g.Count() >= Company)
 				.OrderByDescending(g => g.Count()).ThenBy(g => g.Key.id.ToString()).Take(MostCamps).Select(g => g.Key).ToList();
 
-		public const string SupplyKnob = "SupplyCare";
-		private static bool MindsSupply(Player us) => AdvancedTuning.Get(us, SupplyKnob) >= .5;
-
 		// The turns' walk beyond which it doesn't matter how far it is.
 		private const float FarOff = 40;
-
-		// How many turns on foot soldiers have to each of our cities, beyond
-		// those to the one that is easiest to reach: on average, by the shields
-		// the cities they come from make. A town of ours behind another civ's
-		// land is no place to begin a war from, however near its neighbors are.
-		private static Dictionary<City, float> Supply(Player us) {
-			Dictionary<City, Dictionary<City, float>> between = WaysOf(us, Gait.Foot).Between(us);
-			Dictionary<City, float> walk = us.cities.ToDictionary(c => c, _ => 0f);
-			float all = 0;
-			foreach ((City home, float shields) in Empire.Of(us).cities.Where(c => between.ContainsKey(c.city)).Select(c => (c.city, 1f + c.shields))) {
-				all += shields;
-				Dictionary<City, float> turns = new() { [home] = 0 };
-				PriorityQueue<City, float> open = new();
-				open.Enqueue(home, 0);
-				while (open.TryDequeue(out City c, out float at)) {
-					if (at > turns[c]) {
-						continue;
-					}
-					foreach ((City n, float more) in between[c]) {
-						if (at + more < turns.GetValueOrDefault(n, FarOff)) {
-							turns[n] = at + more;
-							open.Enqueue(n, at + more);
-						}
-					}
-				}
-				foreach (City c in us.cities) {
-					walk[c] += shields * turns.GetValueOrDefault(c, FarOff);
-				}
-			}
-			float least = walk.Values.DefaultIfEmpty(0).Min();
-			return walk.ToDictionary(x => x.Key, x => (x.Value - least) / Math.Max(1, all));
-		}
-
-		// The turns to a city of someone else's for soldiers from all over our
-		// country, or from our nearest city if that is not to matter.
-		private static float FullDistance(Player us, City city) {
-			if (!MindsSupply(us)) {
-				return Distance(us, city);
-			}
-			State s = states.GetOrCreateValue(us);
-			WaysOf(us, Gait.Foot);
-			if (s.supplied == null || s.suppliedTurn != s.waysTurn) {
-				s.supplied = new Ways(us, Gait.Foot, Supply(us));
-				s.suppliedTurn = s.waysTurn;
-			}
-			return s.supplied.To(city).turns;
-		}
 
 		// The turns' walk from one of our cities to the front on its landmass:
 		// to our city from which the nearest of those we fight, or mean to, are

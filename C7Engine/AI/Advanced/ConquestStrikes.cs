@@ -25,7 +25,6 @@ namespace C7Engine.AI.Advanced {
 		public const string StrikeOddsKnob = "StrikeOdds";
 		public const string HuntKnob = "Hunt";
 		public const string AfootKnob = "HuntAfoot";
-		public const string BlitzKnob = "Blitz";
 		public const string BatteryKnob = "Battery";
 
 		// The movement it takes from the tiles around to one next to the city,
@@ -128,7 +127,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				HashSet<int> lands = free.Select(u => u.location.continent).ToHashSet();
 				List<Strike> strikes = InOrder(free, guns, Targets(s, us).Where(c => lands.Contains(c.location.continent)
-					&& (AtWar(us, c.owner) || WarCampaign.CanDeclareWarOn(us, c.owner) && (!Outmatched(us, c.owner) || AtOnce(s, us, c.owner) > 0))).Select(c => StrikeOn(s, us, c, free, guns)));
+					&& (AtWar(us, c.owner) || WarCampaign.CanDeclareWarOn(us, c.owner) && !Outmatched(us, c.owner))).Select(c => StrikeOn(s, us, c, free, guns)));
 				HashSet<Player> begun = Openings(us, free, guns, strikes);
 				int taken = 0;
 				foreach (Strike k in strikes) {
@@ -186,36 +185,6 @@ namespace C7Engine.AI.Advanced {
 					silent.RemoveAll(battery.Contains);
 				}
 			}
-			return cities;
-		}
-
-		// The turns for which it holds what a first day would bring.
-		private const int DayTurns = 3;
-		// The cities, and the share of all of them, that a first day must bring
-		// for a war with a civ we aren't clearly stronger than; and how strong
-		// our army must be beside theirs.
-		private const int DayCities = 3;
-		private const float DayShare = .2f, DayForce = .7f;
-
-		// The cities of theirs that our fast soldiers could take on the first day
-		// of a war, if that is enough to begin one for; or 0.
-		private static int AtOnce(State s, Player us, Player them) {
-			if (AdvancedTuning.Get(us, BlitzKnob) < .5 || AdvancedTuning.Get(us, StrikesKnob) < .5) {
-				return 0;
-			}
-			if (s.firstDays.TryGetValue(them, out var known) && Turn - known.turn is >= 0 and < DayTurns) {
-				return known.cities;
-			}
-			int cities = 0;
-			List<MapUnit> free = Strikers(s, us), guns = Gunners(s, us);
-			if (free.Count >= 2 * DayCities && Force(us, them) >= DayForce) {
-				HashSet<int> lands = free.Select(u => u.location.continent).ToHashSet();
-				cities = Together(free, guns, InOrder(free, guns, Within(us, them).Where(c => lands.Contains(c.location.continent)).Select(c => StrikeOn(s, us, c, free, guns))));
-				if (cities < Math.Min(them.cities.Count, Math.Max(DayCities, DayShare * them.cities.Count))) {
-					cities = 0;
-				}
-			}
-			s.firstDays[them] = (Turn, cities);
 			return cities;
 		}
 

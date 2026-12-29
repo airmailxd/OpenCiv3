@@ -27,8 +27,6 @@ namespace C7Engine.AI.Advanced {
 		private static readonly ILogger log = Log.ForContext(typeof(WorkerPlanner));
 
 		public const string Switch = "planned-workers";
-		// What a road to the front brings a turn for each soldier, in shields.
-		public const string ArmyRoadsKnob = "ArmyRoads";
 		// What a turn's work on the railroads that join our cities is worth, in
 		// shields.
 		public const string RailNetKnob = "RailNet";
@@ -486,15 +484,6 @@ namespace C7Engine.AI.Advanced {
 					}
 					float gain = .1f * (c.shields + c.waste + commerceWorth * (c.commerce + c.corrupted)) + Math.Min(luxuries, Math.Max(1, c.size - 1)) * .8f + .8f;
 					Road(c.city.location, joined.MinBy(j => j.DistanceTo(c.city.location)) ?? capital.location, gain);
-				}
-				// Soldiers walk to the front three times as fast on a road, and a
-				// fifth of them are on their way at any time (measured with
-				// tools/ai-ladder).
-				float armyRoads = (float)AdvancedTuning.Get(player, ArmyRoadsKnob);
-				if (armyRoads > 0) {
-					foreach (City front in Conquest.Fronts(player).Where(c => c != capital && c.location.continent == continent)) {
-						Road(front.location, capital.location, armyRoads * Conquest.ArmyOf(player));
-					}
 				}
 				HashSet<Tile> seen = new(ReferenceEqualityComparer.Instance);
 				foreach (City c in player.cities) {

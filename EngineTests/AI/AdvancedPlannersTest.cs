@@ -824,17 +824,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	private City FoundAt(Player owner, Tile from, int distance, int size = 1) => Found(owner, from.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(from) == distance
 		&& IsOpenLand(t) && t.IsAllowCities() && t.continent == from.continent), size);
 
-	// A stack doesn't walk past the near towns to one far off. Where none is
-	// near, the nearest will do.
-	[Fact]
-	public void TheNearTownsComeFirst() {
-		(City ours, City near) = AtWarNear(3, 4, "Warrior", 1);
-		City far = FoundAt(them, ours.location, 10);
-		AdvancedTuning.Override("MarchTurns=4");
-		Assert.Equal([near], Conquest.NearEnough(us, [near, far]));
-		Assert.Equal([far], Conquest.NearEnough(us, [far]));
-	}
-
 	// Whoever takes the Great Library learns what two others know, but not one
 	// who knows Education: that is left alone while the city may be had,
 	// whether we could research it, buy it or be given it.
@@ -1811,6 +1800,33 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Null(Civ3Talks.Answer(gameData, them, us, new TradeOffer { gold = 10 }, new TradeOffer { gold = 5 }));
 		us.isHuman = true;
 		Assert.Null(Civ3Talks.Answer(gameData, them, us, Call(price), theirs));
+	}
+
+	// In a war a Factory brings the soldiers its shields will make, in a city that
+	// builds the army.
+	[Fact]
+	public async Task AFactoryIsWorthTheSoldiersItsShieldsMake() {
+		(City ours, _) = AtWarNear(10, 4, "Warrior", 1);
+		foreach (Tile t in ours.GetWorkableTiles().Where(t => t.IsLand())) {
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.MINE));
+		}
+		CityInteractions.ReassignAllCitizens(gameData, ours);
+		await Conquest.PlayTurn(us, gameData);
+		Building factory = Building("Factory");
+		float Worth(double share) {
+			AdvancedTuning.Override("WarFactories=" + share.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			BuildPlanner.Plan plan = new(Empire.Refresh(us));
+			Assert.True(plan.BuildsArmy(ours));
+			return plan.WorthOf(Empire.Of(us)[ours], factory);
+		}
+		float plain = Worth(0), half = Worth(.5), all = Worth(1);
+		Assert.True(plain > 0, $"{plain}");
+		Assert.True(half > 2 * plain && all > 3 * plain && all > 1.5f * half, $"{plain}, {half}, {all}");
+		// With the enemy at the gates soldiers come first.
+		for (int i = 0; i < 3; ++i) {
+			gameData.SpawnUnit(them, Unit("Swordsman"), ours.location.neighbors.Values.First(t => t.IsLand() && !t.HasCity() && t.unitsOnTile.All(u => u.owner == them)));
+		}
+		Assert.Equal(Worth(0), Worth(1));
 	}
 
 	////////////////////////////////////////////////////////////////////////

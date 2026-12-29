@@ -45,6 +45,7 @@ namespace C7Engine.AI.Advanced {
 		public const string LandEarlyKnob = "LandEarly";
 		public const string GranariesKnob = "Granaries";
 		public const string SpareShieldKnob = "SpareShield";
+		public const string WarFactoriesKnob = "WarFactories";
 
 		public const string CommerceWorthKnob = "CommerceWorth";
 
@@ -148,27 +149,14 @@ namespace C7Engine.AI.Advanced {
 				plans.AddOrUpdate(empire.player, plan);
 			}
 			int cost = empire.player.ShieldCost(building);
-			plan.landShare = (float)AdvancedTuning.Get(empire.player, LandTechKnob);
-			plan.beyond = building.culturePerTurn > 0 && AdvancedTuning.Get(empire.player, LandOnceKnob) >= .5 ? plan.CultureAtHand() : null;
+			plan.landCounts = false;
 			float worth = empire.cities.Where(c => !c.Has(b => b == building)).Sum(c => Math.Max(0, plan.WorthOf(c, building) - cost));
-			plan.landShare = 1;
-			plan.beyond = null;
+			plan.landCounts = true;
 			return worth;
 		}
 
-		// Whether the tech for a building with culture counts only the land that
-		// it brings beyond what the buildings we know already would: a Temple
-		// pushes the borders out as well as a Library or a Colosseum. Counting
-		// all of it, Literature and Construction came before a better
-		// government, and we left Despotism thirty turns late.
-		public const string LandOnceKnob = "LandOnce";
-
-		// How much of LandWorth counts for the techs that bring buildings with
-		// culture: at all of it, those came before a better government.
-		public const string LandTechKnob = "LandTech";
 		public const string PayCareKnob = "PayCare";
 		public const string SettlerTurnsKnob = "SettlerTurns";
-		public const string PurseTurnsKnob = "PurseTurns";
 
 		// The defenders a city wants. Neighbours at peace seldom strike first
 		// with more than a unit or two, and a city only bandits come to needs
@@ -183,10 +171,10 @@ namespace C7Engine.AI.Advanced {
 			private readonly float commerceWorth;
 			private readonly float freeing;
 			private readonly float landWorth;
-			internal float landShare = 1;
-			// The buildings whose culture is to be had anyway, when valuing
-			// another's tech.
-			internal List<Building> beyond;
+			// Not for the techs that bring buildings with culture: with it,
+			// Literature and Construction came before a better government, and we
+			// left Despotism thirty turns late.
+			internal bool landCounts = true;
 			public readonly WarPlanner.Needs war;
 			// How good what each city builds is for its shields.
 			public readonly Dictionary<City, float> scores = new();
@@ -196,8 +184,6 @@ namespace C7Engine.AI.Advanced {
 			private int guardsWanted;
 			private int attackersWanted, siegeWanted, escortsWanted;
 			private int soldiersAffordable;
-			// What a shield's worth of soldiers beyond those is worth.
-			private readonly float arsenal;
 			private int shipsWanted;
 			// The units of our own kind being built, that may start our golden
 			// age.
@@ -234,7 +220,6 @@ namespace C7Engine.AI.Advanced {
 				landWorth = LandWorth(player, empire.turn);
 				FindGrowingBorders();
 				war = WarPlanner.NeedsOf(empire);
-				arsenal = Conquest.ArsenalWorth(player);
 				workersNeeded = WorkersWanted();
 				workersWanted = workersNeeded - AtWork;
 				gaps = Garrisons.On(player) ? FindGaps() : null;
@@ -379,14 +364,8 @@ namespace C7Engine.AI.Advanced {
 				(int total, int free, int cost) = empire.Support;
 				int perUnit = Math.Max(1, player.government?.unitCost ?? 1);
 				double share = AdvancedTuning.Get(player, war.urgency >= WarPlanner.Urgency.Preparing ? WarArmyShareKnob : ArmyShareKnob);
-				if (arsenal > 0) {
-					share = Math.Max(share, Conquest.ArsenalShare);
-				}
 				int commerce = empire.cities.Sum(c => c.commerce);
-				// Gold that lies idle may go into their pay, over so many turns.
-				int purse = AdvancedTuning.GetInt(player, PurseTurnsKnob);
-				float idle = purse > 0 ? Math.Max(0, player.gold - 2 * BudgetPlanner.Reserve(player, empire.gameData)) / (float)purse : 0;
-				soldiersAffordable = free + (int)((commerce * share + idle) / perUnit) - total;
+				soldiersAffordable = free + (int)(commerce * share / perUnit) - total;
 				freeUnits = free - total;
 				// Attackers who stand in for guards aren't with the army.
 				int posted = gaps == null || AdvancedTuning.Get(player, PostedKnob) < .5 ? 0 : player.units.Count(u => Empire.IsAttacker(u.unitType) && Garrisons.HasPost(u));
@@ -911,7 +890,7 @@ namespace C7Engine.AI.Advanced {
 					List<CityBuilding> have = c.city.EffectiveBuildings();
 					int before = City.ProductionBonusPercent(have);
 					int after = City.ProductionBonusPercent(new(have) { new CityBuilding { building = b } });
-					gain += c.shields * 100f / (100 + before) * (after - before) / 100f;
+					gain += c.shields * 100f / (100 + before) * (after - before) / 100f * ShieldWorth(c);
 				}
 				if (b.reducesCorruption && !c.city.capital) {
 					gain += CorruptionSaved(c);
@@ -955,6 +934,20 @@ namespace C7Engine.AI.Advanced {
 					return 0;
 				}
 				return (gain - Upkeep(b)) * horizon;
+			}
+
+			// What a shield more a turn is worth in the city. One that builds the
+			// army makes soldiers of it (or armies, with the Military Academy), so
+			// a Factory brings what they are worth: counted as plain shields, it
+			// waited until no more of them were wanted. (On Deity a quarter of our
+			// strong cities had one forty turns after we learnt to build them;
+			// measured with tools/ai-ladder.)
+			private float ShieldWorth(CityFacts c) {
+				float share = (float)AdvancedTuning.Get(player, WarFactoriesKnob);
+				if (share <= 0 || war.urgency == WarPlanner.Urgency.Peace || !armyCities.Contains(c.city) || c.SoldiersNear > 0) {
+					return 1;
+				}
+				return 1 + share * Math.Max(0, Math.Max(war.worth, Conquest.WorthOfAnArmysShield(player, c)) - 1);
 			}
 
 			// What less corruption and waste would bring: a building against
@@ -1111,16 +1104,8 @@ namespace C7Engine.AI.Advanced {
 			// it, soldiers and all (see CultureFlip: the chance goes by the
 			// two civs' totals), and pushes the borders out.
 			private float CultureGain(CityFacts c, Building b) {
-				float land = LandGain(c, b);
-				if (land > 0 && beyond != null) {
-					land = Math.Max(0, land - beyond.Where(x => !c.Has(h => h == x)).Select(x => LandGain(c, x)).DefaultIfEmpty(0).Max());
-				}
-				return b.culturePerTurn * (float)AdvancedTuning.Get(player, CultureWorthKnob) + landShare * land;
+				return b.culturePerTurn * (float)AdvancedTuning.Get(player, CultureWorthKnob) + (landCounts ? LandGain(c, b) : 0);
 			}
-
-			// The buildings with culture that any of our cities may build.
-			internal List<Building> CultureAtHand() => gameData.Buildings.Where(b => b.culturePerTurn > 0 && !b.IsGreatWonder() && !b.isSmallWonder && !b.isCenterOfEmpire
-				&& (b.requiredTech == null || player.knownTechs.Contains(b.requiredTech.id)) && b.requiredGovernment == null).ToList();
 
 			// The land the borders would grow over sooner than without the
 			// building. It counts for Domination as much as a conquered
@@ -1299,9 +1284,6 @@ namespace C7Engine.AI.Advanced {
 					}
 					if (army > 0) {
 						worth = Math.Max(worth, army * part * player.ShieldCost(u));
-					}
-					if (free && u == attacker) {
-						worth = Math.Max(worth, plan.arsenal * player.ShieldCost(u));
 					}
 					return (worth, 0);
 				}

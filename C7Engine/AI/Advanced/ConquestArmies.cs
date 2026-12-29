@@ -292,6 +292,11 @@ namespace C7Engine.AI.Advanced {
 			return rank is 0 or > 3 ? 0 : (b.allowsLargerArmies ? PentagonWorth : EpicWorth) * cost;
 		}
 
+		// What a shield is worth in the city that makes the armies, while we may
+		// have more of them.
+		internal static float WorthOfAnArmysShield(Player us, CityFacts c) =>
+			On(us) && WithArmies(us) && us.CanSupportAnotherArmy() && c.Has(b => b.allowsBuildArmy) ? ArmyUnitWorth : 0;
+
 		public const string ArmyGoldKnob = "ArmyGold";
 
 		// The town making an army that gold is to finish: only the one with the

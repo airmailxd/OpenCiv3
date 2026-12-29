@@ -5,37 +5,13 @@ using C7Engine.AI.UnitAI;
 using C7GameData;
 
 namespace C7Engine.AI.Advanced {
-	// The army in the long run: soldiers beyond those the next war needs, and
-	// the country on a war footing.
+	// The country on a war footing.
 	//
 	// UNVERIFIED: the numbers here are the AI's judgement, tuned in games,
 	// not Civ3's rules.
 	internal static partial class Conquest {
-		public const string ArsenalKnob = "Arsenal";
 		public const string MobilizesKnob = "Mobilizes";
 		public const string FootingKnob = "Footing";
-
-		// Before this turn the land and the towns come first.
-		private const int ArsenalFrom = 200;
-		// The share of the commerce that may go into keeping such an army.
-		internal const float ArsenalShare = .25f;
-
-		// What a shield is worth that goes into more soldiers than the plan asks
-		// for, while a rival holds land we could march on: more the stronger the
-		// strongest of them is beside us. Without it our army stayed as it was
-		// when there was nobody it could beat at once. In several games lost
-		// against Emperor's AIs we made more shields than the biggest rival for
-		// fifty turns and longer, and spent them on more buildings, until it
-		// had taken everyone else (seen with tools/ai-ladder).
-		internal static float ArsenalWorth(Player us) {
-			float worth = On(us) ? (float)AdvancedTuning.Get(us, ArsenalKnob) : 0;
-			if (worth <= 0 || Turn < ArsenalFrom) {
-				return 0;
-			}
-			float strongest = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated && Within(us, p).Count > 0)
-				.Select(p => (float)p.CalculateMilitaryStrength()).DefaultIfEmpty(0).Max();
-			return strongest <= 0 ? 0 : worth * Math.Clamp(2 * strongest / Math.Max(1, us.CalculateMilitaryStrength()), .4f, 1.5f);
-		}
 
 		// The share of the shields that must go into units a war footing makes
 		// cheaper before we take it up.
