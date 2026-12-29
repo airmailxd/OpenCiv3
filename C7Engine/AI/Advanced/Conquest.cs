@@ -160,6 +160,8 @@ namespace C7Engine.AI.Advanced {
 			// The civ to conquer after those we fight now, if that is soon (see
 			// LookAhead).
 			public Player next;
+			// Whether that is one we can't be strong enough for soon.
+			public bool nextIsFar;
 			// The one the cities make soldiers against (see Foes).
 			public Player arming;
 			// The cities we lack for a domination victory, as of this turn (see
@@ -617,7 +619,9 @@ namespace C7Engine.AI.Advanced {
 				guns = Math.Max(guns, Math.Clamp(cities / 3, LeastBattery, MostBattery)) + us.units.Count(u => IsGun(u) && u.unitType.bombardRange < 2);
 			}
 			int escorts = empire.turn < 80 ? 1 : 1 + (int)((fighters + guns) * EscortShare(us));
-			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
+			// (A war that is long in coming leaves time to build Factories first.)
+			float patient = s.nextIsFar && !empire.atWar && foes.TrueForAll(p => p == s.next) ? (float)AdvancedTuning.Get(us, FarArmsKnob) : 1;
+			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn) * patient);
 		}
 
 		private const int LeastBattery = 8, MostBattery = 24;
@@ -810,6 +814,7 @@ namespace C7Engine.AI.Advanced {
 		private static void LookAhead(State s, Player us, GameData gameData, UnitPrototype attacker, UnitPrototype gun) {
 			Player before = s.next, later = null;
 			s.next = null;
+			s.nextIsFar = false;
 			if (s.wars.Exists(w => w.atWar)) {
 				s.lastAtWar = Turn;
 			}
@@ -830,6 +835,10 @@ namespace C7Engine.AI.Advanced {
 				// One whose land we can't get to, because of whom else stands
 				// in the way, only if there is no other.
 				float score = (near ? VictimScore(s, us, p, attacker, gun) : OverseasScore(s, us, p, attacker)) + .0001f * UpperHand(us, p);
+				// We need the soldiers against one that attacks us anyway.
+				if (races && AtWar(us, p)) {
+					score *= 1.6f;
+				}
 				if (soon && score > best) {
 					(s.next, best) = (p, score);
 				} else if (!soon && (p == before ? 1.3f : 1) * score > bestLater) {
@@ -837,6 +846,7 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			// Else the one we have to become a match for in the end.
+			s.nextIsFar = s.next == null && later != null;
 			s.next ??= later;
 			if (s.next != null && s.next != before) {
 				log.Information("{Player} arms against {Other} next, army {Force:0.00}, {Turns:0} turns to arm, {Missing:0} cities short of domination", us, s.next, Force(us, s.next), TurnsToArm(s, us, s.next, attacker), CitiesToDominate(us));

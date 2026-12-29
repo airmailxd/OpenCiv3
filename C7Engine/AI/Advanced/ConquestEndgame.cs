@@ -19,6 +19,7 @@ namespace C7Engine.AI.Advanced {
 	internal static partial class Conquest {
 		public const string ArmsRaceKnob = "ArmsRace";
 		public const string LastBlowKnob = "LastBlow";
+		public const string FarArmsKnob = "FarArms";
 
 		// Whether we always have someone to arm against: with nobody we could be
 		// strong enough for soon, the one the most is to be had from in the end

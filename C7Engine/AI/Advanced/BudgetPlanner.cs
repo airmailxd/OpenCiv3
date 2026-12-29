@@ -87,6 +87,10 @@ namespace C7Engine.AI.Advanced {
 			if (Conquest.RearmTaxes(player) is int arms and > 0) {
 				wanted = Math.Max(wanted, arms);
 			}
+			int army = Conquest.ArmyTaxes(player);
+			if (army > 0) {
+				wanted = Math.Max(wanted, army);
+			}
 			int science = Math.Min(most, 10 - luxury);
 			while (true) {
 				player.scienceRate = science;
@@ -100,7 +104,7 @@ namespace C7Engine.AI.Advanced {
 				--science;
 			}
 			if (AdvancedTuning.Get(player, ExactKnob) >= .5) {
-				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0
+				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0 && army <= 0
 					&& player.gold + fixedGold + PlayerAI.CityTaxesAndWealth(player) >= Math.Max(saving, reserve / 2));
 			}
 			player.ApplyGovernmentRateCap();
@@ -158,6 +162,7 @@ namespace C7Engine.AI.Advanced {
 		// SpendLeast for each gold is left, unless science has all it can take
 		// and the gold would only pile up.
 		public static void Spend(Player player, GameData gameData) {
+			Conquest.HurryArmy(player);
 			float least = (float)AdvancedTuning.Get(player, SpendKnob);
 			if (player.gold > 2 * Reserve(player, gameData) && player.scienceRate >= Math.Min(player.maxRate, 10 - player.luxuryRate)) {
 				least = Math.Min(least, (float)AdvancedTuning.Get(player, IdleKnob));
@@ -204,7 +209,7 @@ namespace C7Engine.AI.Advanced {
 					}
 					break;
 				}
-				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player))) {
+				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player) + Conquest.ArmyFund(player))) {
 					act();
 				}
 			}

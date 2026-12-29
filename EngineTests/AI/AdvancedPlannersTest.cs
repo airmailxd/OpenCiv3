@@ -1019,6 +1019,34 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace, Conquest.NeedsOf(Empire.Refresh(us)).urgency);
 	}
 
+	// The one of them that is at war with us comes first. And while all are too
+	// strong for long yet, soldiers may be worth less than what will make more.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheStrongRivalAtWarWithUsComesFirst(bool second) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Found(us, home, 6);
+		foreach (Player p in new[] { them, third }) {
+			us.tileKnowledge.AddTilesToKnown(FoundAt(p, home, 5, 4).location);
+			Strengthen(p, 60);
+		}
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		gameData.turn = 250;
+		AdvancedTuning.Override("ArmsRace=100");
+		await Conquest.PlayTurn(us, gameData);
+		float worth = Conquest.NeedsOf(Empire.Refresh(us)).worth;
+		AdvancedTuning.Override("ArmsRace=100,FarArms=0.5");
+		Assert.Equal(worth / 2, Conquest.NeedsOf(Empire.Of(us)).worth, .001);
+
+		Player enemy = second ? third : them;
+		DeclareWar(enemy, us, false, gameData.turn);
+		++gameData.turn;
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsNext(us, enemy));
+		Assert.Equal(worth, Conquest.NeedsOf(Empire.Refresh(us)).worth, .001);
+	}
+
 	// A few cities short of a domination victory, less of an edge will do.
 	[Theory]
 	[InlineData(66, true)]
@@ -1203,6 +1231,29 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.All(Worth(army), w => Assert.Equal(0, w));
 		Station(ours.location, "Cavalry", 8);
 		Assert.True(Conquest.WorthForArmies(Empire.Refresh(us), Empire.Of(us)[best], army) > 0);
+	}
+
+	// Gold finishes the army that the Academy's town is at, and taxes are raised
+	// until there is enough of it.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(1, true)]
+	public void GoldFinishesAnArmy(int share, bool expected) {
+		(City ours, City _) = AtWarNear(6, 4, "Spearman", 1);
+		FoundMore(8);
+		Govern("Republic");
+		ours.AddBuilding(gameData.Buildings.First(b => b.allowsBuildArmy));
+		ours.SetItemBeingProduced(Unit("Army"));
+		ours.SetStoredShields(20);
+		AdvancedTuning.Override("ArmyGold=" + share);
+		us.gold = 100;
+		Assert.Equal(expected, Conquest.ArmyTaxes(us) > 0);
+		BudgetPlanner.Spend(us, gameData);
+		Assert.False(ours.hurriedThisTurn);
+		us.gold = 2000;
+		Assert.Equal(0, Conquest.ArmyTaxes(us));
+		BudgetPlanner.Spend(us, gameData);
+		Assert.Equal(expected, ours.hurriedThisTurn);
 	}
 
 	////////////////////////////////////////////////////////////////////////
