@@ -24,6 +24,7 @@ namespace C7Engine.AI.Advanced {
 		public const string StrikesKnob = "Strikes";
 		public const string StrikeOddsKnob = "StrikeOdds";
 		public const string HuntKnob = "Hunt";
+		public const string AfootKnob = "HuntAfoot";
 		public const string BlitzKnob = "Blitz";
 		public const string BatteryKnob = "Battery";
 
@@ -221,10 +222,10 @@ namespace C7Engine.AI.Advanced {
 		// The fast soldiers with nothing better to do: those with no target yet,
 		// and those still gathering for one.
 		// (With nobody to fight, the army isn't in the pool.)
-		private static List<MapUnit> Strikers(State s, Player us) => (s.pool.Count == 0 && s.stacks.Count == 0 ? us.units.Where(u => u.location?.cityAtTile?.owner == us && !Garrisons.HasPost(u))
+		private static List<MapUnit> Strikers(State s, Player us, bool afoot = false) => (s.pool.Count == 0 && s.stacks.Count == 0 ? us.units.Where(u => u.location?.cityAtTile?.owner == us && !Garrisons.HasPost(u))
 				: s.pool.Concat(s.stacks.Where(k => k.phase == Phase.Muster).SelectMany(k => k.units)))
-			.Where(u => PlayerAI.IsStillOurs(u, us) && IsFighter(u) && !u.IsLoaded() && u.MaxMovementPoints() > 1 && u.movementPoints.canMove && u.CanAttackAgainThisTurn() && !tried.Contains(u)
-				&& Health(u) >= ReadyHealth(us) && !IsFilling(s, u)).ToList();
+			.Where(u => PlayerAI.IsStillOurs(u, us) && IsFighter(u) && !u.IsLoaded() && (afoot || u.MaxMovementPoints() > 1) && u.movementPoints.canMove && u.CanAttackAgainThisTurn() && !tried.Contains(u)
+				&& Health(u) >= ReadyHealth(us) && !IsFilling(s, u) && !IsRearming(s, u)).ToList();
 
 		// The siege engines that fire over two tiles and haven't fired yet, with
 		// nothing better to do: they too come by rail and fire the same day, from
@@ -452,8 +453,13 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			int attacks = 0, kills = 0;
+			// Soldiers on foot can't come back the same day: they need better
+			// odds. (Left alone, the enemy picks off those on their way to the
+			// others one by one: seven Swordsmen in three turns of one war; seen
+			// with tools/ai-ladder.)
+			float afoot = (float)AdvancedTuning.Get(us, AfootKnob);
 			foreach ((Tile tile, int _) in tiles.OrderBy(t => t.distance).ThenBy(t => t.tile.Id.ToString())) {
-				List<MapUnit> free = Strikers(s, us);
+				List<MapUnit> free = Strikers(s, us, afoot > 0);
 				if (free.Count == 0) {
 					break;
 				}
@@ -462,7 +468,7 @@ namespace C7Engine.AI.Advanced {
 				List<MapUnit> able = free.Where(u => ways.Reaches(u)).ToList();
 				for (int i = 0; i < MostHunters && HasEnemy(us, tile); ++i) {
 					// One that can ride home after it, if there is a choice.
-					MapUnit best = able.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u)).Select(u => (u, chance: Chance(u, tile))).Where(x => LikelyEnough(x.u, x.chance, x.u.IsArmy() ? ArmyOdds(us) : least))
+					MapUnit best = able.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u)).Select(u => (u, chance: Chance(u, tile))).Where(x => LikelyEnough(x.u, x.chance, x.u.IsArmy() ? ArmyOdds(us) : x.u.MaxMovementPoints() > 1 ? least : Math.Max(least, afoot)))
 						.OrderByDescending(x => Precedence(us, x.u, x.chance) + (ways.Reaches(x.u, 1) ? .05f : 0)).ThenBy(x => x.u.id.ToString()).FirstOrDefault().u;
 					if (best == null) {
 						break;

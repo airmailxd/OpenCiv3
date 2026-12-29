@@ -37,6 +37,8 @@ namespace AiLadder;
 //   --events FILE      append the Advanced civ's wars, captures and so on,
 //                      and the units taken from it without a fight
 //   --settlers FILE    append what each of its settlers is about, every turn
+//   --soldiers FILE    append where each of its soldiers is, how hurt and on
+//                      what errand, every turn
 //   --fights FILE      append every fight the Advanced civ has with another
 //   --save FILE        write the game as it ended, to a .json that the game
 //                      loads like any other of its saves
@@ -166,10 +168,13 @@ public static class Program {
 				LookAbout();
 				CountMade();
 				TryOutWonder(turn);
+				Give(turn);
 				if (Option("golden") == turn.ToString()) {
 					advanced.StartGoldenAge(gameData, "To see what it would be worth.");
 				}
 				LogSettlers();
+				LogSoldiers();
+				CheckWork(turn);
 				if (turn % every == 0 || gameData.gameOver) {
 					LogState();
 					LogCities();
@@ -203,6 +208,52 @@ public static class Program {
 				at.SetStoredShields(0);
 			} else if (turn == int.Parse(to)) {
 				at.AddBuilding(gameData.Buildings.Find(b => b.name == name) ?? throw new ArgumentException($"No wonder {name}"));
+			}
+		}
+
+		// What things are worth to the Advanced civ: "T:Swordsman*10,Library*4,
+		// gold*600,tech*1,shields*300" gives it those at turn T. Soldiers come in
+		// the two towns nearest to a rival's, settlers and workers in the four
+		// biggest, buildings in the biggest without them, a tech is the cheapest it
+		// may learn next.
+		private void Give(int turn) {
+			if (Option("gift")?.Split(':', 2) is not [string when, string what] || when != turn.ToString()) {
+				return;
+			}
+			List<City> rivals = civs.Where(p => p != advanced && !p.defeated).SelectMany(p => p.cities).ToList();
+			int ToRival(City c) => rivals.Where(o => o.location.continent == c.location.continent).Select(o => o.location.DistanceTo(c.location)).DefaultIfEmpty(999).Min();
+			foreach (string part in what.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+				string[] item = part.Split('*', 2);
+				int count = item.Length > 1 ? int.Parse(item[1]) : 1;
+				List<City> biggest = advanced.cities.OrderByDescending(c => c.residents.Count).ThenBy(c => c.id.ToString()).ToList();
+				if (count <= 0 || biggest.Count == 0) {
+					continue;
+				}
+				if (item[0] == "gold") {
+					advanced.gold += count;
+				} else if (item[0] == "tech") {
+					for (int i = 0; i < count; ++i) {
+						Tech next = gameData.techs.Where(t => !advanced.knownTechs.Contains(t.id) && t.Prerequisites.All(p => advanced.knownTechs.Contains(p.id)))
+							.OrderBy(t => t.Cost).ThenBy(t => t.id.ToString()).FirstOrDefault();
+						if (next != null) {
+							advanced.AcquireTech(gameData, next);
+						}
+					}
+				} else if (item[0] == "shields") {
+					foreach (City c in biggest) {
+						c.SetStoredShields(c.shieldsStored + count / biggest.Count);
+					}
+				} else if (gameData.unitPrototypes.Find(u => u.name == item[0]) is UnitPrototype unit) {
+					List<City> towns = unit.attack + unit.defense + unit.bombard > 0 ? advanced.cities.OrderBy(ToRival).ThenBy(c => c.id.ToString()).Take(2).ToList() : biggest.Take(4).ToList();
+					for (int i = 0; i < count; ++i) {
+						towns[i % towns.Count].AddUnit(unit, gameData);
+					}
+				} else {
+					Building building = gameData.Buildings.Find(b => b.name == item[0]) ?? throw new ArgumentException($"No unit or building {item[0]}");
+					foreach (City c in biggest.Where(c => !c.constructed_buildings.Exists(b => b.building == building)).Take(count)) {
+						c.AddBuilding(building);
+					}
+				}
 			}
 		}
 
@@ -460,6 +511,7 @@ public static class Program {
 				["turn"] = gameData.turn,
 				["ours"] = attacker.owner == advanced,
 				["enemy"] = (attacker.owner == advanced ? defender : attacker).owner.civilization?.name,
+				["unit"] = our.id.ToString(),
 				["attacker"] = attacker.unitType.name,
 				["defender"] = defender.unitType.name,
 				["city"] = city?.name,
@@ -740,6 +792,23 @@ public static class Program {
 			File.AppendAllLines(path, rows);
 		}
 
+		// Where the Advanced civ's soldiers are, for --soldiers: one line a turn
+		// with [id, type, x, y, hit points, most, errand (or the AI that moves
+		// it), tiles to its goal, in one of our cities, on a post, moves left]
+		// for each that can attack, fire or cover others.
+		private void LogSoldiers() {
+			if (Option("soldiers") is not string path) {
+				return;
+			}
+			List<object[]> units = new();
+			foreach (MapUnit u in advanced.units.Where(u => u.location != null && u.location != Tile.NONE && Empire.IsSoldier(u.unitType))) {
+				Tile goal = C7Engine.AI.Advanced.Conquest.GoalOf(u);
+				units.Add([u.id.ToString(), u.unitType.name, u.location.XCoordinate, u.location.YCoordinate, u.hitPointsRemaining, u.maxHitPoints,
+					C7Engine.AI.Advanced.Conquest.ErrandOf(u) ?? (Garrisons.HasPost(u) ? null : u.currentAI?.GetType().Name), goal == null ? -1 : goal.DistanceTo(u.location), u.location.cityAtTile?.owner == advanced ? 1 : 0, Garrisons.HasPost(u) ? 1 : 0, Round(u.movementPoints.remaining)]);
+			}
+			File.AppendAllLines(path, [JsonSerializer.Serialize(new Dictionary<string, object> { ["seed"] = seed, ["turn"] = gameData.turn, ["units"] = units })]);
+		}
+
 		// The same citizens placed by the older rules and by CitizenPlanner, at
 		// the same rates.
 		private void ComparePlacements(string path) {
@@ -783,6 +852,23 @@ public static class Program {
 				rows.Add(JsonSerializer.Serialize(row));
 			}
 			File.AppendAllLines(path, rows);
+		}
+
+		// Finds tiles and citizens that don't agree on who works where, for
+		// --check: a city's governor may wait forever on one of those.
+		private readonly HashSet<Tile> disputed = new();
+
+		private void CheckWork(int turn) {
+			if (Option("check") is not string path) {
+				return;
+			}
+			foreach (Tile t in gameData.map.tiles) {
+				if (t.personWorkingTile is not CityResident r) {
+					disputed.Remove(t);
+				} else if ((r.tileWorked != t || !r.city.residents.Contains(r)) && disputed.Add(t)) {
+					File.AppendAllText(path, $"{turn}: {t.XCoordinate},{t.YCoordinate} is worked by {r.nationality?.name} {r.citizenType.SingularName} of {r.city.name} ({r.city.owner}, size {r.city.residents.Count}, {r.city.resisters} resisting, citizen {r.city.residents.IndexOf(r)}), who works {(r.tileWorked == Tile.NONE ? "none" : $"{r.tileWorked?.XCoordinate},{r.tileWorked?.YCoordinate}")}\n");
+				}
+			}
 		}
 
 		private static double Round(double value) => Math.Round(value, 1);

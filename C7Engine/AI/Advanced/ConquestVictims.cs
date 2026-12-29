@@ -24,7 +24,23 @@ namespace C7Engine.AI.Advanced {
 
 		private static bool ByArmy(Player us) => AdvancedTuning.Get(us, ByArmyKnob) >= .5;
 
-		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us);
+		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us) * Restless(us);
+
+		public const string PushKnob = "Push";
+		public const string RestlessKnob = "Restless";
+		// The least of the usual edge that will do, however long the army has
+		// stood idle.
+		private const float LeastRestless = .6f;
+
+		// How much of the usual edge will do for an army with nothing to attack:
+		// it costs its upkeep and gets old while it waits for better odds. (From
+		// turn 200 on, a third of our attackers stood idle beside a last
+		// neighbour a little too strong for us, and by turn 230 it had better
+		// weapons; measured with tools/ai-ladder on Demigod.)
+		private static float Restless(Player us) {
+			float less = (float)AdvancedTuning.Get(us, RestlessKnob);
+			return less <= 0 ? 1 : Math.Max(LeastRestless, 1 - less * states.GetOrCreateValue(us).idleLately);
+		}
 
 		public const string ProtectorsKnob = "MindProtectors";
 		// The share of a protector's army that counts when it has no city on
@@ -119,6 +135,10 @@ namespace C7Engine.AI.Advanced {
 		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) =>
 			ByArmy(us) ? TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1) : TooStrong(us, them);
 
+		// Whether we may want to attack it within the twenty turns a deal lasts.
+		public static bool MayTurnOn(Player us, Player them) => On(us)
+			&& (IsVictim(us, them) || IsNext(us, them) || !TooStrong(us, them) && Within(us, them).Exists(c => Distance(us, c) <= MaxDistance));
+
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
 
 		// Whom the army is built up against: a victim or, with none, the one we
@@ -151,7 +171,7 @@ namespace C7Engine.AI.Advanced {
 			List<float> strengths = near.Take(6).Select(x => GarrisonOf(s, us, x.city)).Where(g => g.Count > 0).Select(g => g.Average(d => d.strength)).ToList();
 			float quality = strengths.Count == 0 ? 1.5f : Math.Clamp(attacker.attack * UsualBonus / Math.Max(.5f, strengths.Average()), .3f, 3);
 			float cities = 5.5f * MathF.Log(Math.Clamp(force, .2f, 5)) + 5 * MathF.Log(near.Count + 1) + 2 * MathF.Log(quality) - 11;
-			cities = Math.Clamp(cities, .25f, near.Count) + near.Sum(x => LibraryWorth(us, x.city)) / CitizensACity;
+			cities = Math.Clamp(cities, .25f, near.Count) + near.Sum(x => PrizesOf(us, x.city)) / CitizensACity;
 			float biggest = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).Max(SizeOf), size = SizeOf(them) / Math.Max(1, biggest);
 			return cities * (1 + (float)AdvancedTuning.Get(us, RunawayKnob) * size * size) * Nearness(us, near) * near.Average(x => HomeWeight(us, x.city)) * MathF.Pow(.97f, Math.Min(turns, 100));
 		}

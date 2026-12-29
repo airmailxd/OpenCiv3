@@ -2715,10 +2715,14 @@ namespace C7GameData {
 		}
 
 		// See https://forums.civfanatics.com/threads/everything-about-corruption-c3c-edition.76619/
-		internal float CalculateDistanceCorruption(GameData gameData, int numAntiCorruptionBuildings) {
+		// another: a city that would be one more centre of the empire.
+		internal float CalculateDistanceCorruption(GameData gameData, int numAntiCorruptionBuildings, City another = null) {
 			float maxD = (location.map.numTilesWide + location.map.numTilesTall) / 4;
 
 			float distanceToPalace = owner.citiesWithCorruptionWonders.Min(x => location.RankDistanceTo(x.location));
+			if (another != null) {
+				distanceToPalace = Math.Min(distanceToPalace, location.RankDistanceTo(another.location));
+			}
 			if (owner.government.corruptionType == Government.CorruptionType.Communal) {
 				distanceToPalace = maxD / 4;
 			}

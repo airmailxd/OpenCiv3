@@ -58,6 +58,23 @@ public class CityGovernorTest : IClassFixture<SaveGameFixture>, System.IDisposab
 
 	private static int Entertainers(City city) => city.residents.Count(r => !r.citizenType.IsDefaultCitizen && r.citizenType.Luxuries > 0);
 
+	// A resister who is still listed on a tile can't be taken off it to calm
+	// the city. The governor once tried for ever.
+	[Fact]
+	public void TheGovernorLeavesAResisterListedOnATile() {
+		(Player player, City city) = MakeCity();
+		CityResident resister = city.residents[^1];
+		city.resisters = 1;
+		city.RecalculateCitizenMoods(gameData);
+		MakeWarWeary(gameData, player, city);
+		foreach (Tile t in city.GetWorkableTiles().Where(t => t.personWorkingTile == null)) {
+			t.personWorkingTile = resister;
+		}
+		Assert.True(System.Threading.Tasks.Task.Run(() => Civ3Citizens.Manage(gameData, city, everyone: true)).Wait(System.TimeSpan.FromSeconds(20)));
+		Assert.Equal(City.Mood.Happy, city.RecalculateCitizenMoods(gameData));
+		Assert.Equal(Tile.NONE, resister.tileWorked);
+	}
+
 	// Civ3's weights (see Civ3Citizens): shields count four times as much as
 	// food in a city that grows, and less than food under "emphasize food".
 	[Fact]

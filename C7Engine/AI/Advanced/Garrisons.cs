@@ -37,6 +37,8 @@ namespace C7Engine.AI.Advanced {
 		public const string SurplusKnob = "LetGoSurplus";
 		public const string AheadKnob = "GuardsAhead";
 		public const string CareKnob = "GuardCare";
+		public const string FreeKnob = "FreeSoldiers";
+		public const string BareKnob = "BareInterior";
 
 		public static bool On(Player player) => BuildPlanner.On(player) && AiExperiments.Has(player, Switch);
 
@@ -157,11 +159,18 @@ namespace C7Engine.AI.Advanced {
 			}
 
 			// Those in a city that needs them stay.
-			List<(Gap gap, bool empty)> gaps = new();
+			// Any soldier may fill it, or no attacker.
+			List<(Gap gap, bool empty, bool any)> gaps = new();
 			int modern = LeastDefence(empire);
 			(int army, int armyLeast) = Conquest.EscortsMissing(player);
 			int lent = 0;
-			bool relieve = AdvancedTuning.Get(player, RelieveKnob) >= .5, seconds = AdvancedTuning.Get(player, SecondStandInKnob) >= .5, careful = IsCareful(player);
+			bool relieve = AdvancedTuning.Get(player, RelieveKnob) >= .5, careful = IsCareful(player);
+			// While there is someone to conquer the attackers hold only cities
+			// with no one else in them, or with the enemy near. (Of 20 Swordsmen
+			// given to it on turn 96 the AI kept 5 as second guards or beside a
+			// Warrior for the next 30 turns; measured with tools/ai-ladder.)
+			bool spared = AdvancedTuning.Get(player, FreeKnob) >= .5 && Conquest.Victim(player) != null;
+			bool seconds = !spared && AdvancedTuning.Get(player, SecondStandInKnob) >= .5;
 			// The army's defenders that no stack has called.
 			List<MapUnit> resting = relieve ? Conquest.IdleEscorts(player) : [];
 			foreach (CityFacts c in empire.cities) {
@@ -203,7 +212,8 @@ namespace C7Engine.AI.Advanced {
 				}
 				for (int i = have; i < wanted; ++i) {
 					// The last to be missed is the first an attacker stands in for.
-					gaps.Add((new Gap(tile, least, GapWorth(c, i, standIns), wanted - 1 - i < attackers.Count ? attackers[wanted - 1 - i] : 0), have + standIns == 0));
+					gaps.Add((new Gap(tile, least, GapWorth(c, i, standIns), wanted - 1 - i < attackers.Count ? attackers[wanted - 1 - i] : 0), have + standIns == 0,
+						!spared || have + standIns == 0 || c.SoldiersNear > 0));
 				}
 				// One more waits for the settler the city is making.
 				if (c.city.itemBeingProduced is UnitPrototype { isSettler: true } settler && BuildPlanner.Plan.TurnsToSpare(c, settler.populationCost) <= EscortWaits) {
@@ -213,7 +223,7 @@ namespace C7Engine.AI.Advanced {
 						plan.posts[waiting] = tile;
 						plan.waiting.Add(waiting);
 					} else {
-						gaps.Add((new Gap(tile, 1, FirstGuardWorth), false));
+						gaps.Add((new Gap(tile, 1, FirstGuardWorth), false, !spared));
 					}
 				}
 			}
@@ -224,7 +234,8 @@ namespace C7Engine.AI.Advanced {
 				if (s.currentAI is not SettlerAI { data: { goal: SettlerAIData.SettlerGoal.BUILD_CITY, escort: null } data } || data.destination == null || data.destination == Tile.NONE || s.IsLoaded()) {
 					continue;
 				}
-				MapUnit near = free.Concat(plan.waiting).Where(u => u.location.continent == s.location.continent && u.location.DistanceTo(s.location) <= EscortDistance && u.movementPoints.canMove)
+				MapUnit near = free.Concat(plan.waiting).Where(u => u.location.continent == s.location.continent && u.location.DistanceTo(s.location) <= EscortDistance && u.movementPoints.canMove
+						&& !(spared && Empire.IsAttacker(u.unitType)))
 					.OrderBy(StandsIn).ThenBy(u => u.location.DistanceTo(s.location)).ThenBy(u => u.id.ToString()).FirstOrDefault();
 				if (near != null) {
 					free.Remove(near);
@@ -235,7 +246,7 @@ namespace C7Engine.AI.Advanced {
 					near.currentAI = new EscortAI(new EscortAIData { unitToEscort = s });
 					data.escort = near;
 				} else {
-					gaps.Add((new Gap(data.port?.location ?? data.destination, 1, FirstGuardWorth), true));
+					gaps.Add((new Gap(data.port?.location ?? data.destination, 1, FirstGuardWorth), true, !spared));
 				}
 			}
 
@@ -243,7 +254,7 @@ namespace C7Engine.AI.Advanced {
 			// the cities with no one in them, then to relieve an attacker, then
 			// to the army.
 			bool toArmy = lent >= army;
-			foreach ((Gap gap, bool empty) in gaps.OrderByDescending(g => g.empty).ThenByDescending(g => relieve && g.gap.frees > 0).ThenByDescending(g => g.gap.worth)) {
+			foreach ((Gap gap, bool empty, bool any) in gaps.OrderByDescending(g => g.empty).ThenByDescending(g => relieve && g.gap.frees > 0).ThenByDescending(g => g.gap.worth)) {
 				if (!empty && !toArmy && !(relieve && gap.frees > 0)) {
 					toArmy = true;
 					foreach (MapUnit u in free.Where(u => !StandsIn(u) && u.unitType.defense >= armyLeast).OrderByDescending(u => u.unitType.defense).ThenBy(u => u.id.ToString()).Take(army - lent).ToList()) {
@@ -252,8 +263,8 @@ namespace C7Engine.AI.Advanced {
 						++lent;
 					}
 				}
-				MapUnit best = Nearest(free, gap, gap.least) ?? (gap.least > 1 && empty ? Nearest(free, gap, 2) ?? Nearest(free, gap, 1) : null);
-				if ((empty || gap.frees > 0) && (best == null || StandsIn(best)) && gap.tile.cityAtTile?.owner == player && Nearest(resting, gap, gap.least) is MapUnit escort) {
+				MapUnit best = Nearest(free, gap, gap.least, any) ?? (gap.least > 1 && empty ? Nearest(free, gap, 2, any) ?? Nearest(free, gap, 1, any) : null);
+				if ((empty || gap.frees > 0) && (best == null || StandsIn(best)) && gap.tile.cityAtTile?.owner == player && Nearest(resting, gap, gap.least, any) is MapUnit escort) {
 					best = escort;
 					resting.Remove(escort);
 				}
@@ -306,11 +317,11 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
-		private static MapUnit Nearest(List<MapUnit> free, Gap gap, int least) {
+		private static MapUnit Nearest(List<MapUnit> free, Gap gap, int least, bool any) {
 			MapUnit best = null;
 			float bestTurns = MaxTurnsAway;
 			foreach (MapUnit u in free) {
-				if (u.location.continent != gap.tile.continent || u.unitType.defense < least) {
+				if (u.location.continent != gap.tile.continent || u.unitType.defense < least || !any && Empire.IsAttacker(u.unitType)) {
 					continue;
 				}
 				float turns = u.location.DistanceTo(gap.tile) / (float)Math.Max(1, u.MaxMovementPoints());
@@ -340,12 +351,29 @@ namespace C7Engine.AI.Advanced {
 			if (n > 0) {
 				return (Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob))), true);
 			}
+			if (IsSafe(c)) {
+				return (0, false);
+			}
 			float danger = Danger(c);
 			if (danger >= .3f) {
 				return (AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy || Wary(c) > 0 && c.MenaceDistance <= CloseBy ? 2 : 1, true);
 			}
 			return (c.BanditsNear >= 3 ? 2 : 1, danger >= .1f);
 		}
+
+		// Whether the city does without a guard: he would cost gold and please no
+		// one, and everyone else lives far away. (Under a Republic a fifth of
+		// our trade went into soldiers' and workers' pay between turns 120 and
+		// 160; measured with tools/ai-ladder.)
+		private static bool IsSafe(CityFacts c) {
+			int far = AdvancedTuning.GetInt(c.empire.player, BareKnob);
+			return far > 0 && c.RivalDistance > far && c.EnemyDistance > InReach && c.EnemiesNear == 0 && c.empire.player.government is Government g && g.unitCost > 0 && g.militaryPoliceLimit == 0
+				&& c.empire.Support is var (total, free, _) && total + FewUnits > free;
+		}
+
+		// With so few units short of those kept for free it is still so: else the
+		// guards let go today would be missed tomorrow.
+		private const int FewUnits = 6;
 
 		private const int CloseBy = 5, InReach = 10;
 

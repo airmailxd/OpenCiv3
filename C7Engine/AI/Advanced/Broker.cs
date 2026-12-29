@@ -421,6 +421,7 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		public const string CreditKnob = "Credit";
+		public const string RuleCreditKnob = "RuleCredit";
 		// The most of what we could take in, with no science, that goes to
 		// pay for techs over time.
 		private const float MostCredit = .4f;
@@ -442,11 +443,16 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// Whether we still pay them for a tech: we don't get out of a debt by
-		// going to war. (The gold a turn we give for a luxury ends with the
-		// luxury.)
-		public static bool Owes(Player us, Player them) => TryGetRelationship(us, them, out PlayerRelationship r)
-			&& r.multiTurnDeals.Where(d => d.dealDetails == DealDetails.Outbound && d.dealSubType == DealSubType.GoldPerTurn).Sum(d => d.goldPerTurn)
-				> r.multiTurnDeals.Count(d => d.dealDetails == DealDetails.Inbound && d.dealSubType is DealSubType.ResourcePerTurn or DealSubType.LuxuryPerTurn);
+		// going to war. (The gold a turn we give for a luxury, agreed on the same
+		// turn, ends with the luxury.)
+		public static bool Owes(Player us, Player them) {
+			if (!TryGetRelationship(us, them, out PlayerRelationship r)) {
+				return false;
+			}
+			HashSet<int> goods = r.multiTurnDeals.Where(d => d.dealDetails == DealDetails.Inbound && d.dealSubType is DealSubType.ResourcePerTurn or DealSubType.LuxuryPerTurn)
+				.Select(d => d.turnStartDeal).ToHashSet();
+			return r.multiTurnDeals.Any(d => d.dealDetails == DealDetails.Outbound && d.dealSubType == DealSubType.GoldPerTurn && !goods.Contains(d.turnStartDeal));
+		}
 
 		// Deals with all we take in going to taxes: what we can promise to pay
 		// by the turn is reckoned so, as the rates are set again after it.
@@ -481,15 +487,18 @@ namespace C7Engine.AI.Advanced {
 			}
 			List<(Tech tech, int price)> ours = ToSell(gameData, us, them).Select(t => (t, gameData.TechCostFor(t, them))).Where(x => x.Item2 > 0).ToList();
 			int purse = Math.Max(0, us.gold - BudgetPlanner.KeepFor(us, gameData));
-			foreach (Tech ask in wanted.OrderByDescending(t => values.Of(t) / values.Cost(t))) {
+			// On the way to the first better government what we take in goes to
+			// science.
+			bool thrifty = AdvancedTuning.Get(us, RuleCreditKnob) >= .5 && ResearchPlanner.RacesToRule(us);
+			foreach (Tech ask in wanted.OrderByDescending(t => values.ToBuy(t) / values.Cost(t))) {
 				int price = gameData.TechCostFor(ask, us);
 				TradeOffer weWant = new() { techs = { ask } };
 				if (Payment(ours, price, purse) is not (List<Tech> techs, int gold)) {
 					// The rest over time.
 					int paid = ours.Sum(o => o.price) + purse, turns = TradeOffer.DealDuration(gameData), perTurn = (price - paid + turns - 1) / turns;
-					if (perTurn > 0 && perTurn <= credit && !Conquest.IsVictim(us, them)) {
+					if (perTurn > 0 && perTurn <= credit && !Conquest.MayTurnOn(us, them) && (!thrifty || values.IsOnTheWay(ask))) {
 						int resale = partners.Count(p => p != them && !p.knownTechs.Contains(ask.id));
-						if (values.Of(ask) + resale * price * .15f >= (purse + perTurn * turns) * .8f) {
+						if (values.ToBuy(ask) + resale * price * .15f >= (purse + perTurn * turns) * .8f) {
 							TradeOffer all = new() { goldPerTurn = perTurn };
 							all.techs.AddRange(ours.Select(o => o.tech));
 							if (purse > 0) {
@@ -506,7 +515,7 @@ namespace C7Engine.AI.Advanced {
 				// sold on.
 				if (gold > 0) {
 					int buyers = partners.Count(p => p != them && !p.knownTechs.Contains(ask.id));
-					if (values.Of(ask) + buyers * price * .15f < gold * .8f) {
+					if (values.ToBuy(ask) + buyers * price * .15f < gold * .8f) {
 						continue;
 					}
 				}
@@ -580,6 +589,44 @@ namespace C7Engine.AI.Advanced {
 			if (price > 0 && Civ3War.On(them) && TradeOffer.TradableCities(us).Select(c => (city: c, worth: PeaceAI.Civ3CityWorth(gameData, them, c)))
 					.Where(x => x.worth >= price).OrderBy(x => x.worth).ThenBy(x => x.city.id.ToString()).FirstOrDefault().city is City city) {
 				yield return new TradeOffer { cities = { city } };
+			}
+		}
+
+		// What a civ could give us for a peace that is worth so much gold to it,
+		// the most first: towns we could hold, then techs, and gold for the rest.
+		// (A Standard AI puts a town of one citizen at 80 gold and one of three at
+		// 720, see PeaceAI.Civ3CityWorth.)
+		internal static IEnumerable<TradeOffer> WaysToCharge(GameData gameData, Player us, Player them, int worth) {
+			List<(City city, Tech tech, int price, float gain)> goods = new();
+			if (Civ3War.On(them)) {
+				foreach (City c in TradeOffer.TradableCities(them)) {
+					goods.Add((c, null, Math.Max(1, PeaceAI.Civ3CityWorth(gameData, them, c)), Conquest.WorthInGold(us, c)));
+				}
+			}
+			foreach (Tech t in them.GetTechsTradableTo(us, gameData.techs)) {
+				int price = gameData.TechCostFor(t, us);
+				goods.Add((null, t, Math.Max(1, price), price));
+			}
+			List<(City city, Tech tech, int price, float gain)> taken = new();
+			int left = worth, towns = 0;
+			foreach ((City city, Tech tech, int price, float gain) in goods.Where(g => g.price <= worth && g.gain >= g.price).OrderByDescending(g => g.gain / g.price)
+					.ThenBy(g => g.city?.id.ToString() ?? g.tech.id.ToString())) {
+				if (price <= left && (city == null || ++towns < them.cities.Count)) {
+					taken.Add((city, tech, price, gain));
+					left -= price;
+				}
+			}
+			for (int n = taken.Count; n >= 0; --n) {
+				TradeOffer offer = new();
+				offer.cities.AddRange(taken.Take(n).Where(g => g.city != null).Select(g => g.city));
+				offer.techs.AddRange(taken.Take(n).Where(g => g.tech != null).Select(g => g.tech));
+				int rest = Math.Min(Math.Max(0, them.gold), worth - taken.Take(n).Sum(g => g.price));
+				if (rest > 0) {
+					offer.gold = rest;
+				}
+				if (!offer.IsEmpty()) {
+					yield return offer;
+				}
 			}
 		}
 

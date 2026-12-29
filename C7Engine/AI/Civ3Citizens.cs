@@ -159,12 +159,14 @@ namespace C7Engine.AI {
 				return best;
 			}
 
-			// The citizen who would be missed least (0x436f10).
+			// The citizen who would be missed least (0x436f10). (One listed on a
+			// tile without working it can't be taken off it either, and KeepOrder
+			// would never end.)
 			private CityResident Least() {
 				CityResident least = null;
 				int fewest = 9999;
 				foreach (Tile tile in tiles) {
-					if (tile.personWorkingTile is CityResident r && r.city == city && r.citizenType.IsDefaultCitizen
+					if (tile.personWorkingTile is CityResident r && r.city == city && r.tileWorked == tile && r.citizenType.IsDefaultCitizen
 							&& Score(tile, Yields(tile).food) is int score && score < fewest) {
 						least = r;
 						fewest = score;

@@ -53,7 +53,11 @@ namespace C7Engine.AI.Advanced {
 			Values values = new(player, gameData);
 			// The free tech for the first to learn Philosophy: the dearest
 			// thing we want.
+			HashSet<Tech> toRule = WayToRule(player, gameData, values);
 			if (player.freeTechsRemaining > 0) {
+				if (toRule != null && available.Exists(toRule.Contains)) {
+					available = available.Where(toRule.Contains).ToList();
+				}
 				Tech prize = available.MaxBy(t => values.Of(t) + t.Cost * gameData.map.techRate / 10f);
 				log.Debug("{Player} takes {Tech} for nothing", player, prize.Name);
 				return prize;
@@ -67,6 +71,10 @@ namespace C7Engine.AI.Advanced {
 			HashSet<Tech> bestPath = null;
 			float bestRatio = 0;
 			Tech gift = Gift(player, gameData), last = null;
+			if (toRule != null && StepToRule(player, gameData, values, available, toRule, gift) is Tech step) {
+				log.Debug("{Player} researches {Tech} for a better government", player, step.Name);
+				return step;
+			}
 			if (gift != null && PathTo(player, gameData, gift) is HashSet<Tech> toGift) {
 				// The tech to take as the gift: with all it needs learned
 				// before the one that brings it, it costs nothing itself.
@@ -140,6 +148,65 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		private const int RaceFrom = 40;
+
+		// While Despotism is the best we know, every tile that would make three
+		// makes two: nothing brings as much as a better government. (We spent
+		// the beakers of 15 to 25 turns on Literature first, for Libraries in
+		// towns that make four beakers, and had our revolution around turn 100;
+		// strong human players have theirs between turns 50 and 72. Seen with
+		// tools/ai-ladder.) The turn from which nothing else is researched
+		// first, or 0.
+		public const string RuleKnob = "RuleRace";
+		// CommerceWorth in the meantime.
+		public const string RuleWorthKnob = "RuleWorth";
+
+		// Whether we are after the first better government.
+		public static bool RacesToRule(Player player) {
+			int from = AdvancedTuning.GetInt(player, RuleKnob);
+			GameData gameData = EngineStorage.gameData;
+			return from > 0 && gameData.turn >= from && On(player) && player.government.hasTilePenalty && !player.government.transitionType
+				&& !player.GetAvailableGovernments(gameData).Exists(g => !g.transitionType && !g.hasTilePenalty);
+		}
+
+		// The techs still to learn for the government that brings the most for
+		// its beakers, or null if we aren't after one.
+		public static HashSet<Tech> WayToRule(Player player, GameData gameData, Values values) {
+			if (!RacesToRule(player)) {
+				return null;
+			}
+			HashSet<Tech> best = null;
+			float bestRatio = 0;
+			foreach (Government g in gameData.governments) {
+				if (g.transitionType || g.hasTilePenalty || g.prerequisiteTech == null || !gameData.rules.AllowsGovernment(g)) {
+					continue;
+				}
+				HashSet<Tech> path = PathTo(player, gameData, Tech.FindById(gameData.techs, g.prerequisiteTech));
+				if (path == null || path.Count == 0 || path.Any(t => Conquest.HoldsOff(player, t))) {
+					continue;
+				}
+				float ratio = values.Gain(g) / path.Sum(values.Cost);
+				if (ratio > bestRatio) {
+					(best, bestRatio) = (path, ratio);
+				}
+			}
+			return best;
+		}
+
+		// The next step on the way: first what no one we know has, as the rest
+		// may be had by trade; and before it the tech that brings a free one, if
+		// that is dearer and we are likely enough to be the first.
+		private static Tech StepToRule(Player player, GameData gameData, Values values, List<Tech> available, HashSet<Tech> way, Tech gift) {
+			HashSet<Tech> steps = way;
+			if (gift != null && !way.Contains(gift) && PathTo(player, gameData, gift) is HashSet<Tech> toGift && !toGift.Any(t => Conquest.HoldsOff(player, t))) {
+				float detour = toGift.Where(t => !way.Contains(t)).Sum(values.Cost);
+				float turns = TurnsToLearn(toGift.Sum(values.Cost), Math.Max(3, player.BeakersPerTurn()));
+				int prize = way.Where(t => !toGift.Contains(t) && t.Prerequisites.TrueForAll(q => player.knownTechs.Contains(q.id) || toGift.Contains(q))).Select(values.Cost).DefaultIfEmpty(0).Max();
+				if (GiftOdds(player, gameData.turn + turns) * prize > detour) {
+					steps = toGift;
+				}
+			}
+			return available.Where(steps.Contains).OrderBy(t => values.Known(t) > 0).ThenByDescending(t => values.Of(t) / values.Cost(t)).FirstOrDefault();
+		}
 
 		// How likely we must be to be the first to go straight for it.
 		private const float Beeline = .5f;
@@ -230,6 +297,30 @@ namespace C7Engine.AI.Advanced {
 
 			public int Cost(Tech t) => cost.TryGetValue(t, out int c) ? c : cost[t] = Math.Max(1, gameData.TechCostFor(t, player));
 
+			// What the government would make a turn beyond the best we know; at
+			// least a tenth of that, as it is chosen for a bigger empire.
+			public float Gain(Government g) {
+				governmentNow ??= BestGovernmentNow();
+				return Math.Max(GovernmentPlanner.Worth(player, gameData, g) - governmentNow.Value, Math.Max(1, .1f * governmentNow.Value));
+			}
+
+			// What a tech is worth to buy: with it a share of the better
+			// government it leads to, while we are after one.
+			public float ToBuy(Tech t) => IsOnTheWay(t) ? Math.Max(Of(t), wayWorth * Cost(t)) : Of(t);
+
+			// Whether it leads to the better government we are after.
+			public bool IsOnTheWay(Tech t) {
+				if (!wayKnown) {
+					(way, wayKnown) = (WayToRule(player, gameData, this), true);
+					wayWorth = way == null ? 0 : way.Max(Of) / Math.Max(1, way.Sum(Cost));
+				}
+				return way?.Contains(t) == true;
+			}
+
+			private bool wayKnown;
+			private HashSet<Tech> way;
+			private float wayWorth;
+
 			// How many civs we know have it.
 			public int Known(Tech t) => known.Count(p => p.knownTechs.Contains(t.id));
 
@@ -284,7 +375,7 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					if (Empire.IsSoldier(u) && CanSupply(u)) {
-						total += Conquest.GoldenTechWorth(empire, u);
+						total += Conquest.GoldenTechWorth(empire, u) + Conquest.RearmWorth(empire, u);
 						if (u.attack > 1 && u.attack >= u.defense) {
 							float better = WarPlanner.AttackerWorth(empire, u) / Math.Max(.0001f, attackNow) - 1;
 							total += Math.Clamp(better, 0, 2) * WarPlanner.ArmyWorth(empire);

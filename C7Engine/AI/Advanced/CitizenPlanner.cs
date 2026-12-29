@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using C7GameData;
+using Serilog;
+using Serilog.Events;
 
 namespace C7Engine.AI.Advanced {
 	// Where the Advanced AI's citizens work: of all the ways a city could
@@ -18,14 +20,33 @@ namespace C7Engine.AI.Advanced {
 		public const string Switch = "planned-citizens";
 		public const string CitizenWorthKnob = "CitizenWorth";
 		public const string GrowthWeightKnob = "GrowthWeight";
+		public const string ExactKnob = "ExactPlaces";
 
 		public static bool On(Player player) => player != null && !player.isHuman && !player.IsIndependent && player.IsAdvancedAi
 			&& AiExperiments.Has(player, Switch) && !KingsAndNomadsAI.PlaysFor(player);
 
+		// Whether the citizens are placed for the very turn: the shields its
+		// item still takes and the food its box still holds, and no more.
+		public static bool IsExact(Player player) => AdvancedTuning.Get(player, ExactKnob) >= .5;
+
 		// Places all of the city's citizens afresh.
 		public static void Place(GameData gameData, City city) {
 			if (city.residents.Count > 0) {
-				new CityModel(gameData, city).Place();
+				new CityModel(gameData, city).Place(IsExact(city.owner));
+			}
+		}
+
+		// Finds work for a citizen new to its city. The others stay where they
+		// are, unless the city would riot.
+		public static void PlaceNewcomer(GameData gameData, CityResident newcomer) {
+			// When several stop resisting at once, placing the first may have
+			// found work for the others too.
+			if (newcomer.tileWorked != null && newcomer.tileWorked != Tile.NONE) {
+				return;
+			}
+			CityModel model = new(gameData, newcomer.city);
+			if (!IsExact(newcomer.city.owner) || !model.PlaceNewcomer(newcomer)) {
+				model.Place(IsExact(newcomer.city.owner));
 			}
 		}
 
@@ -58,6 +79,8 @@ namespace C7Engine.AI.Advanced {
 	// What a city would make in a turn with its citizens working this way or
 	// that.
 	internal sealed class CityModel {
+		private static ILogger log = Log.ForContext<CityModel>();
+
 		private readonly record struct Field(Tile tile, int food, int shields, int commerce);
 
 		// The tiles in the order one set of weights would take them, and what
@@ -101,6 +124,10 @@ namespace C7Engine.AI.Advanced {
 		private readonly int most;
 		// What the next citizen would be worth a turn.
 		private float next;
+		// The shields and food this turn still has a use for, what the city
+		// makes of both the usual way, and what one more is worth to it.
+		private int shieldsLeft, foodLeft;
+		private float usualShields, usualFood, shieldValue, foodValue;
 		// The food each new citizen takes, the food in store, and the least
 		// each is worth a turn.
 		private readonly float box;
@@ -260,7 +287,7 @@ namespace C7Engine.AI.Advanced {
 			int spent = Math.Min(made, (made * owner.luxuryRate + 5) / 10);
 			int idle = citizens.Count(r => r.citizenType == specialist);
 			return (Slack(worked.Length, Luxuries(made, owner.luxuryRate, owner.scienceRate) + entertained),
-				Worth(order, worked.Length, made - spent, entertained) + idle * specialistWorth);
+				Worth(order, worked.Length, made - spent) + idle * specialistWorth);
 		}
 
 		// What so many more content citizens would bring the city a turn, or
@@ -280,8 +307,7 @@ namespace C7Engine.AI.Advanced {
 			(int food, int shields) best = (0, 0);
 			float highest = float.MinValue;
 			foreach (Order o in orders) {
-				int surplus = food + o.food[labourers] - eats, made = Keep(shields + o.shields[labourers]);
-				made += made * shieldBonus / 100;
+				int surplus = food + o.food[labourers] - eats, made = Built(o.shields[labourers]);
 				float fed = surplus / unitFood, built = made / unitShields, score = Math.Min(fed, built) + .1f * (fed + built);
 				if (score > highest) {
 					(best, highest) = ((surplus, made), score);
@@ -316,7 +342,7 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						int spent = (made * luxuryRate + 5) / 10;
-						float worth = Worth(order, labourers, made - Math.Min(spent, made), e * faces) + idle * specialistWorth;
+						float worth = Worth(order, labourers, made - Math.Min(spent, made)) + idle * specialistWorth;
 						if (worth > best.worth) {
 							best = new(o, labourers, e, idle, worth);
 						}
@@ -336,18 +362,24 @@ namespace C7Engine.AI.Advanced {
 		public (int shields, int commerce, int food, float specialists) Makes(int luxuryRate, int scienceRate) {
 			Work work = Best(luxuryRate, scienceRate);
 			Order order = orders[work.order];
-			int made = Keep(shields + order.shields[work.labourers]);
-			return (made + made * shieldBonus / 100, Keep(commerce + order.commerce[work.labourers]), food + order.food[work.labourers] - eaten,
+			return (Built(order.shields[work.labourers]), Keep(commerce + order.commerce[work.labourers]), food + order.food[work.labourers] - eaten,
 				work.specialists * specialistWorth / Math.Max(.1f, commerceWorth));
 		}
 
 		// What the city makes a turn with the first so many of the tiles
 		// worked, in shields.
-		private float Worth(Order order, int labourers, int trade, int entertained) {
-			int surplus = food + order.food[labourers] - eaten;
-			int made = Keep(shields + order.shields[labourers]);
-			made += made * shieldBonus / 100;
-			float worth = trade * commerceWorth * commerceBoost;
+		private float Worth(Order order, int labourers, int trade) =>
+			trade * commerceWorth * commerceBoost + Worth(food + order.food[labourers] - eaten, Built(order.shields[labourers]));
+
+		// The shields the city makes with so many from the tiles worked.
+		private int Built(int fromTiles) {
+			int made = Keep(shields + fromTiles);
+			return made + made * shieldBonus / 100;
+		}
+
+		// What so much food to spare and so many shields a turn are worth.
+		private float Worth(float surplus, float made) {
+			float worth = 0;
 			if (surplus < 0) {
 				worth += Hunger * surplus;
 			}
@@ -406,20 +438,25 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
-		// Sets the citizens to work the best way.
-		public void Place() {
+		// Sets the citizens to work the best way, or the best way for this very
+		// turn (see ForThisTurn).
+		public void Place(bool exact = false) {
 			Work work = Best(owner.luxuryRate, owner.scienceRate);
 			CitizenType labourer = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
 			TakeOffTiles(city);
-			Order order = orders[work.order];
+			Field[] worked = orders[work.order].fields[..work.labourers];
+			int entertainers = work.entertainers;
+			if (exact) {
+				(worked, entertainers) = ForThisTurn(work);
+			}
 			for (int i = 0; i < citizens.Count; ++i) {
 				CityResident r = citizens[i];
-				if (i < work.labourers) {
+				if (i < worked.Length) {
 					r.citizenType = labourer;
-					r.tileWorked = order.fields[i].tile;
+					r.tileWorked = worked[i].tile;
 					r.tileWorked.personWorkingTile = r;
 				} else {
-					r.citizenType = (i < work.labourers + work.entertainers ? entertainer : specialist) ?? labourer;
+					r.citizenType = (i < worked.Length + entertainers ? entertainer : specialist) ?? labourer;
 				}
 			}
 			// The rules have the last word on moods.
@@ -431,6 +468,150 @@ namespace C7Engine.AI.Advanced {
 				}
 				r.citizenType = entertainer;
 			}
+		}
+
+		////////////////////////////////////////////////////////////////////
+		// This turn, to the last shield
+
+		// Shields beyond what the item takes are thrown away, and so is food
+		// beyond the box; and corruption takes whole shields, so that one more
+		// may bring nothing. So once the best way to work has been found, the
+		// citizens change places for as long as the turn makes more of it.
+
+		// HEURISTIC: what is lost of a shield or a food when the city must make
+		// something else instead.
+		private const float Diverted = .4f;
+		// What an item done a turn sooner is worth, for each shield in it.
+		private const float Sooner = .015f;
+		// (More than any city makes in a turn.)
+		private const int NoEnd = 1 << 20;
+		private const int MostChanges = 24;
+
+		// What the city can use this turn, when it usually works like this.
+		private void CountThisTurn(Work usual) {
+			Order order = orders[usual.order];
+			usualShields = Built(order.shields[usual.labourers]);
+			usualFood = Math.Max(0, food + order.food[usual.labourers] - eaten);
+			float less = Math.Min(2, usualShields);
+			shieldValue = (Worth(usualFood, usualShields + 2) - Worth(usualFood, usualShields - less)) / (2 + less);
+			less = Math.Min(1, usualFood);
+			foodValue = (Worth(usualFood + 1, usualShields) - Worth(usualFood - less, usualShields)) / (1 + less);
+			IProducible item = city.itemBeingProduced;
+			shieldsLeft = item == null || item is Inflow ? NoEnd : Math.Max(0, owner.ShieldCost(item) - city.shieldsStored);
+			foodLeft = room > 0 ? Math.Max(0, city.FoodNeededToGrow() - city.foodStored) : NoEnd;
+		}
+
+		// How much of what is made this turn is put to use. What isn't finished
+		// now takes some of the next turn, and the rest of that turn's work has
+		// to go into something else.
+		private static float Used(float made, int left, float usual, float sooner) =>
+			made >= left ? left : made - Diverted * Math.Max(0, usual - (left - made)) - sooner;
+
+		// What the turn is worth with so much made on the tiles, or nothing at
+		// all if the city would riot.
+		private float ThisTurn(int f, int s, int c, int labourers, int entertainers, int specialists) {
+			int made = Keep(commerce + c);
+			if (Slack(labourers, Luxuries(made, owner.luxuryRate, owner.scienceRate) + entertainers * (entertainer?.Luxuries ?? 0)) < 0) {
+				return float.MinValue;
+			}
+			int trade = made - Math.Min(made, (made * owner.luxuryRate + 5) / 10);
+			float worth = trade * commerceWorth * commerceBoost + specialists * specialistWorth;
+			worth += shieldValue * Used(Built(s), shieldsLeft, usualShields, shieldsLeft == NoEnd ? 0 : Sooner * owner.ShieldCost(city.itemBeingProduced));
+			int surplus = food + f - eaten;
+			return worth + (surplus < 0 ? Hunger * surplus - next
+				: foodValue * Used(surplus, foodLeft, usualFood, foodLeft == NoEnd ? 0 : next / Math.Max(.1f, foodValue)));
+		}
+
+		// The best places for this turn, beginning with the usual ones: one
+		// citizen changes places at a time.
+		private (Field[] worked, int entertainers) ForThisTurn(Work usual) {
+			CountThisTurn(usual);
+			Field[] all = orders[usual.order].fields;
+			List<Field> worked = [.. all[..usual.labourers]], free = [.. all[usual.labourers..]];
+			int entertainers = usual.entertainers, specialists = usual.specialists;
+			int f = worked.Sum(w => w.food), s = worked.Sum(w => w.shields), c = worked.Sum(w => w.commerce);
+			float now = ThisTurn(f, s, c, worked.Count, entertainers, specialists);
+			for (int change = 0; change < MostChanges; ++change) {
+				float best = now + .01f;
+				// Who leaves a tile (or an entertainer, -1, or a specialist, -2)
+				// for which (or to be one).
+				(int from, int to) = (0, 0);
+				for (int i = -2; i < worked.Count; ++i) {
+					if ((i == -1 && entertainers == 0) || (i == -2 && specialists == 0)) {
+						continue;
+					}
+					Field left = i >= 0 ? worked[i] : default;
+					int labourers = worked.Count - (i >= 0 ? 1 : 0), e = entertainers - (i == -1 ? 1 : 0), idle = specialists - (i == -2 ? 1 : 0);
+					for (int j = -2; j < free.Count; ++j) {
+						if ((j < 0 && i == j) || (j == -1 && entertainer == null) || (j == -2 && specialist == null)) {
+							continue;
+						}
+						Field taken = j >= 0 ? free[j] : default;
+						float then = ThisTurn(f - left.food + taken.food, s - left.shields + taken.shields, c - left.commerce + taken.commerce,
+							labourers + (j >= 0 ? 1 : 0), e + (j == -1 ? 1 : 0), idle + (j == -2 ? 1 : 0));
+						if (then > best) {
+							(best, from, to) = (then, i, j);
+						}
+					}
+				}
+				if (best <= now + .01f) {
+					break;
+				}
+				now = best;
+				Field gone = from >= 0 ? worked[from] : default, come = to >= 0 ? free[to] : default;
+				(f, s, c) = (f - gone.food + come.food, s - gone.shields + come.shields, c - gone.commerce + come.commerce);
+				entertainers += (to == -1 ? 1 : 0) - (from == -1 ? 1 : 0);
+				specialists += (to == -2 ? 1 : 0) - (from == -2 ? 1 : 0);
+				if (from >= 0) {
+					worked.RemoveAt(from);
+					free.Add(gone);
+				}
+				if (to >= 0) {
+					free.RemoveAt(to);
+					worked.Add(come);
+				}
+			}
+			if (log.IsEnabled(LogEventLevel.Debug)) {
+				log.Debug("{City} ({Size}) makes {Shields} shields of {ShieldsLeft} for {Item} (usually {Usual}), {Food} food of {FoodLeft} ({UsualFood}), {Trade} trade; worth {ShieldValue:0.00} and {FoodValue:0.00}",
+					city.name, city.residents.Count, Built(s), shieldsLeft, city.itemBeingProduced?.name, usualShields, food + f - eaten, foodLeft, usualFood, Keep(commerce + c), shieldValue, foodValue);
+			}
+			return ([.. worked], entertainers);
+		}
+
+		// Sets a citizen new to the city to work, beside the others. It is born
+		// before the city's turn of production and after its food and trade are
+		// counted, and all have new places by the next, so what counts are its
+		// shields. False if the city would riot.
+		public bool PlaceNewcomer(CityResident newcomer) {
+			CountThisTurn(Best(owner.luxuryRate, owner.scienceRate));
+			List<CityResident> others = citizens.Where(r => r != newcomer).ToList();
+			List<Tile> worked = others.Where(r => r.tileWorked != null && r.tileWorked != Tile.NONE).Select(r => r.tileWorked).ToList();
+			int entertainers = others.Count(r => !r.citizenType.IsDefaultCitizen && r.citizenType.Luxuries > 0);
+			int specialists = others.Count - worked.Count - entertainers;
+			Field[] all = orders[SteadyOrder].fields;
+			int f = 0, s = 0, c = 0;
+			foreach (Field w in all.Where(w => worked.Contains(w.tile))) {
+				(f, s, c) = (f + w.food, s + w.shields, c + w.commerce);
+			}
+			Field? place = null;
+			float best = float.MinValue;
+			foreach (Field w in all.Where(w => !worked.Contains(w.tile))) {
+				float whole = ThisTurn(f + w.food, s + w.shields, c + w.commerce, worked.Count + 1, entertainers, specialists);
+				if (whole == float.MinValue) {
+					continue;
+				}
+				float worth = Math.Min(Built(s + w.shields), shieldsLeft) + .01f * whole;
+				if (worth > best) {
+					(place, best) = (w, worth);
+				}
+			}
+			if (place == null || !citizens.Contains(newcomer)) {
+				return false;
+			}
+			newcomer.citizenType = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
+			newcomer.tileWorked = place.Value.tile;
+			place.Value.tile.personWorkingTile = newcomer;
+			return city.RecalculateCitizenMoods(gameData) != City.Mood.Unhappy;
 		}
 	}
 }

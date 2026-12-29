@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using C7GameData;
+using Serilog;
 
 namespace C7Engine.AI.Advanced {
 	// The Advanced AI's rates: as much for luxuries as saves more citizens
@@ -10,9 +11,17 @@ namespace C7Engine.AI.Advanced {
 	//
 	// UNVERIFIED: the weights are the AI's judgement, not Civ3's rules.
 	internal static class BudgetPlanner {
+		private static readonly ILogger log = Log.ForContext(typeof(BudgetPlanner));
+
 		public const string Switch = "planned-budget";
 		public const string SpendKnob = "SpendLeast";
 		public const string UpgradeKnob = "UpgradeWorth";
+		public const string ExactKnob = "ExactResearch";
+		public const string HurryKnob = "HurryCare";
+		public const string RulePurseKnob = "RulePurse";
+
+		// The gold kept while we are after a better government.
+		private const int RaceReserve = 10;
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && AiExperiments.Has(player, Switch) && player.cities.Count > 0;
 
@@ -23,6 +32,20 @@ namespace C7Engine.AI.Advanced {
 		public static int KeepFor(Player player, GameData gameData) {
 			int loss = Math.Max(0, -player.CalculateGoldPerTurn());
 			return (gameData.turn < 60 ? 0 : 2 * player.cities.Count) + 5 * loss + Broker.Saving(player) + Conquest.PeaceFund(player, gameData).fund;
+		}
+
+		// The same when it goes into better weapons: what was put by for an ally
+		// or for peace may go too.
+		internal static int KeepForArms(Player player) => player.cities.Count + 5 * Math.Max(0, -player.CalculateGoldPerTurn());
+
+		// What the taxes bring a turn at the highest rate the government allows.
+		internal static int MostTaxes(Player player) {
+			(int science, int tax) = (player.scienceRate, player.taxRate);
+			player.taxRate = Math.Min(player.maxRate, 10 - player.luxuryRate);
+			player.scienceRate = 10 - player.luxuryRate - player.taxRate;
+			int income = player.CalculateGoldPerTurn();
+			(player.scienceRate, player.taxRate) = (science, tax);
+			return Math.Max(0, income);
 		}
 
 		public static void SetRates(Player player, GameData gameData) {
@@ -47,15 +70,22 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			int fixedGold = player.CalculateGoldPerTurn() - PlayerAI.CityTaxesAndWealth(player);
-			int reserve = Reserve(player, gameData);
+			// Until the first better government gold buys little but science.
+			bool race = AdvancedTuning.Get(player, RulePurseKnob) >= .5 && ResearchPlanner.RacesToRule(player);
+			int reserve = race ? RaceReserve : Reserve(player, gameData);
 			// The treasury over the reserve is spent over ten turns; under it,
 			// it is filled in twenty.
 			int over = player.gold - reserve;
-			int wanted = over >= 0 ? -over / 10 : Math.Max(1, -over / 20);
+			int wanted = over >= 0 ? -over / (race ? 1 : 10) : Math.Max(1, -over / 20);
 			// An ally, or peace, is worth a turn or two of research.
 			int saving = Math.Max(Broker.Saving(player), Conquest.PeaceFund(player, gameData).asked);
 			if (saving > player.gold) {
 				wanted = Math.Max(wanted, (saving - player.gold + 1) / 2);
+			}
+			// Better weapons for the army are worth more research (see
+			// ConquestRearming.cs).
+			if (Conquest.RearmTaxes(player) is int arms and > 0) {
+				wanted = Math.Max(wanted, arms);
 			}
 			int science = Math.Min(most, 10 - luxury);
 			while (true) {
@@ -69,13 +99,49 @@ namespace C7Engine.AI.Advanced {
 				}
 				--science;
 			}
+			if (AdvancedTuning.Get(player, ExactKnob) >= .5) {
+				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0
+					&& player.gold + fixedGold + PlayerAI.CityTaxesAndWealth(player) >= Math.Max(saving, reserve / 2));
+			}
 			player.ApplyGovernmentRateCap();
+			if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
+				log.Debug("{Player}: {Gold} gold, wants {Wanted} a turn (reserve {Reserve}, saving {Saving}, arms {Arms}), {Fixed} beside taxes: science {Science}, luxury {Luxury}, taxes {Tax}: {Income} a turn, {Beakers} beakers",
+					player, player.gold, wanted, reserve, saving, Conquest.RearmTaxes(player), fixedGold, player.scienceRate, player.luxuryRate, player.taxRate, player.CalculateGoldPerTurn(), player.BeakersPerTurn());
+			}
 			// Science may round the last luxury away.
 			foreach (City city in player.cities) {
 				if (city.RecalculateCitizenMoods(gameData) == City.Mood.Unhappy) {
 					CityInteractions.ReassignAllCitizens(gameData, city);
 				}
 			}
+		}
+
+		// Beakers beyond a tech's price are lost. So in the turn that can pay for
+		// the rest of it, science gets as much as that takes and no more: the
+		// rest of the trade is worth more as gold, and the treasury can lend a
+		// little to be done a turn sooner. The rules' shortest time for a tech is
+		// as good a reason: what is paid sooner than that brings it no sooner.
+		internal static void PayExactly(Player player, GameData gameData, int most, Func<bool> affords) {
+			Tech tech = Tech.FindById(gameData.techs, player.currentlyResearchedTech);
+			int left = tech == null ? 0 : gameData.TechCostFor(tech, player);
+			// (One paid for already is learned before this turn's beakers come.)
+			if (left <= 0) {
+				return;
+			}
+			int turns = Math.Max(1, player.rules.MinimumResearchTime - player.turnsResearched);
+			// With something to spare: a tile may be lost to an enemy, and the
+			// corruption is reckoned again when the turn ends.
+			int enough = (left + turns - 1) / turns;
+			enough += Math.Max(2, enough / 25);
+			(int science, int tax) = (player.scienceRate, player.taxRate);
+			for (int rate = Math.Max(0, science + tax - most); rate <= Math.Min(most, science + tax); ++rate) {
+				player.scienceRate = rate;
+				player.taxRate = science + tax - rate;
+				if (player.BeakersPerTurn() >= enough && (rate <= science || affords())) {
+					return;
+				}
+			}
+			(player.scienceRate, player.taxRate) = (science, tax);
 		}
 
 		////////////////////////////////////////////////////////////////////
@@ -89,10 +155,15 @@ namespace C7Engine.AI.Advanced {
 		// Finishes what the cities build and upgrades units, first what brings
 		// the most shields' worth for its gold: three gold a shield for an
 		// upgrade, four for a new unit or building. What brings less than
-		// SpendLeast for each gold is left.
+		// SpendLeast for each gold is left, unless science has all it can take
+		// and the gold would only pile up.
 		public static void Spend(Player player, GameData gameData) {
 			float least = (float)AdvancedTuning.Get(player, SpendKnob);
-			List<(float value, int cost, Action act)> options = new();
+			if (player.gold > 2 * Reserve(player, gameData) && player.scienceRate >= Math.Min(player.maxRate, 10 - player.luxuryRate)) {
+				least = Math.Min(least, IdleGold);
+			}
+			List<(float value, int cost, bool planned, Action act)> options = new();
+			float care = (float)AdvancedTuning.Get(player, HurryKnob);
 			foreach (City city in player.cities) {
 				// From an empty box it costs double.
 				if (city.hurriedThisTurn || city.itemBeingProduced == null || city.shieldsStored == 0 || city.TurnsUntilProductionFinished() <= 1
@@ -102,7 +173,10 @@ namespace C7Engine.AI.Advanced {
 				int missing = player.ShieldCost(city.itemBeingProduced) - city.shieldsStored;
 				City.HurryProductionDetails details = city.GetHurryProductionDetails();
 				if (missing > 0 && details.errorMessage == null && details.goldCost > 0) {
-					options.Add((BuildPlanner.ScoreOf(city) * missing / details.goldCost, details.goldCost, () => city.HurryProduction()));
+					// (The box is full then, and what the city makes this turn is
+					// thrown away.)
+					float saved = Math.Max(0, missing - care * city.CurrentProductionYield().useful);
+					options.Add((BuildPlanner.ScoreOf(city) * saved / details.goldCost, details.goldCost, false, () => city.HurryProduction()));
 				}
 			}
 			WarPlanner.Needs war = BuildPlanner.War(player);
@@ -122,27 +196,35 @@ namespace C7Engine.AI.Advanced {
 				if (Conquest.MayLead(player, unit)) {
 					worth *= EliteShare;
 				}
-				options.Add((cost <= 0 ? 99 : Math.Max(worth * shields, Garrisons.UpgradeWorth(player, unit, better)) / cost, cost, () => unit.UpgradeTo(better)));
+				options.Add((cost <= 0 ? 99 : Math.Max(worth * shields, Garrisons.UpgradeWorth(player, unit, better)) / cost, cost, Conquest.IsRearming(player, unit), () => unit.UpgradeTo(better)));
 			}
-			int keep = KeepFor(player, gameData);
-			foreach ((float value, int cost, Action act) in options.OrderByDescending(o => o.value)) {
+			int keep = KeepFor(player, gameData), keepForArms = KeepForArms(player);
+			// (The gold for those still on their way to a town with Barracks isn't
+			// spent on anything else.)
+			foreach ((float value, int cost, bool planned, Action act) in options.OrderByDescending(o => o.planned).ThenByDescending(o => o.value)) {
 				if (value < least) {
+					if (planned) {
+						continue;
+					}
 					break;
 				}
-				if (player.gold - cost >= keep) {
+				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player))) {
 					act();
 				}
 			}
 		}
 
+		// HEURISTIC: the least that idle gold is spent on (see SpendLeast).
+		private const float IdleGold = .3f;
+
 		// What better weapons are worth to an elite, who may yet bring us a great
 		// leader, beside what they are to others.
-		private const float EliteShare = .6f;
+		internal const float EliteShare = .6f;
 
 		// What an upgrade brings, in shields: those it would take of the old
 		// unit to fight as well as the new one. (A Cavalry costs ten shields
 		// more than a Knight and wins far more of its fights.)
-		private static float BetterBy(Empire empire, UnitPrototype old, UnitPrototype better) {
+		internal static float BetterBy(Empire empire, UnitPrototype old, UnitPrototype better) {
 			float more = better.shieldCost - old.shieldCost;
 			if (Empire.IsAttacker(old) && Empire.IsAttacker(better)) {
 				float then = WarPlanner.AttackerWorth(empire, better) * better.shieldCost, now = WarPlanner.AttackerWorth(empire, old) * old.shieldCost;

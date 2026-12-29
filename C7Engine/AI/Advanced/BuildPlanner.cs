@@ -30,6 +30,7 @@ namespace C7Engine.AI.Advanced {
 		public const string ArmyShareKnob = "ArmyShare";
 		public const string WarArmyShareKnob = "WarArmyShare";
 		public const string EarlyWorkersKnob = "EarlyWorkers";
+		public const string WorkerTurnsKnob = "WorkerTurns";
 		public const string ArmyShieldsKnob = "ArmyShields";
 		public const string SoftArmyKnob = "SoftArmy";
 		public const string NearBuildsKnob = "NearBuilds";
@@ -49,6 +50,10 @@ namespace C7Engine.AI.Advanced {
 		// the free tech for the first to learn Philosophy.
 		public static float CommerceWorth(Player player) {
 			float worth = (float)AdvancedTuning.Get(player, CommerceWorthKnob), race = (float)AdvancedTuning.Get(player, RaceWorthKnob);
+			float rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
+			if (rule > worth && ResearchPlanner.RacesToRule(player)) {
+				worth = rule;
+			}
 			return race > worth && ResearchPlanner.InRace(player) ? race : worth;
 		}
 
@@ -273,7 +278,7 @@ namespace C7Engine.AI.Advanced {
 			// The workers wanted: enough to improve within WorkerTurns the
 			// tiles the citizens work, and will soon.
 			private const float JobTurns = 9;
-			private const float WorkerTurns = 24;
+			private float WorkerTurns => (float)AdvancedTuning.Get(player, WorkerTurnsKnob);
 
 			private int WorkersWanted() {
 				if (WorkerPlanner.On(player)) {
@@ -830,7 +835,7 @@ namespace C7Engine.AI.Advanced {
 					gain += CorruptionSaved(c);
 				}
 				if (b.isForbiddenPalace) {
-					gain += ForbiddenPalaceGain(c);
+					gain += SecondCentre.On(player) ? SecondCentreGain(c, b) : ForbiddenPalaceGain(c);
 				}
 				if (b.doublesCityGrowthRate && !c.Has(x => x.doublesCityGrowthRate)) {
 					gain += GranaryGain(c);
@@ -882,6 +887,18 @@ namespace C7Engine.AI.Advanced {
 				// The city will grow into it.
 				float size = Math.Max(c.size, Math.Min(c.cap, c.size + 2)) / (float)Math.Max(1, c.size);
 				return saved * (c.shields + c.waste + (c.commerce + c.corrupted) * commerceWorth) * Math.Min(1.5f, size);
+			}
+
+			// The Forbidden Palace is for the best city for it alone (see
+			// SecondCentre).
+			private (CityFacts city, float gain)? centre;
+			private bool centreChosen;
+
+			private float SecondCentreGain(CityFacts c, Building b) {
+				if (!centreChosen) {
+					(centreChosen, centre) = (true, SecondCentre.Best(empire, b, commerceWorth));
+				}
+				return centre?.city == c ? centre.Value.gain * (float)AdvancedTuning.Get(player, SecondCentre.Knob) : 0;
 			}
 
 			// A second centre: every city nearer to it than to the Palace

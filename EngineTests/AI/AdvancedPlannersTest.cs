@@ -109,8 +109,199 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(model.Settling(3, 40_000, 1).shields > shields);
 	}
 
+	private (int shields, int food, int trade) MakesWith(City city, string tuning) {
+		AdvancedTuning.Override(tuning);
+		CitizenPlanner.Place(gameData, city);
+		return (city.CurrentProductionYield().useful, city.FoodGrowthPerTurn(), city.TotalCommerce());
+	}
+
+	// Shields beyond what the item takes are thrown away, so in its last turn
+	// the citizens make more of something else.
+	[Fact]
+	public void AnItemsLastTurnTakesNoMoreShieldsThanItNeeds() {
+		static bool Grassland(Tile t) => t.overlayTerrainType.Key == "grassland";
+		City city = Found(us, Site(t => t.neighbors.Values.Count(Grassland) >= 6), 2);
+		// Three of its tiles have mines, three have roads.
+		int i = 0;
+		foreach (Tile t in city.location.neighbors.Values.Where(Grassland).Take(6)) {
+			string kind = i++ < 3 ? Tile.TileOverlays.MINE : Tile.TileOverlays.ROAD;
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == kind));
+		}
+		UnitPrototype warrior = Unit("Warrior");
+		city.SetItemBeingProduced(warrior);
+		city.SetStoredShields(us.ShieldCost(warrior) - 2);
+		(int shields, int food, int trade) usual = MakesWith(city, "ExactPlaces=0"), exact = MakesWith(city, "ExactPlaces=1");
+		Assert.True(usual.shields > 2, $"{usual}");
+		Assert.InRange(exact.shields, 2, usual.shields - 1);
+		Assert.True(exact.food > usual.food || exact.trade > usual.trade, $"{usual} {exact}");
+		// With the whole item before it, it makes no fewer.
+		city.SetItemBeingProduced(Unit("Settler"));
+		city.SetStoredShields(0);
+		Assert.True(MakesWith(city, "ExactPlaces=1").shields >= 2);
+	}
+
+	// Nor does the box hold more food than it needs to grow.
+	[Fact]
+	public void ANearlyFullBoxTakesNoMoreFoodThanItHasRoomFor() {
+		City city = Found(us, Site(), 2);
+		city.SetItemBeingProduced(Building("Temple"));
+		city.SetStoredShields(0);
+		city.foodStored = city.FoodNeededToGrow() - 1;
+		(int shields, int food, int trade) usual = MakesWith(city, "ExactPlaces=0"), exact = MakesWith(city, "ExactPlaces=1");
+		Assert.True(usual.food > 1, $"{usual}");
+		Assert.InRange(exact.food, 1, usual.food - 1);
+		Assert.True(exact.shields > usual.shields || exact.trade > usual.trade, $"{usual} {exact}");
+	}
+
+	// Between two turns only the citizen just born is given work: the others
+	// have places chosen for that very turn.
+	[Fact]
+	public void ANewcomerLeavesTheOthersWhereTheyAre() {
+		City city = Found(us, Site(), 1);
+		AdvancedTuning.Override("ExactPlaces=1");
+		CitizenPlanner.Place(gameData, city);
+		List<(CityResident, Tile)> before = city.residents.Select(r => (r, r.tileWorked)).ToList();
+		CityResident born = new() { citizenType = city.residents[0].citizenType, nationality = us.civilization, city = city };
+		city.residents.Add(born);
+		CityTileAssignmentAI.AssignNewCitizenToTile(gameData, born, manageMoods: true);
+		Assert.Equal(before, city.residents.Take(1).Select(r => (r, r.tileWorked)).ToList());
+		Assert.Equal(born, born.tileWorked.personWorkingTile);
+		Assert.NotEqual(City.Mood.Unhappy, city.RecalculateCitizenMoods(gameData));
+	}
+
+	// When several stop resisting at once, finding work for the first may set
+	// the others to work too. They keep to one tile each: listed on two, one
+	// of them once kept the next owner's governor busy for ever.
+	[Fact]
+	public void ACitizenAtWorkIsntGivenASecondTile() {
+		City city = Found(us, Site(), 5);
+		CityInteractions.ReassignAllCitizens(gameData, city);
+		List<Tile> before = city.residents.Select(r => r.tileWorked).ToList();
+		Assert.True(before.Count(t => t != Tile.NONE) > 1);
+		foreach (CityResident r in city.residents.Where(r => r.tileWorked != Tile.NONE).ToList()) {
+			// One tile is now better than all others.
+			Tile better = city.GetWorkableTiles().First(t => t.personWorkingTile == null);
+			better.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.MINE));
+			CityTileAssignmentAI.AssignNewCitizenToTile(gameData, r);
+		}
+		Assert.Equal(before, city.residents.Select(r => r.tileWorked));
+		Assert.All(gameData.map.tiles.Where(t => t.personWorkingTile != null), t => Assert.Equal(t, t.personWorkingTile.tileWorked));
+	}
+
+	// Beakers beyond a tech's price are lost too.
+	[Theory]
+	[InlineData(.5, true)]
+	[InlineData(1.3, true)]
+	[InlineData(1.3, false)]
+	public void ATechsLastTurnGetsNoMoreBeakersThanItTakes(double turnsAtHalf, bool affords) {
+		FoundTraders();
+		Tech tech = Tech.FindById(gameData.techs, us.currentlyResearchedTech);
+		us.turnsResearched = 10;
+		(us.luxuryRate, us.scienceRate, us.taxRate) = (0, 5, 5);
+		int half = us.BeakersPerTurn(), left = (int)(half * turnsAtHalf);
+		us.beakers += gameData.TechCostFor(tech, us) - left;
+		Assert.Equal(left, gameData.TechCostFor(tech, us));
+
+		BudgetPlanner.PayExactly(us, gameData, 9, () => affords);
+		Assert.Equal(10, us.scienceRate + us.taxRate);
+		if (turnsAtHalf < 1) {
+			Assert.InRange(us.scienceRate, 1, 4);
+			Assert.True(us.BeakersPerTurn() >= left);
+		} else if (affords) {
+			Assert.True(us.scienceRate > 5, $"{left} of {half} at half");
+			Assert.True(us.BeakersPerTurn() >= left);
+		} else {
+			Assert.Equal(5, us.scienceRate);
+		}
+	}
+
+	// Four towns with roads all around them, and something to research.
+	private void FoundTraders() {
+		for (int i = 0; i < 4; ++i) {
+			City city = Found(us, Site(), 6);
+			foreach (Tile t in city.GetWorkableTiles()) {
+				t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
+			}
+			CityInteractions.ReassignAllCitizens(gameData, city);
+		}
+		us.SetCurrentlyResearchedTech(us.GetAvailableTechsToResearch(gameData.techs).First().id);
+	}
+
+	// Gold beyond the reserve is there to be spent on science, with no better
+	// weapons to save for.
+	[Fact]
+	public void AFullTreasuryPaysForScience() {
+		FoundTraders();
+		// (However little the tech still takes.)
+		AdvancedTuning.Override("ExactResearch=0");
+		gameData.turn = 100;
+		us.gold = 0;
+		BudgetPlanner.SetRates(us, gameData);
+		int science = us.scienceRate;
+		Assert.True(us.CalculateGoldPerTurn() >= 0);
+		us.gold = 1000;
+		BudgetPlanner.SetRates(us, gameData);
+		Assert.True(us.scienceRate > science, $"{us.scienceRate} after {science}");
+	}
+
 	////////////////////////////////////////////////////////////////////////
 	// Governments
+
+	// While Despotism is the best we know, nothing comes before the way to a
+	// better government: neither in our own research nor as a free tech.
+	[Fact]
+	public void NothingComesBeforeTheFirstBetterGovernment() {
+		Found(us, Site(), 3);
+		Govern("Despotism");
+		foreach (Government g in gameData.governments.Where(g => !g.hasTilePenalty && g.prerequisiteTech != null)) {
+			us.knownTechs.Remove(g.prerequisiteTech);
+		}
+		Tech literature = Building("Library").requiredTech;
+		foreach (Tech t in literature.Prerequisites) {
+			us.knownTechs.UnionWith(ResearchPlanner.PathTo(us, gameData, t).Select(q => q.id));
+		}
+		us.knownTechs.Remove(literature.id);
+		gameData.turn = 40;
+		List<Tech> open = us.GetAvailableTechsToResearch(gameData.techs).ToList();
+		Assert.Contains(literature, open);
+
+		AdvancedTuning.Override("RuleRace=50,LibraryWorth=10");
+		Assert.Null(ResearchPlanner.WayToRule(us, gameData, new ResearchPlanner.Values(us, gameData)));
+		gameData.turn = 50;
+		HashSet<Tech> way = ResearchPlanner.WayToRule(us, gameData, new ResearchPlanner.Values(us, gameData));
+		Assert.DoesNotContain(literature, way);
+		Assert.Contains(gameData.governments, g => !g.hasTilePenalty && way.Any(t => t.id == g.prerequisiteTech));
+		Assert.Contains(ResearchPlanner.Choose(us, gameData, open), way);
+		us.freeTechsRemaining = 1;
+		Assert.Contains(ResearchPlanner.Choose(us, gameData, open), way);
+		us.freeTechsRemaining = 0;
+
+		// Once we know one, the revolution is all that is left to do.
+		us.knownTechs.Add(gameData.governments.First(g => g.name == "Monarchy").prerequisiteTech);
+		Assert.False(ResearchPlanner.RacesToRule(us));
+	}
+
+	// And gold and trade go to science.
+	[Fact]
+	public void TheRaceForABetterGovernmentTakesTheWholeTreasury() {
+		FoundTraders();
+		Govern("Despotism");
+		foreach (Government g in gameData.governments.Where(g => !g.hasTilePenalty && g.prerequisiteTech != null)) {
+			us.knownTechs.Remove(g.prerequisiteTech);
+		}
+		gameData.turn = 70;
+		us.gold = 30;
+		AdvancedTuning.Override("RuleRace=0,RulePurse=1,RuleWorth=1,ExactResearch=0");
+		Assert.Equal(.5f, BuildPlanner.CommerceWorth(us));
+		BudgetPlanner.SetRates(us, gameData);
+		int science = us.scienceRate;
+		Assert.True(us.CalculateGoldPerTurn() >= 0);
+		AdvancedTuning.Override("RuleRace=1,RulePurse=1,RuleWorth=1,ExactResearch=0");
+		Assert.Equal(1f, BuildPlanner.CommerceWorth(us));
+		BudgetPlanner.SetRates(us, gameData);
+		Assert.True(us.scienceRate > science, $"{us.scienceRate} after {science}");
+		Assert.InRange(us.CalculateGoldPerTurn(), -20, 0);
+	}
 
 	// A Republic charges two for each soldier beyond the few free ones, so
 	// those still to come count too: else its trade looks best, and the army
@@ -142,6 +333,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		us.knownTechs.Remove(republic.prerequisiteTech);
 		us.knownTechs.Remove(monarchy.prerequisiteTech);
 		// Twenty soldiers cost a Republic far more than its trade brings.
+		AdvancedTuning.Override("UnitsAhead=0");
 		while (us.units.Count(u => u.unitType.requiresSupport) < 20) {
 			gameData.SpawnUnit(us, Unit("Warrior"), city.location);
 		}
@@ -935,17 +1127,17 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	////////////////////////////////////////////////////////////////////////
 	// Deals
 
-	private static MultiTurnDeal GoldFor(int gold) => new(DealType.Gold, DealSubType.GoldPerTurn, DealDetails.Outbound, gold, null, 20);
+	private static MultiTurnDeal GoldFor(int gold, int turn) => new(DealType.Gold, DealSubType.GoldPerTurn, DealDetails.Outbound, gold, null, 20, turn);
 
 	// We don't go to war on a civ we still pay for a tech, but may on one that
-	// sends us a luxury for a gold a turn.
+	// sends us a luxury for some gold a turn.
 	[Fact]
 	public void OnlyATechPaidForByTheTurnIsADebt() {
 		Assert.False(Broker.Owes(us, them));
-		RegisterMultiTurnDeal(us, them, GoldFor(1));
-		RegisterMultiTurnDeal(us, them, new MultiTurnDeal(DealType.Luxury, DealSubType.LuxuryPerTurn, DealDetails.Inbound, 0, "spices", 20));
+		RegisterMultiTurnDeal(us, them, GoldFor(9, 100));
+		RegisterMultiTurnDeal(us, them, new MultiTurnDeal(DealType.Luxury, DealSubType.LuxuryPerTurn, DealDetails.Inbound, 0, "spices", 20, 100));
 		Assert.False(Broker.Owes(us, them));
-		RegisterMultiTurnDeal(us, them, GoldFor(8));
+		RegisterMultiTurnDeal(us, them, GoldFor(8, 104));
 		Assert.True(Broker.Owes(us, them));
 		Assert.False(Broker.Owes(us, third));
 	}

@@ -89,7 +89,7 @@ namespace C7Engine.AI {
 				return;
 			}
 			if (Advanced.CitizenPlanner.On(city.owner)) {
-				Advanced.CitizenPlanner.Place(gameData, city);
+				Advanced.CitizenPlanner.PlaceNewcomer(gameData, newResident);
 				return;
 			}
 

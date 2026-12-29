@@ -1561,7 +1561,8 @@ namespace C7GameData {
 		//
 		// This is the empire-wide information factored out of the rank corruption
 		// calculations so it can be reused for anarchy calculations.
-		public int GetAdjustedOptimalCityNumber(GameData gameData) {
+		// morePalaces: as it would be with so many more Forbidden Palaces.
+		public int GetAdjustedOptimalCityNumber(GameData gameData, int morePalaces = 0) {
 			int mapOptimalCityNumber = gameData.map.optimalNumberOfCities;
 			// The difficulty level's percentage applies to humans; the AI uses
 			// Regent's, as it plays by Regent's rules (see
@@ -1594,7 +1595,7 @@ namespace C7GameData {
 			// The Secret Police HQ carries the BIQ's Forbidden Palace flag, so
 			// it counts here like a Forbidden Palace, under Communism (see
 			// Building.WorksAsForbiddenPalaceFor).
-			int numCorruptionReducingSmallWondersInEmpire = 0;
+			int numCorruptionReducingSmallWondersInEmpire = morePalaces;
 			foreach (City c in cities) {
 				// We use constructed_buildings here because great wonders can't
 				// supply small wonders like forbidden palaces, so we can avoid
