@@ -381,6 +381,17 @@ namespace C7Engine.AI.Advanced {
 				work.specialists * specialistWorth / Math.Max(.1f, commerceWorth));
 		}
 
+		// What it makes a turn with so many more citizens (or fewer), placed the
+		// best way, but for what its growth is worth; and its food to spare.
+		public (float worth, int food) Turn(int luxuryRate, int scienceRate, int more) {
+			Work work = Best(luxuryRate, scienceRate, more);
+			Order order = orders[work.order];
+			int made = Keep(commerce + order.commerce[work.labourers]), surplus = food + order.food[work.labourers] - eaten;
+			int spent = Math.Min(made, (made * luxuryRate + 5) / 10);
+			return ((made - spent) * commerceWorth * commerceBoost + Built(order.shields[work.labourers]) * shieldWorth + work.specialists * specialistWorth
+				+ Hunger * Math.Min(0, surplus), surplus);
+		}
+
 		// What the city makes a turn with the first so many of the tiles
 		// worked, in shields.
 		private float Worth(Order order, int labourers, int trade) =>

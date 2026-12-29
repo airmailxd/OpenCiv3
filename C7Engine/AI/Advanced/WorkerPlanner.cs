@@ -152,7 +152,7 @@ namespace C7Engine.AI.Advanced {
 		// How fast it works beside a common worker of ours.
 		private static float Speed(MapUnit unit) => Math.Max(.25f, unit.workerSpeed() / Plan.CommonSpeed(unit.owner));
 
-		private static float Travel(MapUnit unit, Tile tile) {
+		internal static float Travel(MapUnit unit, Tile tile) {
 			int distance = unit.location.DistanceTo(tile);
 			return distance * (tile.HasRoad() && unit.location.HasRoad() ? .45f : .85f);
 		}

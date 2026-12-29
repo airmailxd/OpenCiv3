@@ -103,6 +103,11 @@ namespace C7Engine.AI.Advanced {
 			return unit != null;
 		}
 
+		// How many workers we have more than we keep for the work there is, by the
+		// last plan.
+		internal static float SpareWorkers(Player player) =>
+			plans.TryGetValue(player, out Plan plan) ? player.units.Count(u => u.unitType.isWorker) - Joiners.Shortfall(player) - Joiners.Kept(player, plan.workersNeeded) : 0;
+
 		// How much each shield brings that goes into what the city was last set
 		// to build.
 		public static float ScoreOf(City city) => plans.TryGetValue(city.owner, out Plan plan) && plan.scores.TryGetValue(city, out float score) ? score : 0;
@@ -201,6 +206,11 @@ namespace C7Engine.AI.Advanced {
 			private int freeUnits;
 			private readonly HashSet<City> settling = new();
 			private readonly HashSet<City> makingWorkers = new();
+			// The workers there is work for.
+			public readonly int workersNeeded;
+			// The cities that make one to join another (see Joiners), and what
+			// each is worth.
+			private readonly Dictionary<City, float> makingJoiners = new();
 			private readonly HashSet<City> armyCities;
 			public readonly Dictionary<int, float> sitesPerCity = new();
 			// The small wonders cities planned so far build: only the first to
@@ -225,7 +235,8 @@ namespace C7Engine.AI.Advanced {
 				FindGrowingBorders();
 				war = WarPlanner.NeedsOf(empire);
 				arsenal = Conquest.ArsenalWorth(player);
-				workersWanted = WorkersWanted() - empire.workers;
+				workersNeeded = WorkersWanted();
+				workersWanted = workersNeeded - AtWork;
 				gaps = Garrisons.On(player) ? FindGaps() : null;
 				CountSoldiers();
 				armyCities = ArmyCities();
@@ -249,14 +260,14 @@ namespace C7Engine.AI.Advanced {
 
 			// The settler or worker the city is to make.
 			public (UnitPrototype, float)? Making(City city) {
-				bool settler = settling.Contains(city);
-				if (!settler && !makingWorkers.Contains(city)) {
+				bool settler = settling.Contains(city), joiner = makingJoiners.ContainsKey(city);
+				if (!settler && !joiner && !makingWorkers.Contains(city)) {
 					return null;
 				}
 				if (gameData.unitPrototypes.Find(p => settler ? p.isSettler && p.actions.Contains(UnitAction.BuildCity) : p.isWorker) is not UnitPrototype unit) {
 					return null;
 				}
-				return (unit, settler ? (float)AdvancedTuning.Get(player, SettlerWorthKnob) : WorkerWorth);
+				return (unit, settler ? (float)AdvancedTuning.Get(player, SettlerWorthKnob) : joiner ? makingJoiners[city] : WorkerWorth);
 			}
 
 			////////////////////////////////////////////////////////////////
@@ -413,11 +424,12 @@ namespace C7Engine.AI.Advanced {
 						options[c] = c.city.ListProductionOptions(gameData).ToList();
 					}
 				}
-				if (empire.workers < LeastWorkers()) {
-					AssignWorkers(options, LeastWorkers() - empire.workers);
+				if (AtWork < LeastWorkers()) {
+					AssignWorkers(options, LeastWorkers() - AtWork);
 				}
 				AssignSettlers(options);
 				AssignWorkers(options, workersWanted);
+				AssignJoiners(options);
 				// The most productive cities choose first, so that the army is
 				// theirs to build.
 				foreach (CityFacts c in empire.cities.OrderByDescending(c => c.shields).ThenBy(c => c.city.id.ToString())) {
@@ -445,6 +457,9 @@ namespace C7Engine.AI.Advanced {
 						}
 					}
 					scores[c.city] = rated.Find(r => r.option == c.city.itemBeingProduced).score;
+					if (c.city.itemBeingProduced is not UnitPrototype { isWorker: true }) {
+						makingJoiners.Remove(c.city);
+					}
 					Took(c, c.city.itemBeingProduced);
 					onPlanned?.Invoke(c.city, string.Join(", ", rated.OrderByDescending(r => r.score).Take(4).Select(r => $"{r.option.name} {r.score:0.00}")));
 				}
@@ -590,6 +605,53 @@ namespace C7Engine.AI.Advanced {
 				}
 				foreach ((CityFacts c, float _) in able.OrderBy(a => a.loss).ThenBy(a => a.city.city.id.ToString()).Take(wanted)) {
 					makingWorkers.Add(c.city);
+				}
+			}
+
+			// The workers not on the way to join a city, as many of our own as do
+			// their work.
+			private int AtWork => empire.workers - Joiners.Bound(player) - (int)Joiners.Shortfall(player);
+
+			// Once no land is left to settle, the cities that lose the least with a
+			// citizen make workers for the places in others where one brings the
+			// most (see Joiners), those left out that spare workers will fill.
+			private void AssignJoiners(Dictionary<CityFacts, List<IProducible>> options) {
+				if (!Joiners.On(player)) {
+					return;
+				}
+				int spare = Math.Max(0, AtWork - Joiners.Kept(player, workersNeeded));
+				foreach (var landmass in empire.cities.GroupBy(c => c.city.location.continent)) {
+					if (sitesPerCity.GetValueOrDefault(landmass.Key) > 0) {
+						continue;
+					}
+					List<Joiners.Place> places = Joiners.PlacesOn(empire, landmass.Key).Skip(spare).ToList();
+					if (places.Count == 0) {
+						continue;
+					}
+					List<(CityFacts city, float loss)> able = new();
+					foreach (CityFacts c in landmass) {
+						if (settling.Contains(c.city) || makingWorkers.Contains(c.city) || c.EnemyNear || !options.TryGetValue(c, out List<IProducible> list)
+								|| list.Find(o => o is UnitPrototype { isWorker: true }) is not UnitPrototype worker
+								|| Math.Max(TurnsToBuild(c, worker), TurnsToSpare(c, worker.populationCost)) > MaxWorkerTurns) {
+							continue;
+						}
+						able.Add((c, Joiners.LossOf(empire, c)));
+					}
+					int next = 0;
+					foreach ((CityFacts c, float loss) in able.OrderBy(a => a.loss).ThenBy(a => a.city.city.id.ToString())) {
+						// (No town gives a citizen while it is to get one.)
+						if (places.Take(next + 1).Any(p => p.city == c)) {
+							continue;
+						}
+						float gain = places[next].worth * (float)AdvancedTuning.Get(player, Joiners.Knob) - loss;
+						if (gain <= 0) {
+							break;
+						}
+						makingJoiners[c.city] = gain;
+						if (++next >= places.Count) {
+							break;
+						}
+					}
 				}
 			}
 
@@ -1190,7 +1252,8 @@ namespace C7Engine.AI.Advanced {
 						return ((float)AdvancedTuning.Get(player, SettlerWorthKnob), TurnsToSpare(c, u.populationCost));
 					}
 					if (u.isWorker) {
-						return plan.makingWorkers.Contains(c.city) ? (WorkerWorth - plan.PayForUnit(), TurnsToSpare(c, u.populationCost)) : (0, 0);
+						return plan.makingWorkers.Contains(c.city) ? (WorkerWorth - plan.PayForUnit(), TurnsToSpare(c, u.populationCost))
+							: plan.makingJoiners.TryGetValue(c.city, out float joins) ? (joins, TurnsToSpare(c, u.populationCost)) : (0, 0);
 					}
 					float boat = u.IsSeaUnit() && plan.boatsMissing > 0 ? SeaExplorers.WorthOf(player, c.city, u) : 0;
 					if (SeaRoutes.IsTransport(u)) {

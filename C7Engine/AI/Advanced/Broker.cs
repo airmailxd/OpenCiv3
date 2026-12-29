@@ -236,7 +236,7 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
-		public const string PactKnob = "PactPay";
+		public const string PactKnob = "PactPay", PactFromKnob = "PactFrom";
 		// How strong a neighbour must be beside us for a pact to be worth having.
 		private const float LeastPartner = .6f;
 
@@ -249,7 +249,7 @@ namespace C7Engine.AI.Advanced {
 		// for the other's sake, so one must do.
 		private static void SignPacts(GameData gameData, Player us, List<Player> partners) {
 			double most = AdvancedTuning.Get(us, PactKnob);
-			if (most <= 0 || gameData.players.Exists(p => p != us && !p.defeated && Pacts.HasDeal(us, p, DealSubType.MutualProtectionPact))) {
+			if (most <= 0 || gameData.turn < AdvancedTuning.Get(us, PactFromKnob) || gameData.players.Exists(p => p != us && !p.defeated && Pacts.HasDeal(us, p, DealSubType.MutualProtectionPact))) {
 				return;
 			}
 			float ours = Math.Max(1, us.CalculateMilitaryStrength());

@@ -571,6 +571,133 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, Garrisons.IsExposed(us, ours));
 	}
 
+	// Of the soldiers we start with the worst defenders go scouting, however
+	// they are listed, and good ones stay for the capital.
+	[Theory]
+	[InlineData(1, 3, 2)]
+	[InlineData(0, 1, 0)]
+	public void TheWorstDefendersGoScouting(int knob, int warriors, int stay) {
+		AdvancedTuning.Override("WeakScouts=" + knob);
+		City home = Found(us, Site());
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		gameData.turn = 1;
+		Station(home.location, "Spearman", 5);
+		Station(home.location, "Warrior", 3);
+		List<MapUnit> scouts = new();
+		foreach (MapUnit u in us.units) {
+			u.currentAI = PlayerAI.GetAIForUnit(u, us);
+			if (u.currentAI is ExplorerAI) {
+				scouts.Add(u);
+			}
+		}
+		Assert.Equal(warriors, scouts.Count(u => u.unitType.name == "Warrior"));
+		Assert.Equal(stay, us.units.Count(u => u.unitType.name == "Spearman" && !scouts.Contains(u)));
+	}
+
+	// A Warrior is no guard for a town near a rival's: a Spearman comes to
+	// relieve it.
+	[Theory]
+	[InlineData(5, 120, true)]
+	[InlineData(5, 30, false)]
+	[InlineData(12, 120, false)]
+	public void AWarriorIsRelievedNearARival(int distance, int worth, bool expected) {
+		AdvancedTuning.Override("BorderGuard=" + worth);
+		City ours = Found(us, Site(), 2);
+		FoundAt(them, ours.location, distance, 3);
+		SeeAllAbout(ours);
+		gameData.turn = 60;
+		Station(ours.location, "Warrior", 1);
+		Empire.Refresh(us);
+		Garrisons.Gap gap = Garrisons.Assign(us).gaps.Find(g => g.tile == ours.location);
+		Assert.Equal(expected, gap != null && gap.least == 2 && gap.worth >= 100);
+	}
+
+	// A town of six that has fresh water or none, with grassland around it that
+	// is irrigated and has roads, and contented people.
+	private City TownOfSix(bool water, Func<Tile, bool> where = null) {
+		City town = Found(us, Site(t => (t.BordersRiver() || t.NeighborsFreshWater()) == water && (where == null || where(t))), 6);
+		TerrainType grass = gameData.map.tiles.First(t => t.overlayTerrainType.IsGrassland).overlayTerrainType;
+		gameData.UpdateTileOwners();
+		foreach (Tile t in town.GetWorkableTiles().Where(t => t.IsLand())) {
+			(t.baseTerrainType, t.overlayTerrainType) = (grass, grass);
+			t.overlays.Clear();
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.IRRIGATION));
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
+		}
+		foreach (string building in new[] { "Temple", "Colosseum", "Cathedral" }) {
+			town.AddBuilding(Building(building));
+		}
+		CityInteractions.ReassignAllCitizens(gameData, town);
+		return town;
+	}
+
+	// One by a river in the Republic, with more units than it keeps for free,
+	// and no land left to settle.
+	private City TownBySomeRiver() {
+		City town = TownOfSix(true);
+		Station(town.location, "Spearman", 20);
+		Govern("Republic");
+		gameData.turn = 150;
+		Empire.NoWayTo(us, gameData.map.tiles);
+		return town;
+	}
+
+	private int Workers() => us.units.Count(u => u.unitType.isWorker);
+
+	// In the Republic a city of seven keeps three units for free and a town of
+	// six only one, and workers cost as much as soldiers: those we have no work
+	// for join it.
+	[Theory]
+	[InlineData("Joiners=1", 4, true)]
+	[InlineData("Joiners=0", 4, false)]
+	[InlineData("Joiners=1", 1, false)]
+	public async Task SpareWorkersMakeACityOfATown(string knob, int workers, bool expected) {
+		City town = TownBySomeRiver();
+		Station(town.location, "Worker", workers - Workers());
+		int free = us.TotalUnitsAllowedUnitsAndSupportCost().Item2;
+		AdvancedTuning.Override(knob);
+		BuildPlanner.PlayTurn(us);
+		await Joiners.PlayTurn(us);
+		int joined = workers - Workers();
+		Assert.Equal(6 + joined, town.residents.Count);
+		Assert.Equal(expected, joined > 0);
+		Assert.Equal(expected ? free + 2 : free, us.TotalUnitsAllowedUnitsAndSupportCost().Item2);
+	}
+
+	// Captives do half the work of our own workers, so more of them all stay.
+	[Theory]
+	[InlineData("1", 3)]
+	[InlineData("0.5", 2)]
+	public async Task CaptivesCountHalfAsWorkers(string counts, int joined) {
+		City town = TownBySomeRiver();
+		Station(town.location, "Worker", 5 - Workers());
+		foreach (MapUnit u in us.units.Where(u => u.unitType.isWorker).SkipLast(1)) {
+			u.nationality = them.civilization;
+		}
+		AdvancedTuning.Override("Joiners=1,CaptiveWork=" + counts);
+		BuildPlanner.PlayTurn(us);
+		await Joiners.PlayTurn(us);
+		Assert.Equal(6 + joined, town.residents.Count);
+		Assert.Equal(5 - joined, Workers());
+	}
+
+	// A town that is full makes them for one with room to grow.
+	[Theory]
+	[InlineData("Joiners=1", true)]
+	[InlineData("Joiners=0", false)]
+	public void AFullTownMakesWorkersForOneWithRoom(string knob, bool expected) {
+		City town = TownBySomeRiver();
+		City full = TownOfSix(false, t => t.continent == town.location.continent);
+		// Enough for the work there is.
+		Station(town.location, "Worker", 4);
+		AdvancedTuning.Override(knob);
+		BuildPlanner.PlayTurn(us);
+		Assert.Equal(expected, full.itemBeingProduced is UnitPrototype { isWorker: true });
+		Assert.False(town.itemBeingProduced is UnitPrototype { isWorker: true });
+	}
+
 	// An Aqueduct also brings the pay of the units a city keeps for free and a
 	// town doesn't, where units cost gold.
 	[Theory]

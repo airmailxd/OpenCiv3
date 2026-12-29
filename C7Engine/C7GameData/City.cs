@@ -609,12 +609,15 @@ namespace C7GameData {
 			return GetAvailableResources(gameData).Keys.ToHashSet();
 		}
 
-		public int FoodNeededToGrow() {
+		public int FoodNeededToGrow() => FoodNeededToGrow(residents.Count);
+
+		// The food it would need at another size.
+		internal int FoodNeededToGrow(int size) {
 			Rules rules = owner.rules;
 			int food;
-			if (residents.Count <= rules.MaximumLevel1CitySize) {
+			if (size <= rules.MaximumLevel1CitySize) {
 				food = rules.FoodNeededToGrowForLevel1Cities;
-			} else if (residents.Count <= rules.MaximumLevel2CitySize) {
+			} else if (size <= rules.MaximumLevel2CitySize) {
 				food = rules.FoodNeededToGrowForLevel2Cities;
 			} else {
 				food = rules.FoodNeededToGrowForLevel3Cities;

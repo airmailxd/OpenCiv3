@@ -127,6 +127,8 @@ namespace C7Engine {
 			// Airdrop settlers to distant sites, and paratroopers next to
 			// enemy cities they can take (see AirdropAI).
 			AirdropAI.PlayTurn(player, gameData);
+			// The Advanced AI's spare workers join its towns.
+			await C7Engine.AI.Advanced.Joiners.PlayTurn(player);
 			await DoUnitActions(player);
 			// Units in enemy land pillage its improvements (see PillageAI).
 			await PillageAI.PlayTurn(player, gameData);
@@ -432,6 +434,11 @@ namespace C7Engine {
 					continue;
 				}
 
+				// Workers on the way to join a town have moved already.
+				if (!unit.movementPoints.canMove && C7Engine.AI.Advanced.Joiners.IsBound(unit)) {
+					continue;
+				}
+
 				// The Advanced AI's guards keep to their posts.
 				if (C7Engine.AI.Advanced.Garrisons.HasPost(unit)) {
 					C7Engine.AI.Advanced.Garrisons.Hold(unit);
@@ -602,8 +609,10 @@ namespace C7Engine {
 			if (!unit.IsLandUnit() || !DevelopmentAI.IsMilitaryLandUnit(unit.unitType)) {
 				return false;
 			}
-			// human-opening (Advanced): the first soldiers scout.
-			if (HumanOpening.Loose(player) && CountExplorers(player, true) < C7Engine.AI.Advanced.AdvancedTuning.GetInt(player, HumanOpening.ScoutsKnob)) {
+			// human-opening (Advanced): the first soldiers scout, the worst
+			// defenders first.
+			int weaker = C7Engine.AI.Advanced.Garrisons.WeakerBeside(unit, player);
+			if (HumanOpening.Loose(player) && CountExplorers(player, true) + weaker < C7Engine.AI.Advanced.AdvancedTuning.GetInt(player, HumanOpening.ScoutsKnob)) {
 				return false;
 			}
 			int wanted = player.cities.Count < EARLY_EXPANSION_CITIES ? 1 : 0;
@@ -621,7 +630,7 @@ namespace C7Engine {
 					++wanted;
 				}
 			}
-			int spare = soldiers - Math.Max(1, player.cities.Count);
+			int spare = soldiers - weaker - Math.Max(1, player.cities.Count);
 			return spare < wanted;
 		}
 

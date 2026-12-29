@@ -37,6 +37,8 @@ namespace C7Engine.AI.Advanced {
 		public const string FreeKnob = "FreeSoldiers";
 		public const string BorderKnob = "BorderRisk";
 		public const string SparesKnob = "SpareWarriors";
+		public const string ScoutsKnob = "WeakScouts";
+		public const string BorderGuardKnob = "BorderGuard";
 
 		public static bool On(Player player) => BuildPlanner.On(player) && AiExperiments.Has(player, Switch);
 
@@ -123,6 +125,18 @@ namespace C7Engine.AI.Advanced {
 			&& u.currentAI is not WarCampaign.MemberAI and not EscortAI { data.unitToEscort: not null } and not FerryAI;
 
 		private static bool IsReal(MapUnit u) => u.unitType.defense > 1;
+
+		// The soldiers beside this one in a city of ours that have nothing to do
+		// and defend it worse, no slower than this one: they go scouting before it
+		// does. (All six Hoplites the AI started with left the capital on the first
+		// turn, five of them scouting. Korea took it from two Warriors on turn 28.)
+		internal static int WeakerBeside(MapUnit unit, Player player) {
+			if (!On(player) || AdvancedTuning.Get(player, ScoutsKnob) < .5 || unit.location?.cityAtTile?.owner != player || !IsReal(unit)) {
+				return 0;
+			}
+			return unit.location.unitsOnTile.Count(u => u != unit && u.owner == player && Empire.IsSoldier(u.unitType) && u.unitType.defense < unit.unitType.defense
+				&& u.MaxMovementPoints() >= unit.MaxMovementPoints() && u.movementPoints.canMove && u.currentAI is null or DefenderAI && !HasPost(u));
+		}
 
 		// The least defence of a guard where an army may come: a Spearman is
 		// no match for Cavalry.
@@ -432,7 +446,7 @@ namespace C7Engine.AI.Advanced {
 			float danger = Danger(c);
 			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 ? .35f : .1f)
 				: have > 0 ? danger * city * .35f
-				: standIns > 0 ? Math.Max(FirstGuardWorth / 3, danger * city * .5f)
+				: standIns > 0 ? Math.Max(c.RivalDistance <= CloseBy + 1 ? (float)AdvancedTuning.Get(c.empire.player, BorderGuardKnob) : FirstGuardWorth / 3, danger * city * .5f)
 				: Math.Max(FirstGuardWorth, danger * city);
 		}
 
