@@ -25,13 +25,20 @@ public class BankruptcyTest {
 		gameData.players.Add(player);
 	}
 
-	private CityBuilding AddBuilding(string name, int maintenance, SaveBuilding.Flag? flag = null) {
+	private CityBuilding AddBuilding(string name, int maintenance, SaveBuilding.Flag? flag = null, City where = null) {
+		where ??= city;
 		SaveBuilding sb = new() { name = name, maintenanceCost = maintenance };
 		if (flag is SaveBuilding.Flag f) {
 			sb.flags.Add(f);
 		}
-		city.AddBuilding(new Building(sb, gameData));
-		return city.constructed_buildings[^1];
+		// One type of building for all the cities, as in a game.
+		Building building = gameData.Buildings.Find(b => b.name == name);
+		if (building == null) {
+			building = new Building(sb, gameData);
+			gameData.Buildings.Add(building);
+		}
+		where.AddBuilding(building);
+		return where.constructed_buildings[^1];
 	}
 
 	[Fact]
@@ -45,19 +52,53 @@ public class BankruptcyTest {
 		Assert.Single(city.constructed_buildings);
 	}
 
-	[Fact]
-	public void GoingBrokeLosesTheMostExpensiveImprovementAndLeavesTheSliders() {
-		CityBuilding temple = AddBuilding("Temple", 1);
-		CityBuilding bank = AddBuilding("Bank", 2);
+	// Civ3's "Our treasury is running dangerously low!": losing gold, and the
+	// next turn leaves under 10 (Civ3Conquests.exe 1.22, FUN_0056c5a0).
+	[Theory]
+	[InlineData(2, 12, false)]
+	[InlineData(2, 11, true)]
+	[InlineData(2, 0, true)]
+	[InlineData(0, 0, false)]
+	public void TheTreasuryRunsLowWhenADeficitLeavesUnderTenGold(int upkeep, int gold, bool low) {
+		AddBuilding("Temple", upkeep);
+		player.gold = gold;
+		Assert.Equal(-upkeep, player.CalculateGoldPerTurn());
+		Assert.Equal(low, player.IsTreasuryRunningLow());
+	}
+
+	// When building upkeep can't be paid, the treasury is emptied and one
+	// building goes, whatever is still owed: the first with upkeep from a
+	// random place in the list (Civ3Conquests.exe 1.22, FUN_0056c5a0,
+	// FUN_0056c370 and FUN_004c8b40).
+	[Theory]
+	[InlineData(0, "Temple")]
+	[InlineData(1, "Bank")]
+	[InlineData(2, "University")]
+	public void GoingBrokeLosesOneRandomImprovementAndLeavesTheSliders(int start, string lost) {
+		AddBuilding("Temple", 1);
+		AddBuilding("Bank", 2);
+		AddBuilding("University", 3);
 		player.gold = 1;
 
-		player.DoPerTurnFinanceUpdates(gameData);
+		// Buildings are paid first, and the list is gone through from start.
+		RunTurnWithRolls(1, start);
 
-		Assert.DoesNotContain(bank, city.constructed_buildings);
-		Assert.Contains(temple, city.constructed_buildings);
+		Assert.Equal(2, city.constructed_buildings.Count);
+		Assert.DoesNotContain(city.constructed_buildings, b => b.building.name == lost);
 		Assert.Equal(0, player.gold);
 		Assert.Equal(10, player.scienceRate);
 		Assert.Equal(0, player.taxRate);
+	}
+
+	[Fact]
+	public void BuildingsThatLetACityGrowAreNeverLost() {
+		AddBuilding("Aqueduct", 1, SaveBuilding.Flag.AllowsCitySize2);
+		AddBuilding("Hospital", 2, SaveBuilding.Flag.AllowsCitySize3);
+		AddBuilding("Monument", 0);
+		player.gold = 0;
+		RunTurnWithRolls(1);
+		Assert.Equal(3, city.constructed_buildings.Count);
+		Assert.Equal(0, player.gold);
 	}
 
 	[Fact]
@@ -105,22 +146,23 @@ public class BankruptcyTest {
 		Assert.Equal(0, player.TotalUnitsAllowedUnitsAndSupportCostRaw().Item3);
 	}
 
-	// The stock game pays building and unit upkeep in a random order, so
-	// either a unit or an improvement may be what's given up ("the
-	// randomization of whether improv or unit maintenance gets paid first",
-	// C3X).
+	// Units are paid first one time in four, buildings otherwise
+	// (FUN_0056c5a0). What's paid second takes the shortfall, and what
+	// can't be paid empties the treasury.
 	[Theory]
-	[InlineData(0, true)]
-	[InlineData(1, false)]
-	public void GoingBrokeGivesUpAUnitOrAnImprovementAtRandom(int roll, bool unitGoes) {
+	[InlineData(0, 2, false, true)]
+	[InlineData(1, 2, true, false)]
+	[InlineData(2, 2, true, false)]
+	[InlineData(3, 2, true, false)]
+	[InlineData(1, 1, true, true)]
+	public void GoingBrokeGivesUpAUnitOrAnImprovementAtRandom(int roll, int gold, bool unitGoes, bool buildingGoes) {
 		player.government = new Government { unitCost = 1 };
 		CityBuilding bank = AddBuilding("Bank", 2);
 		MapUnit unit = AddUnit();
 		// A free settler, so the civ isn't destroyed when the unit goes (its
 		// city has no citizens here).
 		AddUnit(nationality: new Civilization("Rome")).unitType.actions.Add(UnitAction.BuildCity);
-		// Upkeep of 3 against a treasury of 2: losing either is enough.
-		player.gold = 2;
+		player.gold = gold;
 		System.Random original = C7GameData.GameData.rng;
 		try {
 			C7GameData.GameData.rng = new ScriptedRandom(roll);
@@ -130,7 +172,8 @@ public class BankruptcyTest {
 		}
 
 		Assert.Equal(!unitGoes, player.units.Contains(unit));
-		Assert.Equal(unitGoes, city.constructed_buildings.Contains(bank));
+		Assert.Equal(!buildingGoes, city.constructed_buildings.Contains(bank));
+		Assert.Equal(0, player.gold);
 	}
 
 	private void RunTurnWithRolls(params int[] rolls) {
@@ -188,22 +231,16 @@ public class BankruptcyTest {
 		Assert.Contains(king, player.units);
 	}
 
-	// Buildings are deleted from a random city, "There's a method in the
-	// game whose job is to delete a building from a random city" / "The
-	// buildings are simply deleted." (Flintlock, post-16789620): no gold
-	// comes back.
 	[Fact]
 	public void ABuildingIsDeletedFromARandomCityForNoGold() {
 		City other = new(Tile.NONE, player, "Poorer", ID.None("city"));
 		player.cities.Add(other);
 		CityBuilding bank = AddBuilding("Bank", 2);
-		SaveBuilding sb = new() { name = "Bank", maintenanceCost = 2 };
-		other.AddBuilding(new Building(sb, gameData));
-		CityBuilding otherBank = other.constructed_buildings[^1];
-		player.gold = 2;
+		CityBuilding otherBank = AddBuilding("Bank", 2, where: other);
+		player.gold = 3;
 
 		// Buildings are paid first, then the second city is picked.
-		RunTurnWithRolls(0, 1);
+		RunTurnWithRolls(1, 1);
 
 		Assert.Contains(bank, city.constructed_buildings);
 		Assert.DoesNotContain(otherBank, other.constructed_buildings);

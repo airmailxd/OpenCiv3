@@ -1032,10 +1032,6 @@ namespace C7GameData {
 
 		// The same as CalculateGoldPerTurn, from per-city flows computed
 		// earlier and the current unit support cost.
-		private int GoldPerTurnFrom(CityFlows[] cityFlows, int unitSupport) {
-			return FlowsFrom(cityFlows, unitSupport).Netflows();
-		}
-
 		private PlayerCommerceBreakdown FlowsFrom(CityFlows[] cityFlows, int unitSupport) {
 			if (cityFlows.Length == 0) {
 				return new();
@@ -1059,6 +1055,15 @@ namespace C7GameData {
 		// TODO: Add interest and GPT deals
 		public int CalculateGoldPerTurn() {
 			return AggregateFlows().Netflows();
+		}
+
+		// Whether Civ3's domestic advisor would warn of the treasury: we're
+		// losing gold, and a turn more of it leaves under 10 (Civ3Conquests.exe
+		// 1.22, the end of FUN_0056c5a0: "(net < 0) && (gold + net < 10)").
+		public const int LowTreasury = 10;
+		public bool IsTreasuryRunningLow() {
+			int goldPerTurn = CalculateGoldPerTurn();
+			return goldPerTurn < 0 && gold + goldPerTurn < LowTreasury;
 		}
 
 		// Whether we, an AI, would accept the deal, in which the other player
@@ -1675,10 +1680,7 @@ namespace C7GameData {
 				return;
 			}
 
-			// Process per-city contributions. Each city's flows are computed
-			// once: disbanding a unit only changes the unit support cost, and
-			// losing an improvement only changes the flows of its own city
-			// (wonders, small wonders and the palace are never lost here).
+			// Process per-city contributions.
 			CityFlows[] cityFlows = new CityFlows[cities.Count];
 			int beakersThisTurn = 0;
 			for (int i = 0; i < cities.Count; ++i) {
@@ -1692,105 +1694,89 @@ namespace C7GameData {
 			researchFundedThisTurn = beakersThisTurn > 0;
 			int unitSupportCost = TotalUnitsAllowedUnitsAndSupportCost().Item3;
 
-			// As in Civ 3, a deficit is fine while the treasury can pay for it.
-			// When it can't, a unit is disbanded or city improvements are
-			// lost, but the sliders are left alone.
-			//
-			// Which upkeep is paid first is random, and whichever is paid
-			// second takes the shortfall. The C3X mod notes that the building
-			// upkeep sum "is called in two places as part of the randomization
-			// of whether improv or unit maintenance gets paid first"
-			// (https://github.com/maxpetul/C3X/blob/master/injected_code.c).
-			// It's rolled only when the treasury falls short, so other turns
-			// leave the random numbers alone.
-			//
-			// What is lost, from Flintlock's reading of the 1.22 code
-			// (https://forums.civfanatics.com/threads/c3x-exe-mod-including-bug-fixes-stack-bombard-and-much-more.666881/):
-			// buildings go one at a time from a random city, "There's a method
-			// in the game whose job is to delete a building from a random city"
-			// / "The buildings are simply deleted." (post-16789620), so no gold
-			// comes back; and "The game will only disband at most one unit per
-			// turn due to failure to pay maintenance." (post-16606869), so an
-			// empire short on unit upkeep can stay short for several turns.
-			List<string> disbandedUnits = new();
-			List<string> lostImprovements = new();
-			if (gold + GoldPerTurnFrom(cityFlows, unitSupportCost) < 0) {
-				bool buildingsPaidFirst = GameData.rng.Next(2) == 0;
-				if (buildingsPaidFirst) {
-					// Building upkeep is short only if the treasury can't
-					// cover it before units are paid for.
-					while (gold + GoldPerTurnFrom(cityFlows, unitSupportCost) + unitSupportCost < 0 && TryLoseImprovement()) { }
-					if (gold + GoldPerTurnFrom(cityFlows, unitSupportCost) < 0) {
-						TryDisbandUnsupportedUnit();
-					}
+			// As in Civ3, a deficit is fine while the treasury can pay for it.
+			// The turn's income and deals come first, then building and unit
+			// upkeep, in a random order: units first one time in four. When
+			// the treasury is short of either, it's emptied, and one building
+			// is deleted from a random city, or one unit disbanded, for no
+			// gold; the sliders are left alone. So at most one of each goes a
+			// turn (Civ3Conquests.exe 1.22: FUN_0056c5a0, FUN_0056c370 for the
+			// buildings and FUN_0056a070 for the units). The order is rolled
+			// only when the treasury falls short, so other turns leave the
+			// random numbers alone.
+			PlayerCommerceBreakdown turnFlows = FlowsFrom(cityFlows, unitSupportCost);
+			int buildingUpkeep = 0;
+			foreach (CityFlows flows in cityFlows) {
+				buildingUpkeep += flows.maintenance;
+			}
+			lastGoldPerTurn = turnFlows.Netflows();
+			int treasury = Math.Max(0, gold + lastGoldPerTurn + buildingUpkeep + unitSupportCost);
+			string disbandedUnit = null;
+			string lostImprovement = null;
+			if (treasury >= buildingUpkeep + unitSupportCost) {
+				treasury -= buildingUpkeep + unitSupportCost;
+			} else if (GameData.rng.Next(4) == 0) {
+				PayUnitSupport();
+				PayBuildingUpkeep();
+			} else {
+				PayBuildingUpkeep();
+				PayUnitSupport();
+			}
+
+			void PayBuildingUpkeep() {
+				if (treasury < buildingUpkeep) {
+					treasury = 0;
+					LoseImprovement();
 				} else {
-					if (gold + GoldPerTurnFrom(cityFlows, unitSupportCost) + BuildingUpkeep() < 0) {
-						TryDisbandUnsupportedUnit();
-					}
-					while (gold + GoldPerTurnFrom(cityFlows, unitSupportCost) < 0 && TryLoseImprovement()) { }
-				}
-				if (gold + GoldPerTurnFrom(cityFlows, unitSupportCost) < 0) {
-					// Units still unpaid wait for next turn's disbanding, and
-					// a deficit from gold-per-turn deals has nothing to give
-					// up. The treasury bottoms out at zero.
-					log.Information("{Player} is still short of gold after paying upkeep (gold={Gold}, gpt={GoldPerTurn})",
-						this, gold, GoldPerTurnFrom(cityFlows, unitSupportCost));
+					treasury -= buildingUpkeep;
 				}
 			}
 
-			int BuildingUpkeep() {
-				int result = 0;
-				foreach (CityFlows flows in cityFlows) {
-					result += flows.maintenance;
+			void PayUnitSupport() {
+				if (treasury < unitSupportCost) {
+					treasury = 0;
+					DisbandUnsupportedUnit();
+				} else {
+					treasury -= unitSupportCost;
 				}
-				return result;
 			}
 
 			// Disbands the least valuable unit that needs support. Captives and
 			// units of types that need no support are free, so disbanding one
 			// wouldn't lower the support cost.
-			void TryDisbandUnsupportedUnit() {
-				if (unitSupportCost <= 0) {
-					return;
-				}
+			void DisbandUnsupportedUnit() {
 				MapUnit unitToRemove = LeastValuableSupportedUnit();
 				if (unitToRemove == null) {
 					return;
 				}
 				log.Information("{Player} is out of gold, disbanding {Unit} at {Location}", this, unitToRemove, unitToRemove.location);
-				disbandedUnits.Add(unitToRemove.name);
+				disbandedUnit = unitToRemove.name;
 				gameData.RemoveUnit(unitToRemove);
-				unitSupportCost = TotalUnitsAllowedUnitsAndSupportCost().Item3;
 			}
 
 			// Deletes an improvement from a random city that has one to lose.
-			bool TryLoseImprovement() {
-				(City city, CityBuilding building) = ImprovementToLoseInRandomCity();
+			void LoseImprovement() {
+				(City city, CityBuilding building) = ImprovementToLoseInRandomCity(gameData);
 				if (city == null) {
-					return false;
+					return;
 				}
 				log.Information("{Player} is out of gold, losing the {Building} in {City}", this, building.building.name, city);
-				lostImprovements.Add($"{building.building.name} in {city.name}");
+				lostImprovement = $"{building.building.name} at {city.name}";
 				city.RemoveBuilding(building);
 				new MsgCityChanged(city).send();
-				cityFlows[cities.IndexOf(city)] = ComputeCityFlows(city);
-				unitSupportCost = TotalUnitsAllowedUnitsAndSupportCost().Item3;
-				return true;
 			}
 
-			if (IsToldNews && lostImprovements.Count > 0) {
+			if (IsToldNews && lostImprovement != null) {
 				new MsgShowDomesticAdvisorPopup(this,
-					$"We can no longer support our {string.Join(", ", lostImprovements)}.\nWe must think more about our treasury!").send();
+					$"We can no longer support our {lostImprovement}.\nWe must think more about our treasury!").send();
 			}
-			if (IsToldNews && disbandedUnits.Count > 0) {
+			if (IsToldNews && disbandedUnit != null) {
 				new MsgShowMilitaryAdvisorPopup(this,
-					$"We have insufficient gold to continue supporting all our units.\nWe had to disband: {string.Join(", ", disbandedUnits)}.", happy: false).send();
+					$"We have insufficient gold to continue supporting all our units.\nWe had to disband: {disbandedUnit}.", happy: false).send();
 			}
 
-			PlayerCommerceBreakdown turnFlows = FlowsFrom(cityFlows, unitSupportCost);
 			stats.RecordFinances(turnFlows);
-			lastGoldPerTurn = turnFlows.Netflows();
-			gold = Math.Max(0, gold + lastGoldPerTurn);
+			gold = treasury;
 		}
 
 		// Whether the unit counts against the support limit: not a captive,
@@ -1824,31 +1810,30 @@ namespace C7GameData {
 			return best;
 		}
 
-		// An improvement (not the palace or a wonder) that costs upkeep, from a
-		// random city that has one, or (null, null) if nothing costs
-		// anything. Which of the city's buildings the game deletes isn't
-		// known (compendium 02, open question 7); we take its most expensive.
-		private (City, CityBuilding) ImprovementToLoseInRandomCity() {
-			List<(City, CityBuilding)> choices = new();
-			foreach (City c in cities) {
-				CityBuilding best = null;
-				foreach (CityBuilding cb in c.constructed_buildings) {
-					Building b = cb.building;
-					if (b.maintenanceCost <= 0 || b.isCenterOfEmpire || b.isSmallWonder || b.IsGreatWonder()) {
+		// The improvement Civ3 deletes when building upkeep can't be paid: the
+		// cities are gone through from a random one, and the buildings of each
+		// from a random place in the list of all buildings, to the first that
+		// costs upkeep and isn't a palace, a wonder, or one that lets a city
+		// grow (Aqueduct, Hospital). (null, null) if there is none. From
+		// Civ3Conquests.exe 1.22, FUN_0056c370 and FUN_004c8b40.
+		private (City, CityBuilding) ImprovementToLoseInRandomCity(GameData gameData) {
+			List<Building> buildings = gameData.Buildings;
+			int firstCity = cities.Count > 1 ? GameData.rng.Next(cities.Count) : 0;
+			for (int i = 0; i < cities.Count; ++i) {
+				City city = cities[(firstCity + i) % cities.Count];
+				int first = GameData.rng.Next(buildings.Count);
+				for (int j = 0; j < buildings.Count; ++j) {
+					Building b = buildings[(first + j) % buildings.Count];
+					if (b.isCenterOfEmpire || b.isSmallWonder || b.IsGreatWonder() || b.allowsCitySize2 || b.allowsCitySize3) {
 						continue;
 					}
-					if (best == null || b.maintenanceCost > best.building.maintenanceCost) {
-						best = cb;
+					CityBuilding built = city.constructed_buildings.Find(cb => cb.building == b);
+					if (built != null && city.MaintenanceCostOf(built) > 0) {
+						return (city, built);
 					}
 				}
-				if (best != null) {
-					choices.Add((c, best));
-				}
 			}
-			if (choices.Count == 0) {
-				return (null, null);
-			}
-			return choices[choices.Count == 1 ? 0 : GameData.rng.Next(choices.Count)];
+			return (null, null);
 		}
 
 		public void HandleCityUpdates(GameData gameData) {

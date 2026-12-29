@@ -1687,7 +1687,8 @@ public partial class Game : Node {
 	//   2. the cities' news and what they build next (FUN_0056c120, which
 	//      goes city by city; ours tells the news first, then asks);
 	//   3. the new government, once anarchy is over (FUN_00568c20);
-	//   4. the palace's upgrades (the end of FUN_0056c5a0);
+	//   4. the palace's upgrades, then the warning of a low treasury (the end
+	//      of FUN_0056c5a0);
 	//   5. the United Nations (FUN_004fad70, once the round is over);
 	//   6. the units (FUN_004e8540).
 	// The engine sends 4 and 5 along with the start of the turn, so they are
@@ -1699,7 +1700,7 @@ public partial class Game : Node {
 	private bool governmentPromptDue = false;
 
 	private bool HoldForEndOfOpening(MessageToUI msg) {
-		if (msg is not (MsgShowPalaceUpgrade or MsgShowUnitedNationsElectionOffer or MsgShowUnitedNationsVote)
+		if (msg is not (MsgShowPalaceUpgrade or MsgShowLowTreasury or MsgShowUnitedNationsElectionOffer or MsgShowUnitedNationsVote)
 			|| LanSession.IsSpectator || WatchingAiGame || (msg.recipient ?? controller) is not Player player) {
 			return false;
 		}
@@ -1724,7 +1725,7 @@ public partial class Game : Node {
 			return;
 		}
 		if (endOfOpening.TryGetValue(controller.id, out List<MessageToUI> held) && held.Count > 0) {
-			MessageToUI next = held.Find(m => m is MsgShowPalaceUpgrade) ?? held[0];
+			MessageToUI next = held.Find(m => m is MsgShowPalaceUpgrade) ?? held.Find(m => m is MsgShowLowTreasury) ?? held[0];
 			held.Remove(next);
 			ShowEngineMessage(next);
 			return;
@@ -2186,6 +2187,12 @@ public partial class Game : Node {
 					InterestingEvent();
 					break;
 				}
+			case MsgShowLowTreasury:
+				// Civ3's words (script.txt, SUMMARY_LOW_TREASURY).
+				popupOverlay.ShowPopup(
+					new InformationalPopup("Our treasury is running dangerously low!", AdvisorHead.Advisor.Domestic, AdvisorHead.Mood.Sad),
+					PopupOverlay.PopupCategory.Advisor);
+				break;
 			case MsgShowPalaceUpgrade: {
 					// Civ3's popup (script.txt, PALACE_VIEW_UPGRADE), after
 					// which the palace view opens to place the upgrade (Civ3

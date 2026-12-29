@@ -806,6 +806,14 @@ namespace C7Engine {
 		}
 	}
 
+	// Warns a human that the treasury is about to run out (Civ3's
+	// SUMMARY_LOW_TREASURY; see Player.IsTreasuryRunningLow).
+	public class MsgShowLowTreasury : MessageToUI {
+		public MsgShowLowTreasury(Player recipient) {
+			this.recipient = recipient;
+		}
+	}
+
 	// Asks the human who owns the United Nations whether to hold an election
 	// for Secretary General between the candidates; they answer with
 	// MsgHoldUnitedNationsElection.
