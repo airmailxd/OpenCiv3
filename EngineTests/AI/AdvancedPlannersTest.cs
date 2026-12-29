@@ -614,6 +614,26 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, gap != null && gap.least == 2 && gap.worth >= 100);
 	}
 
+	// Defenders with nothing to defend are let go, a few at a time, once they
+	// cost pay.
+	[Theory]
+	[InlineData(0, 20, false)]
+	[InlineData(1, 20, true)]
+	[InlineData(1, 3, false)]
+	public async Task DefendersWithNothingToDefendAreLetGo(int lets, int defenders, bool expected) {
+		City ours = Found(us, Site(), 2);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Station(ours.location, "Spearman", defenders);
+		gameData.turn = 100;
+		AdvancedTuning.Override("LetGoSurplus=" + lets);
+		Empire.Refresh(us);
+		await Garrisons.PlayTurn(us);
+		Assert.Equal(expected, us.units.Count < defenders);
+		Assert.InRange(us.units.Count, defenders - 2, defenders);
+	}
+
 	// A town of six that has fresh water or none, with grassland around it that
 	// is irrigated and has roads, and contented people.
 	private City TownOfSix(bool water, Func<Tile, bool> where = null) {
@@ -887,6 +907,50 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, us.DoGreatLibraryUpdates(gameData));
 	}
 
+	// So is a town with iron in its land, if we know what it is good for and have
+	// none.
+	[Theory]
+	[InlineData(true, false)]
+	[InlineData(false, false)]
+	[InlineData(true, true)]
+	public async Task TheTownWithTheIronWeLackIsTheOneToConquer(bool second, bool haveIron) {
+		Resource iron = gameData.Resources.First(r => r.Key == "Iron");
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Found(us, home, 6);
+		City[] towns = [FoundAt(them, home, 5, 4), FoundAt(third, home, 5, 4)];
+		foreach (Tile t in home.GetTilesWithinRankDistance(8).Where(t => t != Tile.NONE)) {
+			t.Resource = Resource.NONE;
+		}
+		foreach (City c in towns) {
+			us.tileKnowledge.AddTilesToKnown(c.location);
+			DeclareWar(us, c.owner, false, gameData.turn);
+		}
+		City prize = towns[second ? 1 : 0];
+		prize.location.Resource = iron;
+		if (haveIron) {
+			home.Resource = iron;
+		}
+		us.knownTechs.Add(iron.Prerequisite);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		gameData.InvalidateCachedTradeNetwork();
+		Station(home, "Longbowman", 12);
+		gameData.turn = 100;
+		await Conquest.PlayTurn(us, gameData);
+		bool[] victims = towns.Select(c => Conquest.IsVictim(us, c.owner)).ToArray();
+		Assert.Single(victims, v => v);
+		string with = $"{towns[0].owner} {victims[0]}, {towns[1].owner} {victims[1]}";
+		if (!haveIron) {
+			Assert.True(Conquest.IsVictim(us, prize.owner), with);
+		} else {
+			// Then it is no better than the other: the choice is the same with
+			// the prize at either.
+			AdvancedTuning.Override("GoodsWorth=0");
+			++gameData.turn;
+			await Conquest.PlayTurn(us, gameData);
+			Assert.Equal(victims, towns.Select(c => Conquest.IsVictim(us, c.owner)));
+		}
+	}
+
 	// No tech is bought by the turn from a neighbour we may attack, and in time
 	// that may be one too strong for us now.
 	[Fact]
@@ -940,6 +1004,61 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		}
 		Assert.Equal(us, theirs.owner);
 		Assert.Equal(rolls == 1, Marching("Longbowman") > 0);
+	}
+
+	// Many weak soldiers take a town together, though each of them alone has
+	// little chance against the best of its guards.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public async Task ManyWeakSoldiersStormATownTogether(int overrun) {
+		(City ours, City theirs) = AtWarNear(3, 3, "Rifleman", 1);
+		Station(ours.location, "Archer", 24);
+		AdvancedTuning.Override("Overrun=" + overrun);
+		for (int turn = 0; turn < 12 && theirs.owner == them; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			if (theirs.owner == them) {
+				NextTurn();
+			}
+		}
+		Assert.Equal(overrun == 1 ? us : them, theirs.owner);
+	}
+
+	// While there is a town to conquer the attackers hold no town that has a
+	// guard, if only a Warrior.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public async Task AttackersDontStandGuardWhileThereIsAWar(int free) {
+		(City ours, City theirs) = AtWarNear(4, 4, "Warrior", 1);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Station(ours.location, "Warrior", 1);
+		Station(ours.location, "Longbowman", 6);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		AdvancedTuning.Override("FreeSoldiers=" + free);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsVictim(us, them));
+		// Two more have just been made.
+		Station(ours.location, "Longbowman", 2);
+		Garrisons.Plan plan = Garrisons.Assign(us);
+		Assert.Equal(free == 1 ? 0 : 1, plan.posts.Keys.Count(u => u.unitType.name == "Longbowman"));
+		Assert.Contains(plan.gaps, g => g.tile == ours.location);
+	}
+
+	// An enemy beside a town is attacked by the soldiers on foot too, if their
+	// odds are good enough.
+	[Theory]
+	[InlineData("Archer", true)]
+	[InlineData("Infantry", false)]
+	public async Task SoldiersOnFootGoForAnEnemyBesideATown(string enemy, bool expected) {
+		(City ours, City _) = AtWarNear(6, 4, "Infantry", 6);
+		MapUnit stray = gameData.SpawnUnit(them, Unit(enemy), ours.location.neighbors.Values.First(t => t.IsLand() && !t.IsImpassable() && t.unitsOnTile.Count == 0));
+		SeeAllAbout(ours);
+		Station(ours.location, "Longbowman", 3);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected, !them.units.Contains(stray));
 	}
 
 	// How far soldiers have to walk to where they fight, for the cities to be
@@ -1769,6 +1888,76 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Contains(tech.id, us.knownTechs);
 		Assert.Contains(luxury, theirs.GetLuxuries(gameData).Keys);
 		Assert.True(us.gold > 50, $"{us.gold} gold left, the tech cost {price}");
+	}
+
+	// One of the two is far stronger, with everyone else in between; the war
+	// between them began forty turns ago, and neither can reach the other.
+	private void FarOffWar(bool weAreStronger) {
+		City ours = Found(us, Site(), 6);
+		City theirs = Found(them, Site(t => t.DistanceTo(ours.location) > 30), 6);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		Strengthen(us, weAreStronger ? 20 : 2);
+		Strengthen(them, weAreStronger ? 2 : 20);
+		foreach (Player p in gameData.players.Where(p => p != us && p != them && !p.IsIndependent)) {
+			Tile at = gameData.map.tiles.First(IsOpenLand);
+			for (int i = 0; i < 8; ++i) {
+				gameData.SpawnUnit(p, Unit("Swordsman"), at);
+			}
+		}
+		gameData.turn = 100;
+		DeclareWar(us, them, false, gameData.turn);
+		gameData.turn = 140;
+		(us.gold, them.gold) = (600, 600);
+		them.knownTechs.Clear();
+		them.knownTechs.UnionWith(us.knownTechs);
+	}
+
+	// A weaker enemy we don't mean to conquer pays for its peace.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void AWeakerEnemyPaysForPeace(int terms) {
+		FarOffWar(weAreStronger: true);
+		AdvancedTuning.Override("PeaceTerms=" + terms);
+		Conquest.SeekPeace(us, gameData);
+		Assert.False(AtWar(us, them));
+		Assert.Equal(terms == 1, us.gold > 600);
+		Assert.Equal(1200, us.gold + them.gold);
+	}
+
+	// And we pay a stronger one what it asks, if we have it.
+	[Theory]
+	[InlineData(600, true)]
+	[InlineData(0, false)]
+	public void PeaceIsBoughtFromAStrongerEnemy(int gold, bool expected) {
+		FarOffWar(weAreStronger: false);
+		us.gold = gold;
+		(us.scienceRate, us.taxRate, us.luxuryRate) = (0, 0, 10);
+		Conquest.SeekPeace(us, gameData);
+		Assert.Equal(expected, !AtWar(us, them));
+		Assert.Equal(expected, us.gold < gold);
+	}
+
+	// Workers that stand in a neighbour's capital are for sale, and we have work
+	// for them.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void AWorkerIsBoughtFromANeighbour(int buys) {
+		(_, City theirs) = FoundLuxuryTraders();
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		gameData.SpawnUnit(us, Unit("Spearman"), us.cities[0].location);
+		gameData.SpawnUnit(them, Unit("Spearman"), theirs.location);
+		MapUnit worker = gameData.SpawnUnit(them, Unit("Worker"), theirs.location);
+		us.gold = 400;
+		AdvancedTuning.Override("SellLuxuries=0,BuyWorkers=" + buys);
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(buys == 1 ? 1 : 0, us.units.Count(u => u.unitType.isWorker));
+		Assert.Equal(buys == 1, !them.units.Contains(worker));
 	}
 
 	// A Standard AI answers our call to arms by Civ3's rules for its AIs among
