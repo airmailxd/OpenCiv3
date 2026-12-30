@@ -26,10 +26,7 @@ namespace C7Engine.AI.Advanced {
 			return new Needs(urgency, attackers, attackers / 5, 1, urgency == Urgency.Peace ? .9f : 1.8f);
 		}
 
-		// Whether we are at war with anyone who matters: not one far off whom we
-		// only have others fight (see Broker.PickFoe).
-		public static bool IsAtWar(Player player) => PlayerRelationship.IsInAnyWar(player, EngineStorage.gameData.players)
-			&& (!Broker.FeudsFarOff(player) || EngineStorage.gameData.players.Exists(p => p != player && !p.IsIndependent && !p.defeated && PlayerRelationship.AtWar(player, p) && !Broker.IsFarFoe(player, p)));
+		public static bool IsAtWar(Player player) => PlayerRelationship.IsInAnyWar(player, EngineStorage.gameData.players);
 
 		// Whether a war is on or being prepared.
 		public static bool IsPlanningWar(Player player) => IsAtWar(player)

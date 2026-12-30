@@ -47,7 +47,6 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			Insure(gameData, us, partners);
-			SignSafePact(gameData, us, partners);
 			BuyWorkers(gameData, us, partners);
 			credit = CreditOf(us);
 			lastCredit = LastCreditOf(us, gameData);
@@ -92,18 +91,17 @@ namespace C7Engine.AI.Advanced {
 		// What they ask to join our war on the enemy, in gold: nothing if they
 		// fight it already. Null if they won't. (An Advanced AI still answers
 		// by PactAI.)
-		// With foretold, what they would ask once we have gone to war.
-		internal static int? PriceOf(GameData gameData, Player us, Player them, Player enemy, bool foretold = false) {
-			if (AtWar(us, them) || Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy, foretold) != null) {
+		internal static int? PriceOf(GameData gameData, Player us, Player them, Player enemy) {
+			if (AtWar(us, them) || Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy) != null) {
 				return null;
 			}
-			return AtWar(them, enemy) ? 0 : Civ3War.On(them) ? Civ3Talks.PriceToJoin(gameData, us, them, enemy, foretold)
+			return AtWar(them, enemy) ? 0 : Civ3War.On(them) ? Civ3Talks.PriceToJoin(gameData, us, them, enemy)
 				: PactAI.JoinWarGold + PactAI.JoinWarGoldPerCity * enemy.cities.Count;
 		}
 
 		// Why they won't join our war on the enemy, for the log.
-		private static string WhyNot(GameData gameData, Player us, Player them, Player enemy, bool foretold = false) {
-			return Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy, foretold)
+		private static string WhyNot(GameData gameData, Player us, Player them, Player enemy) {
+			return Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy)
 				?? (!TryGetRelationship(them, enemy, out _) ? "they haven't met"
 				: Attitudes.Level(gameData, them, enemy) == AttitudeLevel.Gracious ? "gracious toward it"
 				: !WarCampaign.CanDeclareWarOn(them, enemy) ? "can't declare war on it"
@@ -210,34 +208,17 @@ namespace C7Engine.AI.Advanced {
 			List<Player> enemies = gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && AtWar(us, p))
 				.OrderByDescending(p => p.CalculateMilitaryStrength()).ThenBy(p => p.id.ToString()).ToList();
 			purse.enemies = enemies.Select(p => p.id).ToHashSet();
-			bool byRisk = AdvancedTuning.Get(us, ByRiskKnob) >= .5, feuds = FeudsFarOff(us);
-			if (enemies.Count == 0 && !feuds) {
+			if (enemies.Count == 0) {
 				return;
 			}
 			float ours = Math.Max(1, us.CalculateMilitaryStrength());
 			List<(Player them, float strength, int distance)> others = partners.Where(p => !AtWar(us, p) && !Conquest.KeepsFree(us, p))
 				.Select(p => (p, p.CalculateMilitaryStrength() / ours, Distance(us, p))).Where(x => x.Item3 < int.MaxValue).ToList();
-			Menace menace = byRisk || feuds ? new(us, gameData) : null;
-			// What having it at our side is worth, by the towns it may take from us
-			// in the turns an alliance lasts.
-			int Saves(Player p) => TurnsAllied(gameData, us, p) > RenewTurns ? 0 : (int)((menace.LossTo(p) - menace.LossTo(p, allied: true)) * TradeOffer.DealDuration(gameData) * TownWorth);
-			if (feuds && enemies.Count < MostEnemies) {
-				List<(Player them, int worth)> wanted = others.Where(x => Civ3War.On(x.them)).Select(x => (x.them, Saves(x.them)))
-					.Where(x => x.Item2 > CostOfFeud && !enemies.Exists(e => PriceOf(gameData, us, x.them, e) is int price && price < x.Item2)).OrderByDescending(x => x.Item2).ToList();
-				if (wanted.Count > 0 && PickFoe(gameData, us, wanted, purse) is Player foe) {
-					Civ3War.Declare(us, foe);
-					enemies.Add(foe);
-				}
-			}
-			if (enemies.Count == 0) {
-				return;
-			}
 			// What we could take in with no science.
 			int income = Math.Max(20, us.CalculateGoldPerTurn() + Empire.Of(us).cities.Sum(c => c.commerce) * us.scienceRate / 10);
-			foreach ((Player them, float strength, int distance) in others.OrderByDescending(x => byRisk && Civ3War.On(x.them) ? Saves(x.them) : 0).ThenByDescending(x => x.strength / (10 + x.distance)).ThenBy(x => x.them.id.ToString())) {
+			foreach ((Player them, float strength, int distance) in others.OrderByDescending(x => x.strength / (10 + x.distance)).ThenBy(x => x.them.id.ToString())) {
 				bool covered = TurnsAllied(gameData, us, them) > RenewTurns;
-				int most = covered || strength < least && !byRisk ? 0 : byRisk && Civ3War.On(them) ? Saves(them) + (int)(HiredAway * Math.Min(1, strength))
-					: (int)(MostForAlly * Math.Min(1, strength) * Math.Min(1f, NearDistance / (float)Math.Max(1, distance)));
+				int most = covered || strength < least ? 0 : (int)(MostForAlly * Math.Min(1, strength) * Math.Min(1f, NearDistance / (float)Math.Max(1, distance)));
 				if (most > 0 && !Pacts.HasEmbassyEitherWay(us, them)) {
 					OpenEmbassy(gameData, us, them, purse);
 				}
@@ -273,176 +254,6 @@ namespace C7Engine.AI.Advanced {
 					}
 					log.Debug("{Player} can't pay {Other} the {Price} gold it asks, with {Gold}", us, them, price, us.gold);
 				}
-			}
-		}
-
-		public const string ByRiskKnob = "HireByRisk", FarFoeKnob = "FarFoe";
-		// What it is worth that an enemy can't hire a civ against us, in gold: of
-		// 124 that were, 36 towns were lost to them (measured with
-		// tools/ai-ladder).
-		private const float HiredAway = 50;
-		// What a war with a civ far away costs us, in gold, beside what they ask
-		// who join us in it: the trade with it, and what those it hires take.
-		private const int CostOfFeud = 300;
-		// The most civs we are at war with when we pick one more.
-		private const int MostEnemies = 3;
-		// How strong a neighbour may be, beside us, to be the one.
-		private const float WeakFoe = .6f;
-
-		internal static bool FeudsFarOff(Player us) => On(us) && AdvancedTuning.Get(us, FarFoeKnob) >= .5;
-
-		// Whether the war with them is one of those: nothing for the army, and no
-		// reason to have more of it.
-		internal static bool IsFarFoe(Player us, Player them) => FeudsFarOff(us) && AtWar(us, them) && !Empire.IsPerson(them) && !Conquest.IsVictim(us, them)
-			&& Distance(us, them) > NearDistance && PeaceAI.WarLosses(us, them) <= MostFeudLosses;
-
-		// The losses in units (a town counts for more, see PeaceAI.WarLosses) from
-		// which such a war is one in earnest.
-		private const int MostFeudLosses = 6;
-
-		// A neighbour that may well attack us can only be hired against somebody we
-		// fight, and those hired attack us once the alliance runs out: in 96 of the
-		// ladder's games two thirds of the towns we lost to attackers went to
-		// former allies, most of them when we had no enemy left. So we pick a
-		// quarrel with a civ far away, or a weak one, that nobody is bound to
-		// protect, if the neighbours we can hire against it are worth that:
-		// rather one that they can't get at either.
-		private static Player PickFoe(GameData gameData, Player us, List<(Player them, int worth)> wanted, Purse purse) {
-			foreach ((Player them, int _) in wanted) {
-				if (!Pacts.HasEmbassyEitherWay(us, them)) {
-					OpenEmbassy(gameData, us, them, purse);
-				}
-			}
-			float ours = Math.Max(1, us.CalculateMilitaryStrength());
-			float Strength(Player p) => p.CalculateMilitaryStrength() / ours;
-			bool MayFallOut(Player p) => p != us && !Empire.IsPerson(p) && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && WarCampaign.CanDeclareWarOn(us, p)
-				&& (Distance(us, p) > NearDistance || Strength(p) <= WeakFoe) && !Allied(gameData, us, p) && !Owes(us, p)
-				&& !gameData.players.Exists(q => q != p && !q.defeated && Pacts.HasDeal(p, q, DealSubType.MutualProtectionPact));
-			// Overseas we know civs that our neighbours have never met.
-			Player likeliest = wanted[0].them;
-			if (!gameData.players.Exists(p => MayFallOut(p) && p != likeliest && TryGetRelationship(likeliest, p, out _))
-					&& TradeOffer.TradableContacts(gameData, us, likeliest).Where(MayFallOut).OrderBy(Strength).ThenBy(p => p.id.ToString()).FirstOrDefault() is Player stranger
-					&& Introduce(gameData, us, likeliest, stranger)) {
-				log.Information("{Player} introduces {Other} to {Stranger}", us, likeliest, stranger);
-			}
-			Player best = null;
-			double most = 0;
-			foreach (Player foe in gameData.players) {
-				if (!MayFallOut(foe)) {
-					continue;
-				}
-				double gain = -CostOfFeud * Math.Clamp(Strength(foe), .5, 2) * (Distance(us, foe) > NearDistance ? 1 : 2) - TechsAhead * foe.knownTechs.Count(t => !us.knownTechs.Contains(t)) - SentBy(gameData, us, foe);
-				foreach ((Player them, int worth) in wanted) {
-					if (them != foe && PriceOf(gameData, us, them, foe, foretold: true) is int price && price < worth) {
-						gain += Math.Max(0, worth - price - Fattens(them, foe));
-					}
-				}
-				if (gain > most) {
-					(best, most) = (foe, gain);
-				}
-			}
-			if (best == null) {
-				log.Debug("{Player} finds nobody far off to hire {Others} against: {Why}", us, string.Join(", ", wanted.Select(x => $"{x.them.civilization?.name} ({x.worth} gold)")),
-					string.Join("; ", gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && p != wanted[0].them).Select(p => $"{p.civilization?.name}: "
-						+ (!WarCampaign.CanDeclareWarOn(us, p) ? "at war with it, or peace made lately" : Distance(us, p) <= NearDistance && Strength(p) > WeakFoe ? "near" : Allied(gameData, us, p) ? "our ally" : Owes(us, p) ? "we owe it"
-							: !MayFallOut(p) ? "has a pact" : PriceOf(gameData, us, wanted[0].them, p, foretold: true) is int price ? $"asks {price}, sends us {SentBy(gameData, us, p):0}" : WhyNot(gameData, us, wanted[0].them, p, foretold: true)))));
-				return null;
-			}
-			// The first of them at least we must be able to pay.
-			(Player first, int asks) = wanted.Where(x => x.them != best).Select(x => (x.them, x.worth, price: PriceOf(gameData, us, x.them, best, foretold: true) ?? int.MaxValue))
-				.Where(x => x.price < x.worth - Fattens(x.them, best)).Select(x => (x.them, x.price)).First();
-			if (Fee(gameData, us, first, asks) == null) {
-				purse.saving = Math.Max(purse.saving, (asks + 1) / 2);
-				log.Debug("{Player} would go to war with {Foe} to hire {Other}, but can't pay it {Price} gold, with {Gold}", us, best, first, asks, us.gold);
-				return null;
-			}
-			log.Information("{Player} goes to war with {Foe} far away, to hire {Others} against it: worth {Gain:0} gold", us, best, string.Join(", ", wanted.Select(x => $"{x.them.civilization?.name} ({x.worth} gold)")), most);
-			return best;
-		}
-
-		// How many towns a civ may take from one far weaker beside it while an
-		// alliance lasts, and what each costs us, in gold: it'll be the stronger
-		// when it turns on us.
-		private const float TownsToTake = 3, RivalsTown = 200;
-
-		// What it costs us that the one we hire gets towns of the other's. (In
-		// 96 of the ladder's games the biggest of our rivals weren't held up by
-		// their wars: with every enemy more they had .9 towns more twenty turns
-		// later. Overseas they take next to nothing.)
-		private static double Fattens(Player them, Player foe) => Distance(them, foe) is int distance and < FarFrom
-			? TownsToTake * RivalsTown * Math.Clamp(1 - foe.CalculateMilitaryStrength() / Math.Max(1.0, them.CalculateMilitaryStrength()), 0, 1) * (1 - distance / (double)FarFrom) : 0;
-
-		// How far off it is out of its reach.
-		private const int FarFrom = 30;
-
-		// For gold, if they have any.
-		private static bool Introduce(GameData gameData, Player us, Player them, Player third) => new[] { 2 * TradeOffer.ContactGold, TradeOffer.ContactGold, 0 }
-			.Any(gold => gold <= them.gold && Make(gameData, us, them, new TradeOffer { contacts = { third.id } }, gold > 0 ? new TradeOffer { gold = gold } : new TradeOffer()));
-
-		// What each tech that a civ knows and we don't makes it dearer to fall out
-		// with, in gold.
-		private const double TechsAhead = 30;
-		// What a shield is worth in gold.
-		private const float GoldAShield = 2;
-
-		// What it still has to send us under our deals, in gold.
-		private static double SentBy(GameData gameData, Player us, Player them) => !TryGetRelationship(us, them, out PlayerRelationship r) ? 0
-			: r.multiTurnDeals.Where(d => d.dealDetails == DealDetails.Inbound).Sum(d => d.TurnsRemaining(gameData.turn) * (d.dealSubType == DealSubType.GoldPerTurn ? d.goldPerTurn
-				: d.dealSubType is DealSubType.ResourcePerTurn or DealSubType.LuxuryPerTurn && gameData.Resources.Find(x => x.Key == d.resourcePerTurn) is Resource goods ? GoldAShield * WorkerPlanner.WorthOfSource(goods, us.cities.Count) : 0));
-
-		public const string SafePactKnob = "SafePact";
-		// What a town that isn't lost is worth, in gold.
-		private const float TownWorth = 600;
-		// The least that a pact must save us beyond its price.
-		private const float LeastSaved = 40;
-
-		// A Standard AI finds a civ with a peace treaty or a protection pact,
-		// whoever it is with, half as good a victim (see
-		// StockWarPlotting.TargetScore), and they all sign pacts among
-		// themselves: without one we are the odd one out. On most of the
-		// ladder's saved positions one neighbour was likely to pick us, and
-		// with a pact it would have picked another. We sign with the civ that
-		// brings us the least trouble for its price: one nobody wants to attack, far
-		// off, asks nothing.
-		private static void SignSafePact(GameData gameData, Player us, List<Player> partners) {
-			if (AdvancedTuning.Get(us, SafePactKnob) < .5) {
-				return;
-			}
-			bool Knows(Player p) => Pacts.KnowsTech(gameData, p, SaveTech.Flag.EnablesMutualProtection);
-			List<Player> willing = partners.Where(p => Civ3War.On(p) && (Knows(us) || Knows(p)) && !Pacts.HasDeal(us, p, DealSubType.MutualProtectionPact)
-				&& !Conquest.IsVictim(us, p) && !Conquest.IsNext(us, p) && (Conquest.IsTooStrong(us, p) || !Conquest.MayTurnOn(us, p))).ToList();
-			if (willing.Count == 0) {
-				return;
-			}
-			Menace menace = new(us, gameData);
-			double now = menace.Loss(), towns = TradeOffer.DealDuration(gameData) * TownWorth;
-			int Embassy(Player p) => Pacts.HasEmbassyEitherWay(us, p) ? 0 : Espionage.Cost(gameData, us, EspionageMission.EstablishEmbassy, p, null);
-			foreach ((Player them, double saved, double worth) in willing.Select(p => (p, saved: (now - menace.Loss(p)) * towns))
-					.Select(x => (x.p, x.saved, x.saved - Civ3Talks.CostOfPact(gameData, us, x.p) - Embassy(x.p))).Where(x => x.Item3 >= LeastSaved)
-					.OrderByDescending(x => x.Item3).ThenBy(x => x.p.id.ToString()).ToList()) {
-				Purse purse = purses.GetOrCreateValue(us);
-				if (!Pacts.HasEmbassyEitherWay(us, them)) {
-					OpenEmbassy(gameData, us, them, purse);
-				}
-				if (Civ3Talks.PriceOfPact(gameData, us, them) is not int price) {
-					log.Debug("{Player} can't have a protection pact with {Other}, worth {Worth:0} gold: {Why}", us, them, worth, Pacts.ProblemSigningMutualProtectionPact(gameData, us, them) ?? "it won't, or one of us has too many treaties");
-					continue;
-				}
-				int gold = Math.Min(price, Math.Max(0, us.gold));
-				TradeOffer weGive = new() { mutualProtectionPact = true }, weWant = new() { mutualProtectionPact = true };
-				if (gold > 0) {
-					weGive.gold = gold;
-				}
-				if (price > 2 * gold) {
-					purse.saving = Math.Max(purse.saving, (price + 1) / 2);
-					log.Debug("{Player} can't pay {Other} the {Price} gold it asks for a protection pact worth {Worth:0}, with {Gold}", us, them, price, worth, us.gold);
-				} else if (Make(gameData, us, them, weGive, weWant)) {
-					log.Information("{Player} signs a mutual protection pact with {Other} for {Gold} gold: {Now:0.00} towns to lose in twenty turns, {Then:0.00} with it", us, them, gold,
-						now * TradeOffer.DealDuration(gameData), menace.Loss(them) * TradeOffer.DealDuration(gameData));
-				} else {
-					continue;
-				}
-				return;
 			}
 		}
 

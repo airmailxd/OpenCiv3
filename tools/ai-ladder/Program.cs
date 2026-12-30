@@ -46,8 +46,6 @@ namespace AiLadder;
 //   --fights FILE      append every fight the Advanced civ has with another
 //   --threats FILE     append the soldiers it sees near its cities of civs at
 //                      peace with it, and who plots a war on it, every turn
-//   --menace FILE      append how likely each civ at peace with it is to pick it
-//                      as its next victim, every turn
 //   --check FILE       append every citizen and tile that don't agree on who
 //                      works where
 //   --save FILE        write the game as it ended, to a .json that the game
@@ -215,7 +213,6 @@ public static class Program {
 				LogSoldiers();
 				LogWorkers();
 				LogThreats();
-				LogMenace();
 				CheckWork(turn);
 				if (turn % every == 0 || gameData.gameOver) {
 					LogState();
@@ -929,29 +926,6 @@ public static class Program {
 				["own"] = own,
 				["others"] = others,
 			}) + "\n");
-		}
-
-		// How likely each Standard AI at peace with the Advanced civ is to plot a
-		// war on it, for --menace.
-		private void LogMenace() {
-			if (Option("menace") is not string path) {
-				return;
-			}
-			List<string> rows = new();
-			foreach (Player p in civs.Where(p => p != advanced && !p.defeated && p.cities.Count > 0 && !PlayerRelationship.AtWar(p, advanced) && PlayerRelationship.TryGetRelationship(p, advanced, out _))) {
-				rows.Add(JsonSerializer.Serialize(new Dictionary<string, object> {
-					["seed"] = seed,
-					["turn"] = gameData.turn,
-					["civ"] = p.civilization.name,
-					["plots"] = Civ3War.Plots(p, advanced),
-					["roll"] = StockWarPlotting.ChanceToPlot(gameData, p, PlayerRelationship.IsInAnyWar(p, civs)),
-					["pick"] = Menace.ToPick(gameData, p, advanced),
-					["treaty"] = Menace.TreatyTurns(gameData, advanced),
-				}));
-			}
-			if (rows.Count > 0) {
-				File.AppendAllLines(path, rows);
-			}
 		}
 
 		// The attackers of civs at peace with the Advanced civ that it sees near

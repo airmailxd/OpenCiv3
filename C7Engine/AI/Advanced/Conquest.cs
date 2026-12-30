@@ -2362,7 +2362,7 @@ namespace C7Engine.AI.Advanced {
 					}
 					if (!AtWar(us, them)) {
 						menaced |= gameData.turn >= AdvancedTuning.Get(us, FundTurnKnob) && UpperHand(us, them) < 1 && Within(us, them).Count > 0;
-					} else if (!RefusesPeace(us, them) && !gameData.AreInLockedWar(us, them) && !(Broker.IsFarFoe(us, them) && PeaceAI.AlliedAgainst(us, them))) {
+					} else if (!RefusesPeace(us, them) && !gameData.AreInLockedWar(us, them)) {
 						asked += PriceOfPeace(us, them, gameData);
 					}
 				}
@@ -2413,7 +2413,7 @@ namespace C7Engine.AI.Advanced {
 
 		// Whether an ally still fights them at our side: it isn't left alone with
 		// them unless they get the better of us.
-		private static bool KeepsFaith(Player us, Player them, float upperHand) => (upperHand >= 1 || Broker.IsFarFoe(us, them)) && PeaceAI.AlliedAgainst(us, them);
+		private static bool KeepsFaith(Player us, Player them, float upperHand) => upperHand >= 1 && PeaceAI.AlliedAgainst(us, them);
 
 		// Makes peace for the least they'd take, if that is no more than it is
 		// worth to us.
