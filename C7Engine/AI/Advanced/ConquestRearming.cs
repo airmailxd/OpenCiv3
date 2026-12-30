@@ -15,6 +15,7 @@ namespace C7Engine.AI.Advanced {
 	// raised until they are paid for.
 	internal static partial class Conquest {
 		public const string RearmKnob = "Rearm";
+		public const string PeaceArmsKnob = "ArmsAtPeace";
 
 		// The most turns a soldier walks for it, and how many of the nearest
 		// towns are looked at.
@@ -36,6 +37,10 @@ namespace C7Engine.AI.Advanced {
 			}
 			GameData gameData = EngineStorage.gameData;
 			Empire empire = Empire.Of(us);
+			if (AdvancedTuning.Get(us, PeaceArmsKnob) < .5) {
+				// Then only what is worth as much as all else that gold buys.
+				least = Math.Max(least, BudgetPlanner.LeastWorth(us, gameData) / BudgetPlanner.ArmyWorth(us));
+			}
 			List<City> towns = us.cities.Where(c => c.EffectiveBuildings().Any(b => b.building.providesVeteranGroundUnits)).ToList();
 			Dictionary<City, HashSet<Resource>> goods = new();
 			Dictionary<(City, UnitPrototype), UnitPrototype> upgrades = new();
@@ -98,13 +103,32 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// Those of them without a target walk there by themselves (see Wait for
-		// the others).
+		// the others), and stay until they are paid for. (The unit AIs sent them
+		// back each turn to where they came from, for up to thirty turns, while
+		// the gold for them lay idle; seen with tools/ai-ladder.)
 		private static async Task WalkToArms(State s, Player us) {
+			stays = log.IsEnabled(Serilog.Events.LogEventLevel.Debug) ? new() : null;
 			foreach ((MapUnit u, (City town, UnitPrototype _, int _)) in s.rearming.ToList()) {
 				if (PlayerAI.IsStillOurs(u, us) && !s.pool.Contains(u)) {
+					u.currentAI = new WarCampaign.MemberAI();
+					s.walkers.Add(u);
 					await Go(us, u, town.location);
 				}
 			}
+			if (stays?.Count > 0) {
+				log.Debug("{Player} sends soldiers to better weapons: {Stays}", us, string.Join(", ", stays.Select(x => $"{x.Value} {x.Key}")));
+			}
+			stays = null;
+		}
+
+		// They are free again for whatever this turn brings.
+		private static void LetWalkersGo(State s, Player us) {
+			foreach (MapUnit u in s.walkers) {
+				if (PlayerAI.IsStillOurs(u, us) && !s.pool.Contains(u) && !s.stacks.Exists(k => k.units.Contains(u)) && !s.convoys.Exists(c => c.units.Contains(u))) {
+					Release(u);
+				}
+			}
+			s.walkers.Clear();
 		}
 
 		// Whether it waits for better weapons, and shouldn't be sent out before.

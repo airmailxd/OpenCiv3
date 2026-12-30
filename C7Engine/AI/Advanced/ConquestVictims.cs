@@ -41,12 +41,37 @@ namespace C7Engine.AI.Advanced {
 		// What our best attacker usually has over their towns' defenders.
 		private const float UsualQuality = 1.5f;
 
+		public const string NowKnob = "NowOrNever";
+
+		// The edge a war on them takes. If they arm as fast as we could, so that we
+		// won't have the usual one in time, it is now or never, and an even fight
+		// has to do. (On one of the ladder's maps 44 attackers stood by for fifty
+		// turns beside a neighbour whose army was three quarters of ours when
+		// they had nobody left to fight, and more than twice ours in the end. In
+		// about a fifth of the turns that such an army stood idle at home we were
+		// at least a match for someone there; seen with tools/ai-ladder.)
+		private static float EdgeOver(Player us, Player them) {
+			float edge = UsualEdge(us, them), now = (float)AdvancedTuning.Get(us, NowKnob);
+			if (now <= 0 || now >= edge) {
+				return edge;
+			}
+			State s = states.GetOrCreateValue(us);
+			if (s.lateTurn != Turn) {
+				s.lateTurn = Turn;
+				s.late.Clear();
+			}
+			if (!s.late.TryGetValue(them, out bool late)) {
+				s.late[them] = late = TurnsToArm(s, us, them, Arms(us).attacker) > AdvancedTuning.Get(us, BuildUpKnob);
+			}
+			return late ? now : edge;
+		}
+
 		// How much of the usual edge we need over this one: less, the better our
 		// weapons are against what guards its towns. (Wars begun with attackers
 		// twice as strong as the defenders brought half as many towns again as
 		// those with little more than their strength, however big the armies were;
 		// measured with tools/ai-ladder.)
-		private static float EdgeOver(Player us, Player them) {
+		private static float UsualEdge(Player us, Player them) {
 			float care = (float)AdvancedTuning.Get(us, QualityEdgeKnob), edge = ArmyEdge(us);
 			if (care <= 0) {
 				return edge;
@@ -138,11 +163,11 @@ namespace C7Engine.AI.Advanced {
 			return strength == null || turn == Turn ? 0 : (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
 		}
 
-		// The turns until our army could be strong enough to begin a war with
-		// them, if our cities made soldiers and theirs went on as they do; 0 if
-		// it is already.
+		// The turns until our army could have the usual edge over theirs, if our
+		// cities made soldiers and theirs went on as they do; 0 if it has it
+		// already.
 		private static float TurnsToArm(State s, Player us, Player them, UnitPrototype attacker) {
-			float edge = EdgeOver(us, them), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
+			float edge = UsualEdge(us, them), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
 			if (missing <= 0) {
 				return 0;
 			}
@@ -157,10 +182,12 @@ namespace C7Engine.AI.Advanced {
 		// As Player.CalculateMilitaryStrength counts it.
 		private static float StrengthOf(UnitPrototype u) => (3 + u.hpBonus) * (3 * u.attack + 2 * u.defense) + u.bombard;
 
+		// The turns we would arm for against them. (What we have begun we don't
+		// drop as soon as it takes a little longer.)
+		private static double Patience(State s, Player us, Player them) => AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1);
+
 		// Whether it is no civ to pick a war with, even once we have armed for it.
-		// (What we have begun we don't drop as soon as it takes a little longer.)
-		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) =>
-			TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1);
+		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) => TurnsToArm(s, us, them, attacker) > Patience(s, us, them) && TooStrong(us, them);
 
 		// The turn from which a debt to a neighbour may still be owed when a war
 		// with it comes.
@@ -215,7 +242,7 @@ namespace C7Engine.AI.Advanced {
 			if (near.Count == 0 || attacker == null) {
 				return 0;
 			}
-			float edge = EdgeOver(us, them), turns = edge <= 0 ? 0 : TurnsToArm(s, us, them, attacker);
+			float edge = EdgeOver(us, them), turns = TooStrong(us, them) ? TurnsToArm(s, us, them, attacker) : 0;
 			float force = Math.Max(Force(us, them), turns > 0 ? edge : 0);
 			float quality = QualityAgainst(s, us, near.Select(x => x.city), attacker);
 			float cities = 5.5f * MathF.Log(Math.Clamp(force, .2f, 5)) + 5 * MathF.Log(near.Count + 1) + 2 * MathF.Log(quality) - 11;

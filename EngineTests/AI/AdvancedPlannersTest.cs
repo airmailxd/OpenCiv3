@@ -1370,15 +1370,12 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(busy, Conquest.KeepsBusy(us, new Conquest.War { enemy = them, atWar = begun }));
 	}
 
-	// Soldiers with nothing to do walk to a town with Barracks for better
-	// weapons, as many as we have the gold for.
-	[Theory]
-	[InlineData(1, 1000, 5)]
-	[InlineData(1, 0, 4)]
-	[InlineData(0, 1000, 0)]
-	public async Task IdleSoldiersFetchBetterWeapons(int rearm, int gold, int most) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
-		City ours = Found(us, home, 6), arsenal = FoundAt(us, home, 3, 3);
+	// Five Knights of ours, and a town with Barracks that far away by road where
+	// they could become Cavalry.
+	private City KnightsAndAnArsenal(int distance, int gold) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(distance + 3).Count(IsOpenLand) > 80);
+		Found(us, home, 6);
+		City arsenal = FoundAt(us, home, distance, 3);
 		foreach (MapUnit u in us.units.ToList()) {
 			u.RemoveFromPlay();
 		}
@@ -1390,7 +1387,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			us.knownTechs.Add(goods.Prerequisite);
 		}
 		TerrainImprovement road = gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD);
-		foreach (Tile t in home.GetTilesWithinRankDistance(3).Where(t => t.IsLand())) {
+		foreach (Tile t in home.GetTilesWithinRankDistance(distance).Where(t => t.IsLand())) {
 			t.overlays.Add(road);
 		}
 		gameData.UpdateTileOwners();
@@ -1403,8 +1400,20 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		them.knownTechs.Add(Unit("Rifleman").requiredTech.id);
 		us.gold = gold;
 		gameData.turn = 150;
-		AdvancedTuning.Override("SpendLeast=1,Rearm=" + rearm);
 		Empire.Refresh(us);
+		return arsenal;
+	}
+
+	// Soldiers with nothing to do walk to a town with Barracks for better
+	// weapons, as many as we have the gold for, at peace too.
+	[Theory]
+	[InlineData(1, 1, 1000, 5)]
+	[InlineData(1, 1, 0, 4)]
+	[InlineData(1, 0, 1000, 0)]
+	[InlineData(0, 1, 1000, 0)]
+	public async Task IdleSoldiersFetchBetterWeapons(int rearm, int atPeace, int gold, int most) {
+		City arsenal = KnightsAndAnArsenal(3, gold);
+		AdvancedTuning.Override($"Rearm={rearm},ArmsAtPeace={atPeace}");
 		await Conquest.PlayTurn(us, gameData);
 		int rearming = us.units.Count(u => u.unitType.name == "Knight" && Conquest.IsRearming(us, u));
 		Assert.InRange(rearming, Math.Min(1, most), most);
@@ -1413,6 +1422,25 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(rearming, arsenal.location.unitsOnTile.Count(u => u.unitType.name == "Knight"));
 		BudgetPlanner.Spend(us, gameData);
 		Assert.Equal(gold > 0 ? most : 0, us.units.Count(u => u.unitType.name == "Cavalry"));
+	}
+
+	// Those who need more than a turn for it aren't sent elsewhere meanwhile.
+	[Fact]
+	public async Task SoldiersOnTheirWayToBetterWeaponsKeepWalking() {
+		City arsenal = KnightsAndAnArsenal(8, 1000);
+		List<MapUnit> knights = us.units.Where(u => u.unitType.name == "Knight").ToList();
+		await Conquest.PlayTurn(us, gameData);
+		Assert.All(knights, u => Assert.NotEqual(arsenal.location, u.location));
+		Assert.All(knights, u => Assert.IsType<WarCampaign.MemberAI>(u.currentAI));
+		NextTurn();
+		await Conquest.PlayTurn(us, gameData);
+		Assert.All(knights, u => Assert.Equal(arsenal.location, u.location));
+		BudgetPlanner.Spend(us, gameData);
+		Assert.All(knights, u => Assert.Equal("Cavalry", u.unitType.name));
+		// With their new weapons they are free for anything else.
+		NextTurn();
+		await Conquest.PlayTurn(us, gameData);
+		Assert.DoesNotContain(knights, u => Conquest.IsRearming(us, u) || u.currentAI is WarCampaign.MemberAI);
 	}
 
 	// Whether a civ is one to pick a war with depends on its army beside ours,
@@ -2270,6 +2298,33 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		}
 		Assert.False(Conquest.IsVictim(us, third));
 		Assert.Equal((expected, expected), (Conquest.IsVictim(us, them), Conquest.KeepsFree(us, them)));
+	}
+
+	// We'd rather have half as many soldiers again as a neighbour before we attack
+	// it. But one that arms faster than we can will only get stronger: then an even
+	// fight has to do.
+	[Theory]
+	[InlineData(0, 100, 14, false)]
+	[InlineData(1, 100, 14, true)]
+	[InlineData(1, 100, 9, false)]
+	[InlineData(1, 390, 14, false)]
+	public async Task ItIsNowOrNeverWithANeighbourThatArmsFaster(int now, int before, int soldiers, bool attacked) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, 12);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		Strengthen(us, soldiers);
+		Strengthen(them, 10);
+		gameData.turn = 200;
+		AdvancedTuning.Override($"NowOrNever={now},BuildUp=40,QualityEdge=0");
+		Conquest.Restore(us, gameData, new SaveConquest { armies = [new SaveArmies { turn = 190, strength = { [them.id.ToString()] = before } }] });
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(attacked, !Conquest.IsTooStrong(us, them));
+		// With one that doesn't, there is time to become the stronger one first.
+		Assert.Equal(attacked || before > 300, Conquest.IsVictim(us, them));
 	}
 
 	// A war in which the army gets to nobody any more makes room for the next

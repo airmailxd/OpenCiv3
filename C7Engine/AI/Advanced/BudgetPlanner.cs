@@ -163,10 +163,7 @@ namespace C7Engine.AI.Advanced {
 		// and the gold would only pile up.
 		public static void Spend(Player player, GameData gameData) {
 			Conquest.HurryArmy(player);
-			float least = (float)AdvancedTuning.Get(player, SpendKnob);
-			if (player.gold > 2 * Reserve(player, gameData) && player.scienceRate >= Math.Min(player.maxRate, 10 - player.luxuryRate)) {
-				least = Math.Min(least, (float)AdvancedTuning.Get(player, IdleKnob));
-			}
+			float least = LeastWorth(player, gameData);
 			List<(float value, int cost, bool planned, Action act)> options = new();
 			foreach (City city in player.cities) {
 				// From an empty box it costs double.
@@ -180,8 +177,7 @@ namespace C7Engine.AI.Advanced {
 					options.Add((BuildPlanner.ScoreOf(city) * missing / details.goldCost, details.goldCost, false, () => city.HurryProduction()));
 				}
 			}
-			WarPlanner.Needs war = BuildPlanner.War(player);
-			float army = war == null || war.urgency == WarPlanner.Urgency.Peace ? 1 : war.worth;
+			float army = ArmyWorth(player);
 			bool byStrength = AdvancedTuning.Get(player, UpgradeKnob) >= .5;
 			Empire empire = Empire.Of(player);
 			foreach (MapUnit unit in player.units) {
@@ -201,12 +197,12 @@ namespace C7Engine.AI.Advanced {
 			}
 			int keep = KeepFor(player, gameData), keepForArms = KeepForArms(player);
 			// (The gold for those still on their way to a town with Barracks isn't
-			// spent on anything else.)
+			// spent on anything else. And what the army's plan has raised the gold
+			// for is paid for: it lay idle for up to thirty turns in most games
+			// while the soldiers waited, as at peace they weren't worth SpendLeast;
+			// seen with tools/ai-ladder.)
 			foreach ((float value, int cost, bool planned, Action act) in options.OrderByDescending(o => o.planned).ThenByDescending(o => o.value)) {
-				if (value < least) {
-					if (planned) {
-						continue;
-					}
+				if (value < least && !planned) {
 					break;
 				}
 				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player) + Conquest.ArmyFund(player))) {
@@ -214,6 +210,16 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 		}
+
+		// The least a gold must bring now, in shields' worth, to be spent.
+		internal static float LeastWorth(Player player, GameData gameData) {
+			float least = (float)AdvancedTuning.Get(player, SpendKnob);
+			return player.gold > 2 * Reserve(player, gameData) && player.scienceRate >= Math.Min(player.maxRate, 10 - player.luxuryRate)
+				? Math.Min(least, (float)AdvancedTuning.Get(player, IdleKnob)) : least;
+		}
+
+		// What a shield spent on the army is worth now.
+		internal static float ArmyWorth(Player player) => BuildPlanner.War(player) is { urgency: not WarPlanner.Urgency.Peace } war ? war.worth : 1;
 
 		// What better weapons are worth to an elite, who may yet bring us a great
 		// leader, beside what they are to others.

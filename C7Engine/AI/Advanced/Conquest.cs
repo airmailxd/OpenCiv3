@@ -139,6 +139,9 @@ namespace C7Engine.AI.Advanced {
 			// this turn (see EdgeOver).
 			public int qualityTurn = -1;
 			public readonly Dictionary<Player, float> quality = new(ReferenceEqualityComparer.Instance);
+			// Those we won't have the usual edge over in time, likewise.
+			public int lateTurn = -1;
+			public readonly Dictionary<Player, bool> late = new(ReferenceEqualityComparer.Instance);
 			// The turns that half of it had nothing to attack, less those since
 			// then that it had (see Restless).
 			public int idleLately;
@@ -174,6 +177,8 @@ namespace C7Engine.AI.Advanced {
 			// had when that was planned, and the gold it takes (see
 			// ConquestRearming.cs).
 			public readonly Dictionary<MapUnit, (City town, UnitPrototype type, int cost)> rearming = new(ReferenceEqualityComparer.Instance);
+			// Those of them that have no target.
+			public readonly List<MapUnit> walkers = new();
 			// The tiles no defender could get to in time to cover siege engines,
 			// and when.
 			public readonly Dictionary<Tile, int> bare = new(ReferenceEqualityComparer.Instance);
@@ -310,6 +315,7 @@ namespace C7Engine.AI.Advanced {
 			s.barriers.Clear();
 			(s.watched, s.watch) = (s.watch, new());
 			Danger.Refresh(player);
+			LetWalkersGo(s, player);
 			foreach (List<MapUnit> units in s.stacks.Select(k => k.units).Append(s.pool).Concat(s.convoys.SelectMany(c => new[] { c.units, c.ships }))) {
 				units.RemoveAll(u => !PlayerAI.IsStillOurs(u, player) || u.currentAI is not WarCampaign.MemberAI);
 			}
