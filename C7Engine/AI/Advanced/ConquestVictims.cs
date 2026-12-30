@@ -51,8 +51,8 @@ namespace C7Engine.AI.Advanced {
 		// rival's, cost 280 gold a turn and stood still for sixty turns. In about a
 		// fifth of the turns that such an army stood idle at home we were at least
 		// a match for someone there; seen with tools/ai-ladder.)
-		private static float EdgeOver(Player us, Player them) {
-			float edge = UsualEdge(us, them), now = (float)AdvancedTuning.Get(us, NowKnob);
+		private static float EdgeOver(Player us, Player them, bool abroad = false) {
+			float edge = abroad ? UsualEdge(us, them) : EdgeAtHome(us, them), now = (float)AdvancedTuning.Get(us, NowKnob);
 			if (now <= 0 || now >= edge || !Races(us)) {
 				return edge;
 			}
@@ -67,6 +67,57 @@ namespace C7Engine.AI.Advanced {
 			return late ? now : edge;
 		}
 
+		public const string OutputKnob = "Output";
+		// The era it holds from: the industrial one.
+		private const int OutputEra = 2;
+		// An army smaller than this beside theirs is beaten before our cities can
+		// make up for it.
+		private const float LeastArmy = .35f;
+
+		// The edge that will do over a neighbour in a long war, by what our cities
+		// make beside what its do: from the industrial era on such a war goes to
+		// the one who can make more soldiers in it and who strikes first, much
+		// more than to the one with more of them at the start. (Of 107 wars the
+		// Advanced AI began after turn 200 with an army .2 to .6 times as strong as
+		// a neighbour's of eight towns or more, the 74 in which that, times our
+		// shields to theirs, came to .4 or more brought ten towns net within 35
+		// turns, and one in five cost more than three; the other 33 cost three net.
+		// In most of the games lost on the fifth and sixth rungs of the ladder
+		// there was such a neighbour, often for fifty turns or longer, and the
+		// Advanced AI waited for a bigger army while its cities made Wealth;
+		// measured with tools/ai-ladder.)
+		//
+		// The Demographics screen tells a person only their own shields and rank.
+		// UNVERIFIED: this is the AI's judgement, not what Civ3's AI does. Against
+		// a person the usual edge holds: they do more with their soldiers.
+		private static float EdgeByOutput(State s, Player us, Player them) {
+			float enough = (float)AdvancedTuning.Get(us, OutputKnob);
+			return enough <= 0 || them.isHuman || us.EraIndex() < OutputEra ? float.PositiveInfinity : Math.Max(LeastArmy, enough * ForQuality(s, us, them) / OutputBeside(s, us, them));
+		}
+
+		private static float EdgeAtHome(Player us, Player them) => Math.Min(UsualEdge(us, them), EdgeByOutput(states.GetOrCreateValue(us), us, them));
+
+		// What our cities make beside what theirs do and those of its protectors,
+		// in shields.
+		private static float OutputBeside(State s, Player us, Player them) => Math.Max(1, Empire.Of(us).cities.Sum(c => c.shields))
+			/ Math.Max(1, OutputOf(s, them) + Protectors(us, them).Sum(p => p.share * OutputOf(s, p.player)));
+
+		// (The most of the last turns: in anarchy a civ makes next to nothing, but
+		// not for long.)
+		private static float OutputOf(State s, Player them) {
+			List<float> lately = s.armies.Where(a => a.made.ContainsKey(them)).Select(a => a.made[them]).ToList();
+			return lately.Count > 0 ? lately.Max() : ShieldsOf(them);
+		}
+
+		private static float ShieldsOf(Player p) => p.cities.Sum(c => c.CurrentProductionYield().useful);
+
+		public const string GuardFirstKnob = "GuardFirst";
+
+		// Whether our towns near theirs get guards as if we were at war already:
+		// we mean to attack them, and their army is the stronger one. It would find
+		// a Warrior in most of the towns when it strikes back.
+		public static bool BracesFor(Player us, Player them) => AdvancedTuning.Get(us, GuardFirstKnob) >= .5 && IsVictim(us, them) && Force(us, them) < 1;
+
 		// Whether we won't have the edge over them in good time: they arm as fast
 		// as we could, we can't pay for the soldiers it takes, or half of the army
 		// has waited for it long enough already.
@@ -77,17 +128,18 @@ namespace C7Engine.AI.Advanced {
 				|| attacker != null && (edge * MightOf(us, them) - us.CalculateMilitaryStrength()) / StrengthOf(attacker) > BuildPlanner.MoreSoldiers(us);
 		}
 
+		private static float UsualEdge(Player us, Player them) => ArmyEdge(us) * ForQuality(states.GetOrCreateValue(us), us, them);
+
 		// How much of the usual edge we need over this one: less, the better our
 		// weapons are against what guards its towns. (Wars begun with attackers
 		// twice as strong as the defenders brought half as many towns again as
 		// those with little more than their strength, however big the armies were;
 		// measured with tools/ai-ladder.)
-		private static float UsualEdge(Player us, Player them) {
-			float care = (float)AdvancedTuning.Get(us, QualityEdgeKnob), edge = ArmyEdge(us);
+		private static float ForQuality(State s, Player us, Player them) {
+			float care = (float)AdvancedTuning.Get(us, QualityEdgeKnob);
 			if (care <= 0) {
-				return edge;
+				return 1;
 			}
-			State s = states.GetOrCreateValue(us);
 			if (s.qualityTurn != Turn) {
 				s.qualityTurn = Turn;
 				s.quality.Clear();
@@ -95,7 +147,7 @@ namespace C7Engine.AI.Advanced {
 			if (!s.quality.TryGetValue(them, out float quality)) {
 				s.quality[them] = quality = QualityAgainst(s, us, InReach(s, us, them).OrderBy(x => x.distance).Select(x => x.city), Arms(us).attacker);
 			}
-			return edge * Math.Clamp(MathF.Pow(UsualQuality / quality, care), .6f, 1.4f);
+			return Math.Clamp(MathF.Pow(UsualQuality / quality, care), .6f, 1.4f);
 		}
 
 		// How many times as strong our attackers are as those who guard the
@@ -161,7 +213,9 @@ namespace C7Engine.AI.Advanced {
 			if (s.armies.Count > 0 && s.armies[^1].turn == Turn) {
 				return;
 			}
-			s.armies.Add((Turn, EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).ToDictionary(p => p, p => p.CalculateMilitaryStrength())));
+			List<Player> rivals = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).ToList();
+			s.armies.Add((Turn, rivals.ToDictionary(p => p, p => p.CalculateMilitaryStrength()),
+				AdvancedTuning.Get(us, OutputKnob) > 0 ? rivals.ToDictionary(p => p, ShieldsOf) : new()));
 			s.armies.RemoveAll(a => Turn - a.turn > WatchTurns || a.turn > Turn);
 		}
 
@@ -170,15 +224,15 @@ namespace C7Engine.AI.Advanced {
 		// about two fifths went on over the next twenty; measured with
 		// tools/ai-ladder.)
 		private static float Arming(State s, Player us, Player them) {
-			(int turn, Dictionary<Player, float> strength) = s.armies.Find(a => a.strength.ContainsKey(them));
+			(int turn, Dictionary<Player, float> strength, _) = s.armies.Find(a => a.strength.ContainsKey(them));
 			return strength == null || turn == Turn ? 0 : (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
 		}
 
-		// The turns until our army could have the usual edge over theirs, if our
-		// cities made soldiers and theirs went on as they do; 0 if it has it
-		// already.
+		// The turns until our army could have the edge over theirs that a war
+		// takes, if our cities made soldiers and theirs went on as they do; 0 if it
+		// has it already.
 		private static float TurnsToArm(State s, Player us, Player them, UnitPrototype attacker) {
-			float edge = UsualEdge(us, them), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
+			float edge = EdgeAtHome(us, them), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
 			if (missing <= 0) {
 				return 0;
 			}

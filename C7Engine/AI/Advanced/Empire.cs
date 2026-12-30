@@ -482,9 +482,10 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		private (int enemy, int rival, int person, int stranger, float might)? distances;
-		// How far the nearest city is of a civ at war with us, of any other civ,
-		// and of a person at peace with us who could attack, on this landmass and
-		// known to us.
+		// How far the nearest city is of a civ at war with us (or with a stronger
+		// army than ours that we mean to attack: see Conquest.BracesFor), of any
+		// other civ, and of a person at peace with us who could attack, on this
+		// landmass and known to us.
 		public int EnemyDistance => (distances ??= FindDistances()).enemy;
 		public int RivalDistance => (distances ??= FindDistances()).rival;
 		public int PersonDistance => (distances ??= FindDistances()).person;
@@ -501,7 +502,7 @@ namespace C7Engine.AI.Advanced {
 			int enemy = int.MaxValue, rival = int.MaxValue, person = int.MaxValue, stranger = int.MaxValue;
 			float might = 0;
 			foreach (Player p in empire.Rivals) {
-				bool atWar = PlayerRelationship.AtWar(empire.player, p);
+				bool atWar = PlayerRelationship.AtWar(empire.player, p) || Conquest.BracesFor(empire.player, p);
 				foreach (City theirs in p.cities) {
 					if (theirs.location.continent != city.location.continent || !AIFogOfWar.KnowsTile(empire.player, theirs.location)) {
 						continue;

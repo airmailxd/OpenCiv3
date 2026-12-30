@@ -17,6 +17,7 @@ namespace C7Engine.AI.Advanced {
 			List<ID> Ids(IEnumerable<MapUnit> units) => units.Where(u => PlayerAI.IsStillOurs(u, player)).Select(u => u.id).ToList();
 			static bool Stands(City c) => c?.location?.cityAtTile == c && c != null;
 			static TileLocation? At(Tile t) => t != null ? new TileLocation(t) : null;
+			static Dictionary<string, float> ById(Dictionary<Player, float> of) => of.ToDictionary(x => x.Key.id.ToString(), x => x.Value);
 			return new SaveConquest {
 				wars = s.wars.Select(w => new SaveConquestWar {
 					enemy = w.enemy.id,
@@ -70,7 +71,7 @@ namespace C7Engine.AI.Advanced {
 					strengths = x.Value.defenders.Select(d => d.strength).ToList(),
 					hitPoints = x.Value.defenders.Select(d => d.hp).ToList(),
 				}).ToList(),
-				armies = s.armies.Select(a => new SaveArmies { turn = a.turn, strength = a.strength.ToDictionary(x => x.Key.id.ToString(), x => x.Value) }).ToList(),
+				armies = s.armies.Select(a => new SaveArmies { turn = a.turn, strength = ById(a.strength), made = ById(a.made) }).ToList(),
 				rally = s.rally.Where(x => Stands(x.Value)).Select(x => new SaveRally { land = x.Key.land, wheels = x.Key.wheels, city = x.Value.id }).ToList(),
 				shipyards = s.shipyards.Where(Stands).Select(c => c.id).ToList(),
 			};
@@ -143,7 +144,8 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			foreach (SaveArmies a in saved.armies ?? []) {
-				s.armies.Add((a.turn, a.strength.Where(x => civs.ContainsKey(x.Key)).ToDictionary(x => civs[x.Key], x => x.Value)));
+				Dictionary<Player, float> ByCiv(Dictionary<string, float> of) => (of ?? []).Where(x => civs.ContainsKey(x.Key)).ToDictionary(x => civs[x.Key], x => x.Value);
+				s.armies.Add((a.turn, ByCiv(a.strength), ByCiv(a.made)));
 			}
 			foreach (SaveRally r in saved.rally ?? []) {
 				if (Town(r.city) is City city) {

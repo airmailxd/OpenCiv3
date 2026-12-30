@@ -196,8 +196,9 @@ namespace C7Engine.AI.Advanced {
 			public readonly HashSet<Tile> barriers = new(ReferenceEqualityComparer.Instance);
 			// Our cities when last looked at.
 			public readonly HashSet<City> ours = new();
-			// How strong each rival's army was in the last turns.
-			public readonly List<(int turn, Dictionary<Player, float> strength)> armies = new();
+			// How strong each rival's army was in the last turns, and the shields
+			// its cities made (see EdgeByOutput).
+			public readonly List<(int turn, Dictionary<Player, float> strength, Dictionary<Player, float> made)> armies = new();
 			// The ways to the enemy (see ConquestWays.cs), as of this turn and
 			// from these cities.
 			public readonly Dictionary<Gait, Ways> ways = new();
@@ -747,14 +748,14 @@ namespace C7Engine.AI.Advanced {
 				if (p == us || p.IsIndependent || p.defeated || p.cities.Count == 0 || s.WarOn(p) != null || !MayFight(us, p)
 						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until) || OutOfReach(s, us, p, attacker)) {
 					if (p != us && !p.IsIndependent && !p.defeated && s.WarOn(p) == null) {
-						log.Debug("{Player} passes over {Other}: {Why}", us, p, !MayFight(us, p) ? WhyNoFight(us, p) : OutOfReach(s, us, p, attacker) ? $"too strong (army {Force(us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)"
+						log.Debug("{Player} passes over {Other}: {Why}", us, p, !MayFight(us, p) ? WhyNoFight(us, p) : OutOfReach(s, us, p, attacker) ? $"too strong (army {Force(us, p):0.00}, output {OutputBeside(s, us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)"
 							: $"left alone until {s.barredUntil.GetValueOrDefault(p)}");
 					}
 					continue;
 				}
 				float score = CitiesToWin(s, us, p, attacker) * (p == before ? 1.3f : 1) * (AtWar(us, p) ? 1.6f : 1);
-				log.Debug("{Player} rates {Other} {Score:0.000}, {Count} cities in reach, {Near:0.0} turns from us, army {Force:0.00}, {Turns:0} turns to arm", us, p, score, Within(us, p).Count,
-					Within(us, p).Select(c => Distance(us, c)).DefaultIfEmpty(99).Min(), Force(us, p), TurnsToArm(s, us, p, attacker));
+				log.Debug("{Player} rates {Other} {Score:0.000}, {Count} cities in reach, {Near:0.0} turns from us, army {Force:0.00}, output {Output:0.00}, {Turns:0} turns to arm", us, p, score, Within(us, p).Count,
+					Within(us, p).Select(c => Distance(us, c)).DefaultIfEmpty(99).Min(), Force(us, p), OutputBeside(s, us, p), TurnsToArm(s, us, p, attacker));
 				if (score > bestScore) {
 					(best, bestScore) = (p, score);
 				}
@@ -793,7 +794,7 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// Whether it is no civ to pick a war with now.
-		private static bool TooStrong(Player us, Player them, bool abroad = false) => Force(us, them, abroad) < EdgeOver(us, them);
+		private static bool TooStrong(Player us, Player them, bool abroad = false) => Force(us, them, abroad) < EdgeOver(us, them, abroad);
 
 		// Whether we would rather have it on our side for now.
 		public static bool IsTooStrong(Player us, Player them) => On(us) && TooStrong(us, them);
@@ -2350,9 +2351,15 @@ namespace C7Engine.AI.Advanced {
 		// Peace
 
 		// Never with a civ we are conquering, unless it is getting the better
-		// of us.
-		public static bool RefusesPeace(Player us, Player them) => IsVictim(us, them)
-			&& UpperHand(us, them) >= LostCause && Force(us, them) >= LostCause;
+		// of us. (With cities that make more than its do, a smaller army is no
+		// reason to give up: see EdgeByOutput.)
+		public static bool RefusesPeace(Player us, Player them) {
+			if (!IsVictim(us, them)) {
+				return false;
+			}
+			float least = LostCause * Math.Min(1, EdgeByOutput(states.GetOrCreateValue(us), us, them));
+			return UpperHand(us, them) >= least && Force(us, them) >= least;
+		}
 
 		// How much smaller and weaker we must be to be glad of peace.
 		private const float LostCause = .7f;

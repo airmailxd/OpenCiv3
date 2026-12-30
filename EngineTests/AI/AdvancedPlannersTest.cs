@@ -2846,6 +2846,67 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(attacked || before > 300, Conquest.IsVictim(us, them));
 	}
 
+	// From the industrial era on a long war goes to the one who makes more
+	// soldiers in it. So half of a neighbour's army is enough for us to begin one
+	// if our cities make as much as its do (at their best of late: it isn't in
+	// anarchy for ever), and we don't ask for peace as soon as we are at it. A
+	// person does more with their soldiers.
+	[Theory]
+	[InlineData("0.4", "ERAS_Industrial_Age", 10, 1, false, true)]
+	[InlineData("0", "ERAS_Industrial_Age", 10, 1, false, false)]
+	[InlineData("0.4", "ERAS_Middle_Ages", 10, 1, false, false)]
+	[InlineData("0.4", "ERAS_Industrial_Age", 10, 1.5f, false, false)]
+	[InlineData("0.4", "ERAS_Industrial_Age", 15, 1.5f, false, true)]
+	[InlineData("0.4", "ERAS_Industrial_Age", 10, 1, true, false)]
+	// Too few to begin with, whatever our cities make.
+	[InlineData("0.4", "ERAS_Industrial_Age", 5, .2f, false, false)]
+	public async Task ALongWarGoesToTheOneWhoMakesMoreSoldiers(string output, string era, int soldiers, float theirShare, bool person, bool attacked) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, 12);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.eraCivilopediaName = era;
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		Strengthen(us, soldiers);
+		Strengthen(them, 20);
+		them.isHuman = person;
+		gameData.turn = 200;
+		AdvancedTuning.Override($"Output={output},BuildUp=0,QualityEdge=0,Restless=0,WarArmyShare=0");
+		float made = theirShare * us.cities.Sum(c => c.CurrentProductionYield().useful);
+		Conquest.Restore(us, gameData, new SaveConquest { armies = [new SaveArmies { turn = 190, made = { [them.id.ToString()] = made } }] });
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal((!attacked, attacked, attacked), (Conquest.IsTooStrong(us, them), Conquest.IsVictim(us, them), Conquest.RefusesPeace(us, them)));
+	}
+
+	// Its army would strike back at once if it is the stronger one: the towns near
+	// its own get their guards before we attack.
+	[Theory]
+	[InlineData(0, 10, false)]
+	[InlineData(1, 10, true)]
+	[InlineData(1, 40, false)]
+	public async Task OurTownsAreGuardedBeforeWeAttackAStrongerArmy(int guardFirst, int soldiers, bool expected) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		City ours = Found(us, home, 12);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.eraCivilopediaName = "ERAS_Industrial_Age";
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		Strengthen(us, soldiers);
+		Strengthen(them, 20);
+		gameData.turn = 200;
+		AdvancedTuning.Override($"GuardFirst={guardFirst},Output=0.4,BuildUp=0,QualityEdge=0,Restless=0,WarArmyShare=0");
+		float made = us.cities.Sum(c => c.CurrentProductionYield().useful);
+		Conquest.Restore(us, gameData, new SaveConquest { armies = [new SaveArmies { turn = 190, made = { [them.id.ToString()] = made } }] });
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsVictim(us, them));
+		Assert.False(PlayerRelationship.AtWar(us, them));
+		Assert.Equal(expected, Garrisons.IsExposed(us, ours));
+	}
+
 	// With nobody left we are a match for, the army is built up all the same,
 	// against the one we'll have to face in the end.
 	[Theory]

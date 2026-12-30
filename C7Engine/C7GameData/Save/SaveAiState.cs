@@ -57,8 +57,9 @@ namespace C7GameData.Save {
 		// Until when civs are left alone, and cities no way leads to; since when
 		// armies have waited for more soldiers, and ships in port.
 		public Dictionary<string, int> barredUntil = new(), noWayUntil = new(), raised = new(), inPortSince = new();
-		// The garrisons it has seen, how strong the armies were, the cities its
-		// soldiers gather in and those that build its ships.
+		// The garrisons it has seen, how strong the armies were and what the
+		// cities made, the cities its soldiers gather in and those that build its
+		// ships.
 		public List<SaveGarrison> seen = new();
 		public List<SaveArmies> armies = new();
 		public List<SaveRally> rally = new();
@@ -101,7 +102,7 @@ namespace C7GameData.Save {
 
 	public class SaveArmies {
 		public int turn;
-		public Dictionary<string, float> strength = new();
+		public Dictionary<string, float> strength = new(), made = new();
 	}
 
 	public class SaveRally {
