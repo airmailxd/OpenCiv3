@@ -90,6 +90,7 @@ static class Program {
 				["government"] = Safe(() => sav.Bic.Govt[l.Government].Name),
 				["military"] = l.NumberOfMilitaryUnits, ["units"] = l.NumberOfUnits,
 				["techs"] = Techs(sav, i), ["citizens"] = (sav.City ?? Array.Empty<CITY>()).Where(c => c.Owner == i).Sum(c => c.Popd.CitizenCount),
+				["kinds"] = Kinds(sav, i), ["gold"] = l.Gold,
 			});
 		}
 		row["civs"] = civs;
@@ -265,28 +266,31 @@ static class Program {
 
 	static int Techs(SavData sav, int lead) => Enumerable.Range(0, sav.KnownTechFlags.Length).Count(k => sav.KnownTechFlags[k][lead]);
 
+	// The civ's units by what they are for.
+	static Dictionary<string, int> Kinds(SavData sav, int lead) {
+		var kinds = new Dictionary<string, int> { ["settlers"] = 0, ["workers"] = 0, ["soldiers"] = 0, ["ships"] = 0, ["others"] = 0 };
+		foreach (UNIT u in (sav.Unit ?? Array.Empty<UNIT>()).Where(u => u.OwnerID == lead && u.UnitType >= 0 && u.UnitType < sav.Bic.Prto.Length)) {
+			var p = sav.Bic.Prto[u.UnitType];
+			// (By name: Civ3's strategy flags don't tell settlers from workers.)
+			++kinds[p.Type == QueryCiv3.Biq.PRTO.TYPE_SEA ? "ships" : p.Name.Contains("Settler") ? "settlers" : p.Name.Contains("Worker") || p.Name.Contains("Slave") ? "workers"
+				: p.Attack > 0 || p.Defense > 0 || p.BombardStrength > 0 ? "soldiers" : "others"];
+		}
+		return kinds;
+	}
+
 	// What the civ has when the game was saved.
 	static Dictionary<string, object> Have(SavData sav, int lead) {
 		LEAD l = sav.Lead[lead];
 		var cities = (sav.City ?? Array.Empty<CITY>()).Where(c => c.Owner == lead).ToList();
-		int settlers = 0, workers = 0, soldiers = 0, ships = 0, others = 0;
-		foreach (UNIT u in (sav.Unit ?? Array.Empty<UNIT>()).Where(u => u.OwnerID == lead && u.UnitType >= 0 && u.UnitType < sav.Bic.Prto.Length)) {
-			var p = sav.Bic.Prto[u.UnitType];
-			// (By name: Civ3's strategy flags don't tell settlers from workers.)
-			if (p.Type == QueryCiv3.Biq.PRTO.TYPE_SEA) ships++;
-			else if (p.Name.Contains("Settler")) settlers++;
-			else if (p.Name.Contains("Worker") || p.Name.Contains("Slave")) workers++;
-			else if (p.Attack > 0 || p.Defense > 0 || p.BombardStrength > 0) soldiers++;
-			else others++;
-		}
+		Dictionary<string, int> kinds = Kinds(sav, lead);
 		HashSet<int> ids = cities.Select(c => c.ID).ToHashSet();
 		var wonders = new List<string>();
 		for (int w = 0; w < (sav.GreatWonderCityIDs?.Length ?? 0); w++) {
 			if (sav.GreatWondersBuilt != null && w < sav.GreatWondersBuilt.Length && sav.GreatWondersBuilt[w] && ids.Contains(sav.GreatWonderCityIDs[w]) && w < sav.Bic.Bldg.Length) wonders.Add(sav.Bic.Bldg[w].Name);
 		}
 		return new() {
-			["cities"] = cities.Count, ["citizens"] = cities.Sum(c => c.Popd.CitizenCount), ["settlers"] = settlers, ["workers"] = workers, ["soldiers"] = soldiers,
-			["ships"] = ships, ["others"] = others, ["techs"] = Techs(sav, lead), ["gold"] = l.Gold,
+			["cities"] = cities.Count, ["citizens"] = cities.Sum(c => c.Popd.CitizenCount), ["settlers"] = kinds["settlers"], ["workers"] = kinds["workers"], ["soldiers"] = kinds["soldiers"],
+			["ships"] = kinds["ships"], ["others"] = kinds["others"], ["techs"] = Techs(sav, lead), ["gold"] = l.Gold,
 			["land"] = sav.Tile.Count(t => t.Owner == lead && t.BaseTerrain < 11), ["anarchy"] = l.AnarchyTurnsLeft, ["era"] = l.Era, ["wonders"] = wonders,
 			["rates"] = new[] { l.TaxRate, l.ScienceRate, l.LuxuryRate },
 		};
