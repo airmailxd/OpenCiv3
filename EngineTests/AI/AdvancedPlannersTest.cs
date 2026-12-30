@@ -2383,27 +2383,79 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// there: ships bring them home, but for a guard.
 	[Fact]
 	public async Task SoldiersAreFetchedFromAnIslandTheyHaveTaken() {
-		bool IsPort(Tile t) => IsOpenLand(t) && t.IsAllowCities() && t.NeighborsOcean();
+		(Tile home, City island) = AnIslandOfOurs();
+		await TheCavalryComesHome(home);
+		Assert.Contains(island.location.unitsOnTile, CanDefend);
+	}
+
+	// Nor do they stay if the island's last town but ours falls to them only now:
+	// they once gathered in our town there to sail to that very town.
+	[Fact]
+	public async Task SoldiersAreFetchedOnceTheyHaveTakenTheIslandsLastTown() {
+		(Tile home, City island) = AnIslandOfOurs(roomForTwo: true);
+		City last = Found(them, island.location.GetTilesWithinRankDistance(3).First(t => IsTownSite(t) && t.continent == island.location.continent && t.DistanceTo(island.location) >= 2), 3);
+		foreach (MapUnit u in them.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		gameData.SpawnUnit(them, Unit("Warrior"), last.location).Fortify();
+		foreach (Tile t in island.location.GetTilesWithinRankDistance(5).Where(t => t != Tile.NONE)) {
+			us.tileKnowledge.AddTilesToKnown(t);
+		}
+		DeclareWar(us, them, false, gameData.turn);
+		await TheCavalryComesHome(home, guards: 1);
+		Assert.Equal(us, last.location.cityAtTile?.owner);
+	}
+
+	// A game saved with such a convoy lets its soldiers go home too.
+	[Fact]
+	public async Task AConvoyBoundForItsOwnPortIsDissolved() {
+		(Tile home, City island) = AnIslandOfOurs();
+		SaveConvoy convoy = new() { target = island.id, port = island.id, water = new TileLocation(island.location), returning = true, since = gameData.turn, units = us.units.Where(u => u.unitType.name == "Cavalry").Select(u => u.id).ToList() };
+		Conquest.Restore(us, gameData, new SaveConquest { convoys = [convoy] });
+		await TheCavalryComesHome(home);
+	}
+
+	private static bool IsTownSite(Tile t) => IsOpenLand(t) && t.IsAllowCities();
+
+	// Our two towns at home with a Transport, and an island town with nine
+	// Cavalry; if need be with room for another town near it. (No island of the
+	// test map has that: a piece of the coast far away stands for one.)
+	private (Tile home, City island) AnIslandOfOurs(bool roomForTwo = false) {
+		bool IsPort(Tile t) => IsTownSite(t) && t.NeighborsOcean();
 		Tile home = gameData.map.tiles.Where(IsPort).GroupBy(t => t.continent).OrderByDescending(g => g.Count()).First().First();
+		Found(us, home, 6);
 		foreach (MapUnit u in us.units.ToList()) {
 			u.RemoveFromPlay();
 		}
-		City first = Found(us, home, 6);
-		Found(us, home.GetTilesWithinRankDistance(5).First(t => t.DistanceTo(home) >= 3 && t.continent == home.continent && IsOpenLand(t) && t.IsAllowCities()));
+		Found(us, home.GetTilesWithinRankDistance(5).First(t => t.DistanceTo(home) >= 3 && t.continent == home.continent && IsTownSite(t)));
 		Station(home, "Transport", 1);
 		MapUnit ship = us.units.First(SeaRoutes.IsTransport);
-		City island = Found(us, gameData.map.tiles.First(t => IsPort(t) && t.continent != home.continent && SeaRoutes.CanSailTo(ship, t.neighbors.Values.First(n => n != Tile.NONE && n.IsWater() && !n.isFreshWater))), 3);
+		Tile shore = gameData.map.tiles.First(t => IsPort(t) && (roomForTwo ? t.DistanceTo(home) > 25 && t.GetTilesWithinRankDistance(3).Count(IsTownSite) > 15 : t.continent != home.continent)
+			&& t.neighbors.Values.Any(n => n != Tile.NONE && n.IsWater() && !n.isFreshWater && SeaRoutes.CanSailTo(ship, n)));
+		foreach (Tile t in shore.GetTilesWithinRankDistance(6).Where(t => roomForTwo && t != Tile.NONE && t.IsLand())) {
+			t.continent = 99;
+		}
+		City island = Found(us, shore, 3);
 		foreach (City c in us.cities) {
 			gameData.SpawnUnit(us, Unit("Infantry"), c.location);
 		}
 		Station(island.location, "Cavalry", 9);
 		gameData.turn = 250;
-		for (int turn = 0; turn < 40 && us.units.Exists(u => u.unitType.name == "Cavalry" && (u.IsLoaded() || u.location.continent != home.continent)); ++turn) {
+		return (home, island);
+	}
+
+	// All of it but so many who guard what they took.
+	private async Task TheCavalryComesHome(Tile home, int guards = 0) {
+		List<MapUnit> away = null;
+		for (int turn = 0; turn < 40 && away?.Count != guards; ++turn) {
 			await Conquest.PlayTurn(us, gameData);
+			Assert.DoesNotContain(Conquest.Save(us).convoys, c => c.target == c.port && !c.sailing);
 			NextTurn();
+			away = us.units.Where(u => u.unitType.name == "Cavalry" && (u.IsLoaded() || u.location.continent != home.continent)).ToList();
 		}
-		Assert.All(us.units.Where(u => u.unitType.name == "Cavalry"), u => Assert.Equal((home.continent, false), (u.location.continent, u.IsLoaded())));
-		Assert.Contains(island.location.unitsOnTile, CanDefend);
+		Assert.InRange(us.units.Count(u => u.unitType.name == "Cavalry"), 5, 9);
+		Assert.Equal(guards, away.Count);
+		Assert.All(away, u => Assert.True(!u.IsLoaded() && u.location.cityAtTile?.owner == us));
 	}
 
 	// A town of theirs on an island, size 4, that a ship from our port can get to,
@@ -2542,25 +2594,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.DoesNotContain(ship, us.units);
 		Assert.Equal(port.location, soldier.location);
 		Assert.Single(Conquest.Save(us).convoys, c => c.units.Contains(soldier.id) && !c.sailing);
-	}
-
-	// We don't get into debt with a neighbour we may attack before it is paid.
-	// One too strong for that lends us the gold for its techs.
-	[Theory]
-	[InlineData(0, 300, true)]
-	[InlineData(1, 300, false)]
-	[InlineData(1, 2, true)]
-	public void ANeighbourMuchTooStrongLendsUsGold(int lenders, int soldiers, bool mayTurnOn) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
-		City ours = Found(us, home, 6);
-		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
-		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
-		Station(ours.location, "Longbowman", 6);
-		Strengthen(them, soldiers);
-		gameData.turn = 150;
-		AdvancedTuning.Override("Lenders=" + lenders);
-		Empire.Refresh(us);
-		Assert.Equal(mayTurnOn, Conquest.MayTurnOn(us, them));
 	}
 
 	// Soldiers at sea whose convoy nobody remembers (a game saved before convoys

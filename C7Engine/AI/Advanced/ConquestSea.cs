@@ -437,7 +437,7 @@ namespace C7Engine.AI.Advanced {
 					Embark(s, us, next, sea, Enough(s, us, next, free));
 					continue;
 				}
-				City to = us.cities.Where(c => (c.location.continent == home || targets.Exists(t => t.location.continent == c.location.continent)) && c.resisters == 0 && sea.reached.ContainsKey(c.location))
+				City to = us.cities.Where(c => c.location.continent != land && (c.location.continent == home || targets.Exists(t => t.location.continent == c.location.continent)) && c.resisters == 0 && sea.reached.ContainsKey(c.location))
 					.OrderBy(c => sea.reached[c.location].steps).ThenBy(c => c.id.ToString()).FirstOrDefault();
 				if (to != null) {
 					Embark(s, us, new Goal(to, null, sea.reached[to.location].port, to.location, null, 0), sea, free, returning: true);
@@ -456,6 +456,10 @@ namespace C7Engine.AI.Advanced {
 			if (MindsWarships(us)) {
 				s.shipyards.Clear();
 			}
+			// Some have fallen since the turn began. (Those who had just taken the
+			// last town on an island were to sail to our town there, that is, not
+			// at all, and waited for ships for the rest of the game.)
+			targets = targets.Where(t => t.owner != us && t.location.cityAtTile == t).ToList();
 			BringHomeTheLost(s, us);
 			PlanConvoy(s, us, targets);
 			FetchSoldiers(s, us, targets);
@@ -521,7 +525,8 @@ namespace C7Engine.AI.Advanced {
 		// Brings the soldiers and the ships to port, and sails once all are
 		// there.
 		private static async Task Gather(State s, Convoy c, Player us) {
-			if (c.port.owner != us || !IsGoal(us, c) || !c.units.Exists(u => c.returning || IsFighter(u))) {
+			// (An older saved game may hold some that are bound for their own port.)
+			if (c.port.owner != us || c.target == c.port || !IsGoal(us, c) || !c.units.Exists(u => c.returning || IsFighter(u))) {
 				Disperse(s, c);
 				return;
 			}

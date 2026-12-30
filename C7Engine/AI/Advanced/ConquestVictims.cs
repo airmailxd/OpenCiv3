@@ -163,16 +163,7 @@ namespace C7Engine.AI.Advanced {
 		// twenty turns, again and again.)
 		public static bool MayTurnOn(Player us, Player them) => On(us)
 			&& (IsVictim(us, them) || IsNext(us, them)
-				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom && !TooStrongForLong(us, them)) && InReach(states.GetOrCreateValue(us), us, them).Any());
-
-		public const string LendersKnob = "Lenders";
-
-		// Whether it is so strong that we couldn't be ready for it before a debt
-		// made now is paid. (On some of the ladder's lost maps all who knew a tech
-		// we needed badly, such as Education on turn 250, were such neighbours; seen
-		// with tools/ai-ladder.)
-		private static bool TooStrongForLong(Player us, Player them) => AdvancedTuning.Get(us, LendersKnob) >= .5 && TooStrong(us, them)
-			&& TurnsToArm(states.GetOrCreateValue(us), us, them, Arms(us).attacker) > TradeOffer.DealDuration(EngineStorage.gameData);
+				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom) && InReach(states.GetOrCreateValue(us), us, them).Any());
 
 		// Whether we sign nothing that would keep us from attacking them: with
 		// those we fight, or mean to fight next. An ally is safe from us for twenty
