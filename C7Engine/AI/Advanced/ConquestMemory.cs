@@ -57,7 +57,6 @@ namespace C7Engine.AI.Advanced {
 				watch = Ids(s.watch),
 				next = s.next?.id,
 				prey = s.prey.Select(p => p.id).ToList(),
-				shutIn = s.shutIn,
 				idle = s.idle,
 				idleLately = s.idleLately,
 				lookedOverseas = s.lookedOverseas,
@@ -132,7 +131,7 @@ namespace C7Engine.AI.Advanced {
 			s.pool.AddRange(Members(saved.pool));
 			s.homing.AddRange(Members(saved.homing));
 			s.watch.UnionWith((saved.watch ?? []).Select(id => ours.GetValueOrDefault(id.ToString())).Where(u => u != null));
-			(s.next, s.idle, s.idleLately, s.lookedOverseas, s.shutIn) = (Civ(saved.next), saved.idle, saved.idleLately, saved.lookedOverseas, saved.shutIn);
+			(s.next, s.idle, s.idleLately, s.lookedOverseas) = (Civ(saved.next), saved.idle, saved.idleLately, saved.lookedOverseas);
 			s.prey.AddRange((saved.prey ?? []).Select(Civ).Where(p => p != null));
 			Take(s.barredUntil, saved.barredUntil, civs);
 			Take(s.noWayUntil, saved.noWayUntil, cities);

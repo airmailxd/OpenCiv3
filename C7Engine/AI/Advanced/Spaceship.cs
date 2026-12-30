@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using C7GameData;
 using Serilog;
 
@@ -18,15 +17,6 @@ namespace C7Engine.AI.Advanced {
 	// judgement, not Civ3's rules (see SpaceRace for those).
 	internal static class Spaceship {
 		public const string Knob = "Spaceship";
-
-		// What gold and beakers are worth in shields while the ship is how we mean
-		// to win (see IsGoal), or 0.
-		public const string TradeKnob = "ShipTrade";
-		// From the industrial era on: how much of the usual a tech counts for that
-		// the ship can do without.
-		public const string AheadKnob = "ShipAhead";
-		// Whether shields are made for a part while its tech is being learned.
-		public const string StockKnob = "ShipStock";
 
 		private static readonly ILogger log = Log.ForContext(typeof(Spaceship));
 
@@ -66,47 +56,6 @@ namespace C7Engine.AI.Advanced {
 		public static HashSet<Tech> Steps(Player player, GameData gameData) => Way(player, gameData) is HashSet<Tech> way && way.Count > 0
 			&& way.All(t => Player.EraIndex(t.EraCivilopediaName) <= player.EraIndex()) ? way : null;
 
-		private sealed class Goal {
-			public int turn = int.MinValue;
-			public bool ship;
-		}
-
-		private static readonly ConditionalWeakTable<Player, Goal> goals = new();
-
-		// Whether the ship is how we mean to win for now: its techs are in sight,
-		// and we are taking no one's cities. The beakers are what it waits for
-		// then. (On the fifth and sixth rungs of the ladder we knew all its techs
-		// on turn 370, when a rival launched on 335; on turn 300 we made nearly
-		// twice the shields of the leader in techs and as much trade, but in two
-		// games of three had a government whose tiles bring no trade of their
-		// own.)
-		public static bool IsGoal(Player player) {
-			if (AdvancedTuning.Get(player, TradeKnob) <= 0) {
-				return false;
-			}
-			GameData gameData = EngineStorage.gameData;
-			Goal goal = goals.GetOrCreateValue(player);
-			if (goal.turn != gameData.turn) {
-				goal.turn = gameData.turn;
-				goal.ship = player.EraIndex() >= FirstEra && player.cities.Count > 0 && !Conquest.IsConquering(player) && Way(player, gameData) is { Count: > 0 };
-			}
-			return goal.ship;
-		}
-
-		// The industrial era: the next is that of the ship.
-		private const int FirstEra = 2;
-
-		// What gold and beakers are worth in shields for the ship's sake.
-		public static float TradeWorth(Player player) => IsGoal(player) ? (float)AdvancedTuning.Get(player, TradeKnob) : 0;
-
-		// How much of the usual the way to a tech counts for, if the ship can do
-		// without some of it.
-		public static float Detour(Player player, HashSet<Tech> way, HashSet<Tech> path) => way == null || path.IsSubsetOf(way) ? 1 : (float)AdvancedTuning.Get(player, AheadKnob);
-
-		// The techs still to learn for the ship, if others are to stand back for
-		// them; else null.
-		public static HashSet<Tech> First(Player player, GameData gameData) => player.EraIndex() >= FirstEra && AdvancedTuning.Get(player, AheadKnob) < 1 ? Way(player, gameData) : null;
-
 		// Whether parts of our ship are built or under way: all are lost with the
 		// capital.
 		public static bool IsBegun(Player player, GameData gameData) => On(player, gameData)
@@ -145,11 +94,8 @@ namespace C7Engine.AI.Advanced {
 				return result;
 			}
 			List<Building> parts = Missing(player, gameData);
-			List<Building> later = [];
 			if (Opener(gameData) is Building opener) {
 				parts = OpensNow(empire, options, opener, parts) ? [opener] : [];
-			} else if (AdvancedTuning.Get(player, StockKnob) >= .5) {
-				later = parts.Where(p => p.requiredTech != null && !player.knownTechs.Contains(p.requiredTech.id)).ToList();
 			}
 			HashSet<CityFacts> taken = new();
 			foreach (CityFacts c in options.Keys.Where(c => c.city.itemBeingProduced is Building b && parts.Contains(b)).ToList()) {
@@ -166,56 +112,12 @@ namespace C7Engine.AI.Advanced {
 					result.Add((best, part, TurnsFor(player, best, part)));
 				}
 			}
-			Stock(player, gameData, options, later, taken, result);
 			if (result.Count > 0 && log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
 				(int built, int needed) = SpaceRace.Progress(gameData, player);
 				log.Debug("{Player} builds its ship, {Built} of {Needed} parts done: {Parts}", player, built, needed,
 					string.Join(", ", result.Select(r => $"{r.item.name} in {r.city.city.name} in {r.turns} turns")));
 			}
 			return result;
-		}
-
-		// Cities make the shields for a part beforehand, on something else as dear,
-		// when they take as long as its tech does. Civ3's players do the same: "go
-		// for the party lounge last as it needs most techs, and prebuild it with an
-		// ICBM" (Ralph-x, https://forums.civfanatics.com/threads/tips-to-win-the-space-race.44998/).
-		private static void Stock(Player player, GameData gameData, Dictionary<CityFacts, List<IProducible>> options, List<Building> later, HashSet<CityFacts> taken,
-				List<(CityFacts city, IProducible item, int turns)> result) {
-			if (later.Count == 0 || Tech.FindById(gameData.techs, player.currentlyResearchedTech) is not Tech now) {
-				return;
-			}
-			int beakers = player.BeakersPerTurn(), first = player.EstimateTurnsToResearch(gameData, now, beakers);
-			if (beakers <= 0) {
-				return;
-			}
-			foreach (Building part in later) {
-				// (Not for one far off: another tech may come first yet.)
-				if (ResearchPlanner.PathTo(player, gameData, part.requiredTech) is not HashSet<Tech> path || path.Count(t => t != now) > 1) {
-					continue;
-				}
-				int learned = first + (int)Math.Ceiling(path.Where(t => t != now).Sum(t => gameData.TechCostFor(t, player)) / (float)beakers);
-				CityFacts best = options.Keys.Where(c => !taken.Contains(c)).OrderBy(c => TurnsFor(player, c, part) * (c.EnemyNear ? 2 : 1)).ThenBy(c => c.city.id.ToString()).FirstOrDefault();
-				if (best == null || learned > TurnsFor(player, best, part) + 1 || StandIn(player, best, options[best], learned) is not IProducible item) {
-					continue;
-				}
-				Dictionary<Resource, int> have = best.city.GetAvailableResources(gameData);
-				if (part.requiredResources.All(have.ContainsKey)) {
-					taken.Add(best);
-					result.Add((best, item, learned));
-				}
-			}
-		}
-
-		// What the city builds until then: something it won't have finished by
-		// that time, best of all a wonder, which is of use if it is. (But none that
-		// brings votes on a leader of the world, or lets every civ build nuclear
-		// weapons.)
-		private static IProducible StandIn(Player player, CityFacts c, List<IProducible> options, int turns) {
-			int stored = c.city.shieldsStored + (turns + 1) * c.shields;
-			return options.Where(o => player.ShieldCost(o) > stored && o is not UnitPrototype { populationCost: > 0 } && o is not Building { allowsNuclearWeapons: true }
-					&& o is not Building { allowDiplomaticVictory: true } && c.city.CanChangeProduction(o))
-				.OrderByDescending(o => o == c.city.itemBeingProduced).ThenByDescending(o => o is Building b && b.IsGreatWonder()).ThenByDescending(o => player.ShieldCost(o)).ThenBy(o => o.name)
-				.FirstOrDefault();
 		}
 
 		// The turns by which we begin it earlier than we must.

@@ -347,14 +347,8 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// A Republic charges two for each soldier beyond the few free ones, so
 	// those still to come count too: else its trade looks best, and the army
 	// soon makes us change again.
-	// The industrial era has a setting of its own.
-	[Theory]
-	[InlineData("Feudalism", "UnitsAhead=1", true)]
-	[InlineData("Feudalism", "LateUnits=1", false)]
-	[InlineData("Steam Power", "UnitsAhead=1", false)]
-	[InlineData("Steam Power", "LateUnits=1", true)]
-	public void AGovernmentIsChosenForTheArmyToCome(string ofTheEra, string tuning, bool matters) {
-		us.eraCivilopediaName = gameData.techs.First(t => t.Name == ofTheEra).EraCivilopediaName;
+	[Fact]
+	public void AGovernmentIsChosenForTheArmyToCome() {
 		City city = Found(us, Site(), 6);
 		Government republic = gameData.governments.First(g => g.name == "Republic"), monarchy = gameData.governments.First(g => g.name == "Monarchy");
 		while (us.units.Count(u => u.unitType.requiresSupport) < 6) {
@@ -366,8 +360,8 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			return GovernmentPlanner.Worth(us, gameData, republic) - GovernmentPlanner.Worth(us, gameData, monarchy);
 		}
 		float now = Edge();
-		AdvancedTuning.Override(tuning);
-		Assert.Equal(matters, Edge() < now);
+		AdvancedTuning.Override("UnitsAhead=1");
+		Assert.True(Edge() < now);
 	}
 
 	// Back in Despotism after an anarchy, we leave a government alone for a
@@ -1039,37 +1033,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(goes, us.units.Count < 20);
 	}
 
-	// While every rival by land is out of reach for long the cities build for
-	// later, and soldiers come after what pays by then.
-	[Theory]
-	[InlineData(70, 300, false, true)]
-	[InlineData(0, 300, false, false)]
-	[InlineData(70, 0, false, false)]
-	[InlineData(70, 300, true, false)]
-	public async Task WhileNoWarIsNearTheCitiesBuildForLater(int turns, int soldiers, bool atWar, bool expected) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
-		City ours = Found(us, home, 6);
-		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
-		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
-		Strengthen(them, soldiers);
-		gameData.turn = 250;
-		if (atWar) {
-			DeclareWar(them, us, false, gameData.turn);
-		}
-		float LibraryWith(int view) {
-			AdvancedTuning.Override("ArmsRace=100,LongView=" + view);
-			Empire empire = Empire.Refresh(us);
-			return new BuildPlanner.Plan(empire).WorthOf(empire[ours], Building("Library"));
-		}
-		AdvancedTuning.Override("ArmsRace=100,LongView=" + turns);
-		await Conquest.PlayTurn(us, gameData);
-		Assert.Equal(expected ? turns : 0, Conquest.LongView(us));
-		if (soldiers > 0) {
-			Assert.Equal(expected, Conquest.NeedsOf(Empire.Refresh(us)).worth <= 1);
-		}
-		Assert.Equal(expected, LibraryWith(turns) > LibraryWith(0));
-	}
-
 	// An army that waits to become as strong as its rival's gets escorts for
 	// the soldiers it has, not for all it wants, and keeps them.
 	[Theory]
@@ -1096,56 +1059,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.InRange(needs.escorts, inStep == 1 ? 8 : 35, inStep == 1 ? most : 400);
 		await Garrisons.PlayTurn(us);
 		Assert.Equal(goes, us.units.Count(u => u.unitType.name == "Spearman") < spearmen);
-	}
-
-	// A civ wins by culture only with twice as much as any other: cities build
-	// more of it if that keeps a rival from winning soon, and it still can.
-	[Theory]
-	[InlineData(1900, 600, 400, true)]
-	// We have more than half of what it will have anyway.
-	[InlineData(1900, 600, 1500, false)]
-	// Too late.
-	[InlineData(1900, 1850, 400, false)]
-	// It won't win for long.
-	[InlineData(9000, 600, 400, false)]
-	public void CitiesBuildCultureToKeepARivalFromWinningByIt(int enough, int theirs, int ours, bool expected) {
-		gameData.turn = 250;
-		foreach (City c in gameData.players.SelectMany(p => p.cities)) {
-			c.perPlayerCulture[c.owner] = 0;
-			c.constructed_buildings.Clear();
-		}
-		gameData.victories.RemoveAll(v => v is CulturalVictory);
-		gameData.victories.Add(new CulturalVictory(0, enough));
-		City rival = Found(them, Site(), 6);
-		foreach (string building in new[] { "Temple", "Library", "Cathedral", "Colosseum" }) {
-			rival.AddBuilding(Building(building));
-		}
-		rival.perPlayerCulture[them] = theirs;
-		City town = Found(us, Site(), 6);
-		for (int i = 0; i < 9; ++i) {
-			Found(us, Site(t => t.GetTilesWithinRankDistance(2).All(IsOpenLand)), 6);
-		}
-		town.perPlayerCulture[us] = ours;
-		us.knownTechs.Add(Building("Library").requiredTech.id);
-		(float library, int cities) With(int worth) {
-			AdvancedTuning.Override("CultureVeto=" + worth);
-			foreach (City c in us.cities) {
-				c.itemBeingProduced = null;
-			}
-			Empire empire = Empire.Refresh(us);
-			Assert.Equal(worth > 0 && expected, CultureVeto.Missing(empire) > 0);
-			float library = new BuildPlanner.Plan(empire).WorthOf(empire[town], Building("Library"));
-			BuildPlanner.PlayTurn(us);
-			return (library, us.cities.Count(c => c.itemBeingProduced is Building { culturePerTurn: > 0 }));
-		}
-		(float library, int cities) before = With(0), now = With(20);
-		if (expected) {
-			Assert.True(now.library > 2 * before.library, $"{now.library} instead of {before.library}");
-			// Not all ten of them: it takes five points or so.
-			Assert.InRange(now.cities, 2, 5);
-		} else {
-			Assert.Equal(before, now);
-		}
 	}
 
 	// A town of six that has fresh water or none, with grassland around it that
@@ -2792,18 +2705,14 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		return (neighbour, overseas);
 	}
 
-	// So a civ the army doesn't get to is no victim for it either, unless everyone
-	// at home has been too strong for us for long.
+	// So a civ the army doesn't get to is no victim for it either.
 	[Theory]
-	[InlineData("HomeOnly=0", 0, true)]
-	[InlineData("HomeOnly=1", 20, false)]
-	[InlineData("HomeOnly=2", 5, false)]
-	[InlineData("HomeOnly=2", 20, true)]
-	public async Task NobodyElsewhereIsAVictimWhileOthersLiveAtHome(string tuning, int shutIn, bool expected) {
+	[InlineData("HomeOnly=0", true)]
+	[InlineData("HomeOnly=1", false)]
+	public async Task NobodyElsewhereIsAVictimWhileOthersLiveAtHome(string tuning, bool expected) {
 		OnTwoLands();
 		Strengthen(third, 60);
 		AdvancedTuning.Override(tuning);
-		Conquest.Restore(us, gameData, new SaveConquest { shutIn = shutIn });
 		for (int turn = 0; turn < 3; ++turn) {
 			await Conquest.PlayTurn(us, gameData);
 			NextTurn();
@@ -3231,33 +3140,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Null(Civ3Talks.Answer(gameData, them, us, new TradeOffer { gold = 10 }, new TradeOffer { gold = 5 }));
 		us.isHuman = true;
 		Assert.Null(Civ3Talks.Answer(gameData, them, us, Call(price), theirs));
-	}
-
-	// In a war a Factory brings the soldiers its shields will make, in a city that
-	// builds the army.
-	[Fact]
-	public async Task AFactoryIsWorthTheSoldiersItsShieldsMake() {
-		(City ours, _) = AtWarNear(10, 4, "Warrior", 1);
-		foreach (Tile t in ours.GetWorkableTiles().Where(t => t.IsLand())) {
-			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.MINE));
-		}
-		CityInteractions.ReassignAllCitizens(gameData, ours);
-		await Conquest.PlayTurn(us, gameData);
-		Building factory = Building("Factory");
-		float Worth(double share) {
-			AdvancedTuning.Override("WarFactories=" + share.ToString(System.Globalization.CultureInfo.InvariantCulture));
-			BuildPlanner.Plan plan = new(Empire.Refresh(us));
-			Assert.True(plan.BuildsArmy(ours));
-			return plan.WorthOf(Empire.Of(us)[ours], factory);
-		}
-		float plain = Worth(0), half = Worth(.5), all = Worth(1);
-		Assert.True(plain > 0, $"{plain}");
-		Assert.True(half > 2 * plain && all > 3 * plain && all > 1.5f * half, $"{plain}, {half}, {all}");
-		// With the enemy at the gates soldiers come first.
-		for (int i = 0; i < 3; ++i) {
-			gameData.SpawnUnit(them, Unit("Swordsman"), ours.location.neighbors.Values.First(t => t.IsLand() && !t.HasCity() && t.unitsOnTile.All(u => u.owner == them)));
-		}
-		Assert.Equal(Worth(0), Worth(1));
 	}
 
 	////////////////////////////////////////////////////////////////////////

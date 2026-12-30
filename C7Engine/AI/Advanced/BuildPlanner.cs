@@ -45,18 +45,15 @@ namespace C7Engine.AI.Advanced {
 		public const string LandEarlyKnob = "LandEarly";
 		public const string GranariesKnob = "Granaries";
 		public const string SpareShieldKnob = "SpareShield";
-		public const string WarFactoriesKnob = "WarFactories";
 
 		public const string CommerceWorthKnob = "CommerceWorth";
 
 		// What gold and beakers are worth in shields: more while we are after
-		// the first better government, and while the spaceship waits for them.
+		// the first better government.
 		public static float CommerceWorth(Player player) {
-			float worth = UsualCommerceWorth(player), rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
-			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : Math.Max(worth, Spaceship.TradeWorth(player));
+			float worth = (float)AdvancedTuning.Get(player, CommerceWorthKnob), rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
+			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : worth;
 		}
-
-		public static float UsualCommerceWorth(Player player) => (float)AdvancedTuning.Get(player, CommerceWorthKnob);
 
 		// How many more soldiers we could keep in a war.
 		public static int MoreSoldiers(Player player) => Math.Max(0, Plan.Affordable(Empire.Of(player), WarArmyShareKnob));
@@ -173,9 +170,6 @@ namespace C7Engine.AI.Advanced {
 			private readonly Player player;
 			private readonly GameData gameData;
 			private readonly float horizon;
-			// The same, but for units: what they are worth is told in shields
-			// for this one.
-			private readonly float unitHorizon;
 			private readonly float commerceWorth;
 			private readonly float freeing;
 			private readonly float landWorth;
@@ -217,11 +211,6 @@ namespace C7Engine.AI.Advanced {
 			private readonly List<Garrisons.Gap> gaps;
 			// The cities planned so far that build one, and what.
 			public readonly Dictionary<City, UnitPrototype> makingGuards = new();
-			// The culture a turn to add to keep a rival from winning by it (see
-			// CultureVeto) and the shields that may go into it, less what the
-			// cities build for it; and how much each of them does.
-			private float cultureWanted, shieldsForCulture;
-			private readonly Dictionary<City, int> makingCulture;
 
 			public Plan(Empire empire) {
 				this.empire = empire;
@@ -229,8 +218,7 @@ namespace C7Engine.AI.Advanced {
 				gameData = empire.gameData;
 				float early = (float)AdvancedTuning.Get(player, HorizonKnob), late = (float)AdvancedTuning.Get(player, LateHorizonKnob);
 				float longer = Math.Clamp((empire.turn - LongerFrom) / (float)(LongerTo - LongerFrom), 0, 1);
-				unitHorizon = early + (late - early) * longer;
-				horizon = early + (Math.Max(late, Conquest.LongView(player)) - early) * longer;
+				horizon = early + (late - early) * longer;
 				scienceWorth = (float)AdvancedTuning.Get(player, ScienceWorthKnob);
 				commerceWorth = CommerceWorth(player);
 				freeing = (float)AdvancedTuning.Get(player, FreeingKnob);
@@ -244,14 +232,6 @@ namespace C7Engine.AI.Advanced {
 				armyCities = ArmyCities();
 				shipsWanted = Conquest.ShipsWanted(player);
 				boatsMissing = SeaExplorers.Missing(player);
-				cultureWanted = CultureVeto.Missing(empire);
-				if (cultureWanted > 0) {
-					shieldsForCulture = CultureVeto.MostShields * empire.cities.Sum(c => c.shields);
-					makingCulture = new();
-					foreach (CityFacts c in empire.cities) {
-						CountCulture(c, c.city.itemBeingProduced);
-					}
-				}
 			}
 
 			// While there is land to settle, what pays soon counts most; later,
@@ -404,7 +384,7 @@ namespace C7Engine.AI.Advanced {
 
 			// What keeping one more unit costs over the horizon, in shields. The
 			// last free places are wanted for others.
-			private float KeepingCost() => player.government.unitCost * commerceWorth * unitHorizon * Math.Clamp(1 - freeUnits / 6f, 0, 1);
+			private float KeepingCost() => player.government.unitCost * commerceWorth * horizon * Math.Clamp(1 - freeUnits / 6f, 0, 1);
 
 			// How much of that a worker or a ship must be worth on top.
 			private float PayForUnit() => (float)AdvancedTuning.Get(player, PayCareKnob) * KeepingCost();
@@ -488,21 +468,8 @@ namespace C7Engine.AI.Advanced {
 
 			private const float ShipScore = 99;
 
-			// The same for culture, in place of what was counted for the city
-			// before.
-			private void CountCulture(CityFacts c, IProducible item) {
-				if (makingCulture == null) {
-					return;
-				}
-				int before = makingCulture.GetValueOrDefault(c.city), now = item is Building b ? b.culturePerTurn : 0;
-				makingCulture[c.city] = now;
-				cultureWanted += before - now;
-				shieldsForCulture += (before > 0 ? c.shields : 0) - (now > 0 ? c.shields : 0);
-			}
-
 			// Counts what a city builds against what is still wanted.
 			private void Took(CityFacts c, IProducible item) {
-				CountCulture(c, item);
 				if (item is Building { isSmallWonder: true } wonder) {
 					begun.Add(wonder);
 				}
@@ -723,9 +690,8 @@ namespace C7Engine.AI.Advanced {
 				return option is Inflow ? InflowRating : worth / Math.Max(1, used) * (float)Math.Pow(.985, turns);
 			}
 
-			// Wealth comes before what is hardly of use; before more while gold is
-			// what we are short of.
-			private float InflowRating => Math.Max(.1f, .8f * Spaceship.TradeWorth(player) / Math.Max(1, player.rules.ShieldCostPerGold));
+			// Wealth comes before what is hardly of use.
+			private const float InflowRating = .1f;
 
 			// A settler that must wait for the city to grow leaves shields to
 			// spare: something else is built with them first, if it can be
@@ -960,7 +926,7 @@ namespace C7Engine.AI.Advanced {
 					List<CityBuilding> have = c.city.EffectiveBuildings();
 					int before = City.ProductionBonusPercent(have);
 					int after = City.ProductionBonusPercent(new(have) { new CityBuilding { building = b } });
-					gain += c.shields * 100f / (100 + before) * (after - before) / 100f * ShieldWorth(c);
+					gain += c.shields * 100f / (100 + before) * (after - before) / 100f;
 				}
 				if (b.reducesCorruption && !c.city.capital) {
 					gain += CorruptionSaved(c);
@@ -1004,20 +970,6 @@ namespace C7Engine.AI.Advanced {
 					return 0;
 				}
 				return (gain - Upkeep(b)) * horizon;
-			}
-
-			// What a shield more a turn is worth in the city. One that builds the
-			// army makes soldiers of it (or armies, with the Military Academy), so
-			// a Factory brings what they are worth: counted as plain shields, it
-			// waited until no more of them were wanted. (On Deity a quarter of our
-			// strong cities had one forty turns after we learnt to build them;
-			// measured with tools/ai-ladder.)
-			private float ShieldWorth(CityFacts c) {
-				float share = (float)AdvancedTuning.Get(player, WarFactoriesKnob);
-				if (share <= 0 || war.urgency == WarPlanner.Urgency.Peace || !armyCities.Contains(c.city) || c.SoldiersNear > 0) {
-					return 1;
-				}
-				return 1 + share * Math.Max(0, Math.Max(war.worth, Conquest.WorthOfAnArmysShield(player, c)) - 1);
 			}
 
 			// What less corruption and waste would bring: a building against
@@ -1150,9 +1102,6 @@ namespace C7Engine.AI.Advanced {
 			// two civs' totals), and pushes the borders out.
 			private float CultureGain(CityFacts c, Building b) {
 				float worth = (float)AdvancedTuning.Get(player, CultureWorthKnob);
-				if (makingCulture != null && (makingCulture.GetValueOrDefault(c.city) > 0 || cultureWanted > 0 && shieldsForCulture > 0)) {
-					worth = Math.Max(worth, CultureVeto.Worth(player));
-				}
 				return b.culturePerTurn * worth + (landCounts ? LandGain(c, b) : 0);
 			}
 
@@ -1311,7 +1260,7 @@ namespace C7Engine.AI.Advanced {
 					bool free = plan.soldiersAffordable > 0;
 					int limit = player.government.militaryPoliceLimit;
 					if (u == police && u.attack > 0 && c.Police < limit && free) {
-						worth = Math.Max(worth, plan.ContentWorth(c, 1) * plan.unitHorizon - plan.KeepingCost());
+						worth = Math.Max(worth, plan.ContentWorth(c, 1) * plan.horizon - plan.KeepingCost());
 					}
 					// The first soldiers find the land and its huts.
 					if (u == police && empire.turn < 50 && empire.cities.Count < 4 && Explorers(player) + guards < 3 + empire.cities.Count) {

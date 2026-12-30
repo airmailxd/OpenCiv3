@@ -48,9 +48,6 @@ public class CulturalVictory : IVictory {
 	private readonly int oneCityWin;
 	private readonly int allCitiesWin;
 
-	// The culture a whole civ needs; 0: it doesn't win by it.
-	public int AllCitiesWin => allCitiesWin;
-
 	public CulturalVictory(int oneCityWin, int allCitiesWin) {
 		this.oneCityWin = oneCityWin;
 		this.allCitiesWin = allCitiesWin;

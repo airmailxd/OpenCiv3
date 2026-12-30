@@ -115,7 +115,6 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 			}
-			HashSet<Tech> forShip = Spaceship.First(player, gameData);
 			foreach (Tech target in gameData.techs) {
 				if (player.knownTechs.Contains(target.id) || target.EraCivilopediaName == EraUtils.HIDDEN_CVLPD) {
 					continue;
@@ -126,7 +125,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				float worth = path.Sum(values.Of), cost = path.Sum(values.Cost);
 				// A long way off, much can change.
-				float ratio = worth / Math.Max(1, cost) * (float)Math.Pow(.97, path.Count - 1) * Spaceship.Detour(player, forShip, path);
+				float ratio = worth / Math.Max(1, cost) * (float)Math.Pow(.97, path.Count - 1);
 				if (ratio > bestRatio) {
 					(best, bestPath, bestRatio, last) = (target, path, ratio, null);
 				}

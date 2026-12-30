@@ -153,9 +153,8 @@ namespace C7Engine.AI.Advanced {
 			public Player next;
 			// All those we could take on then (see KeepsFree).
 			public readonly List<Player> prey = new();
-			// The landmass the army keeps to, as of this turn, or -1 (see KeptTo),
-			// and the turns in a row that everyone there was too strong for us.
-			public int keptTurn = -99, keptTo = -1, shutIn;
+			// The landmass the army keeps to, as of this turn, or -1 (see KeptTo).
+			public int keptTurn = -99, keptTo = -1;
 			// The one the cities make soldiers against (see Foes).
 			public Player arming;
 			// The gold for peace, as reckoned this turn (see PeaceFund).
@@ -257,28 +256,6 @@ namespace C7Engine.AI.Advanced {
 
 		// Whether a war for a victim's cities is on.
 		public static bool IsConquering(Player player) => On(player) && states.TryGetValue(player, out State s) && s.wars.Exists(w => w.atWar);
-
-		public const string LongViewKnob = "LongView";
-
-		// The turns ahead our cities plan for while no war for anyone's cities
-		// is on or near; 0: the usual (see BuildPlanner). Soldiers count only for
-		// what they cost then. (Some empires shut in by stronger neighbours on
-		// the fifth and sixth rungs of the ladder had hardly a Factory by turn
-		// 300: what a building brings was reckoned for 35 turns only, though no
-		// war came for a hundred; seen with tools/ai-ladder.)
-		public static float LongView(Player us) {
-			float turns = (float)AdvancedTuning.Get(us, LongViewKnob);
-			return turns > 0 && On(us) && states.TryGetValue(us, out State s) && IsWaiting(s, us) ? turns : 0;
-		}
-
-		// Whether we have no victim, the next is out of reach for longer than we
-		// care to arm for, and no one is at war with us who could come by land.
-		private static bool IsWaiting(State s, Player us) => s.wars.Count == 0
-			&& !EngineStorage.gameData.players.Any(p => p != us && !p.IsIndependent && !p.defeated && AtWar(us, p) && Ashore(s, us, p).Any())
-			&& (s.next == null || OutOfReach(s, us, s.next, Arms(us).attacker));
-
-		// What a soldier is worth then for each shield it costs.
-		private const float WaitingWorth = 1;
 
 		// The city most of the soldiers gather in, or null.
 		public static City StagingCity(Player player) => On(player) && states.TryGetValue(player, out State s) && s.pool.Count > 0
@@ -476,16 +453,11 @@ namespace C7Engine.AI.Advanced {
 		private static int KeptTo(State s, Player us) {
 			if (s.keptTurn != Turn) {
 				s.keptTurn = Turn;
-				double home = AdvancedTuning.Get(us, HomeOnlyKnob);
 				int land = HomeLand(us);
-				s.keptTo = home >= .5 && HasFoes(us, land) && !(home >= 1.5 && s.shutIn >= ShutInTurns) ? land : -1;
+				s.keptTo = AdvancedTuning.Get(us, HomeOnlyKnob) >= .5 && HasFoes(us, land) ? land : -1;
 			}
 			return s.keptTo;
 		}
-
-		// Everyone where the army is has been too strong for us for so many turns
-		// when it may look for others overseas.
-		private const int ShutInTurns = 15;
 
 		// The cities of theirs on the land the army keeps to, and those of them it
 		// gets to in time.
@@ -632,7 +604,7 @@ namespace C7Engine.AI.Advanced {
 				guns = Math.Max(guns, Math.Clamp(cities / 3, LeastBattery, MostBattery)) + us.units.Count(u => IsGun(u) && u.unitType.bombardRange < 2);
 			}
 			int escorts = empire.turn < 80 ? 1 : 1 + (int)(SoldiersSoon(us, fighters + guns) * EscortShare(us));
-			return new WarPlanner.Needs(urgency, fighters, guns, escorts, LongView(us) > 0 ? WaitingWorth : (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
+			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
 		}
 
 		public const string FreeArmyKnob = "FreeArmy";
@@ -736,7 +708,6 @@ namespace C7Engine.AI.Advanced {
 			}
 			UnitPrototype attacker = Arms(us).attacker;
 			WatchArmies(s, us);
-			CountShutIn(s, us, gameData, attacker);
 			LookAhead(s, us, gameData, attacker);
 			bool enough = s.wars.Count(w => KeepsBusy(us, w)) >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob)));
 			if (Turn < (int)AdvancedTuning.Get(us, FirstWarKnob) || s.wars.Count >= MaxWars || enough || (s.wars.Count > 0 && s.idle < IdleTurns)) {
@@ -772,15 +743,6 @@ namespace C7Engine.AI.Advanced {
 
 		// Whether the war keeps us from another: not with little left to take in it.
 		internal static bool KeepsBusy(Player us, War w) => !w.atWar || InReach(states.GetOrCreateValue(us), us, w.enemy).Count() > AdvancedTuning.GetInt(us, FewCitiesKnob);
-
-		// Another turn on which everyone on the land the army keeps to is too
-		// strong for us. (An ally we are a match for isn't one for long.)
-		private static void CountShutIn(State s, Player us, GameData gameData, UnitPrototype attacker) {
-			int home = HomeLand(us);
-			bool open = gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && Within(us, p).Exists(c => c.location.continent == home && Distance(us, c) <= MaxDistance)
-				&& (s.WarOn(p) != null || !OutOfReach(s, us, p, attacker)));
-			s.shutIn = open ? 0 : s.shutIn + 1;
-		}
 
 		// The turns a war is given before the cities lost in it are weighed:
 		// the enemy's soldiers come all at once in the first.

@@ -53,7 +53,7 @@ namespace C7GameData.Save {
 		// The civ to conquer after those it fights, and all it could turn on then.
 		public ID next;
 		public List<ID> prey = new();
-		public int idle, idleLately, lookedOverseas, shutIn;
+		public int idle, idleLately, lookedOverseas;
 		// Until when civs are left alone, and cities no way leads to; since when
 		// armies have waited for more soldiers, and ships in port.
 		public Dictionary<string, int> barredUntil = new(), noWayUntil = new(), raised = new(), inPortSince = new();
