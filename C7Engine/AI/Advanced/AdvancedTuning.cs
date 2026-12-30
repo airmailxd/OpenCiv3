@@ -459,7 +459,7 @@ namespace C7Engine.AI.Advanced {
 				"With TripTurns: the last turn on which settlers are built for sites overseas."),
 			new(Voyages.ShipsKnob, 1, 1, -1, 10,
 				"How many ships with nothing to do are kept under a government that pays for its units; -1: all of them."),
-			new(Conquest.ShipCareKnob, 0, 1, 0, 1,
+			new(Conquest.ShipCareKnob, 1, 1, 0, 1,
 				"sea-conquest: 1: in wartime transports sail from port to port, wait there while a warship is about, and are built where the army waits."),
 			new(Conquest.HomeOnlyKnob, 1, 1, 0, 1,
 				"sea-conquest: 1: no convoy leaves the landmass with most of our cities while others hold cities there."),
