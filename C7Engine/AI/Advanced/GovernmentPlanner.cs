@@ -22,6 +22,7 @@ namespace C7Engine.AI.Advanced {
 		public const string AheadKnob = "UnitsAhead";
 		// The same from the industrial era on.
 		public const string LateAheadKnob = "LateUnits";
+		public const string CalmKnob = "CalmRule";
 
 		// The anarchy must pay for itself in so many turns.
 		private const int PaybackTurns = 45;
@@ -34,6 +35,13 @@ namespace C7Engine.AI.Advanced {
 		public static Government RevolutionTarget(Player player, GameData gameData) {
 			bool resting = player.inAnarchyUntilTurn > 0 && gameData.turn < player.inAnarchyUntilTurn + RestTurns;
 			if (resting && !player.government.hasTilePenalty) {
+				return null;
+			}
+			// In anarchy nobody makes, buys or drafts a guard. (Of 67 revolutions
+			// after turn 230 half came right after five towns or more had been
+			// lost, as a war makes a Republic look worse; measured with
+			// tools/ai-ladder.)
+			if (!player.government.hasTilePenalty && AdvancedTuning.Get(player, CalmKnob) >= .5 && Empire.Of(player).UnderFire) {
 				return null;
 			}
 			Government best = Best(player, gameData);

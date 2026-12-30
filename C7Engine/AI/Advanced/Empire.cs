@@ -235,6 +235,23 @@ namespace C7Engine.AI.Advanced {
 			return much;
 		}
 
+		private bool? underFire;
+
+		// Whether an army that is a match for ours stands by our towns, or its civ
+		// has declared war on us a few turns ago.
+		public bool UnderFire => underFire ??= FindFire();
+
+		private const int AnAssault = 3, FirstTurns = 10;
+		// How strong an army must be beside ours to be a match for it.
+		public const float AMatch = .5f;
+
+		private bool FindFire() {
+			List<Player> foes = Rivals.Where(p => PlayerRelationship.AtWar(player, p) && MightOf(p) >= AMatch && WarPlanner.MayFight(player, p)).ToList();
+			return foes.Count > 0 && (cities.Sum(c => c.SoldiersNear) >= AnAssault
+				|| foes.Exists(p => PlayerRelationship.TryGetRelationship(player, p, out PlayerRelationship war) && war.otherStartedCurrentWar == true
+					&& war.warStartTurn >= 0 && turn - war.warStartTurn < FirstTurns));
+		}
+
 		private float? enemyDefence;
 
 		// The strength a typical defender we'd attack has in its city: the
@@ -244,18 +261,18 @@ namespace C7Engine.AI.Advanced {
 
 		private float? enemyAttack;
 		// And the attack of the attackers we'd meet in the open.
-		public float EnemyAttack => enemyAttack ??= OfNearerRivals(BestAttack) ?? 2;
+		public float EnemyAttack => enemyAttack ??= OfNearerRivals(r => AdvancedTuning.Get(player, TrueArmsKnob) >= .5 ? AttackOf(r) : Best(gameData, r, p => p.attack, false)) ?? 2;
 
-		private float FindEnemyDefence() => OfNearerRivals(BestDefence) * 1.35f ?? 1.35f;
+		private float FindEnemyDefence() => OfNearerRivals(r => BestDefence(player, gameData, r)) * 1.35f ?? 1.35f;
 
-		private float? OfNearerRivals(Func<GameData, Player, int> what) {
+		private float? OfNearerRivals(Func<Player, int> what) {
 			List<(int distance, int value)> found = new();
 			City capital = player.cities.Find(c => c.IsCapital()) ?? player.cities.FirstOrDefault();
 			foreach (Player rival in Rivals) {
 				if (!player.playerRelationships.ContainsKey(rival.id) || capital == null) {
 					continue;
 				}
-				found.Add((rival.cities.Min(c => c.location.DistanceTo(capital.location)), what(gameData, rival)));
+				found.Add((rival.cities.Min(c => c.location.DistanceTo(capital.location)), what(rival)));
 			}
 			if (found.Count == 0) {
 				return null;
@@ -264,27 +281,40 @@ namespace C7Engine.AI.Advanced {
 			return (float)found.Take((found.Count + 1) / 2).Average(f => f.value);
 		}
 
-		// The best defence of a unit the civ knows how to build. Resources
-		// are ignored: it may trade for them.
-		public static int BestDefence(GameData gameData, Player rival) {
-			int best = 1;
-			foreach (UnitPrototype p in gameData.unitPrototypes) {
-				if (p.defense > best && IsSoldier(p) && !p.unproducible && p.IsProducibleBy(rival.civilization)
-						&& (p.requiredTech == null || rival.knownTechs.Contains(p.requiredTech.id)) && p.requiredResources.Count == 0) {
-					best = p.defense;
-				}
+		// Whether units that need a resource count among the best a rival has.
+		public const string TrueArmsKnob = "TrueArms";
+
+		// The best defence of a unit the civ can build.
+		public static int BestDefence(Player us, GameData gameData, Player rival) => Best(gameData, rival, p => p.defense, AdvancedTuning.Get(us, TrueArmsKnob) >= .5);
+
+		private readonly Dictionary<Player, int> attacks = new();
+
+		// Likewise the best attack.
+		public int AttackOf(Player rival) {
+			if (!attacks.TryGetValue(rival, out int best)) {
+				attacks[rival] = best = Best(gameData, rival, p => p.attack, true);
 			}
 			return best;
 		}
 
-		// Likewise the best attack.
-		private static int BestAttack(GameData gameData, Player rival) {
+		// The best of the units it knows how to build and has the resources for.
+		// (Until TrueArms none that needs a resource counted, so that a civ with
+		// Tanks passed for one with Guerillas.)
+		private static int Best(GameData gameData, Player rival, Func<UnitPrototype, int> strength, bool withResources) {
 			int best = 1;
+			Dictionary<Resource, int> has = null;
 			foreach (UnitPrototype p in gameData.unitPrototypes) {
-				if (p.attack > best && IsSoldier(p) && !p.unproducible && p.IsProducibleBy(rival.civilization)
-						&& (p.requiredTech == null || rival.knownTechs.Contains(p.requiredTech.id)) && p.requiredResources.Count == 0) {
-					best = p.attack;
+				if (strength(p) <= best || !IsSoldier(p) || p.unproducible || !p.IsProducibleBy(rival.civilization)
+						|| p.requiredTech != null && !rival.knownTechs.Contains(p.requiredTech.id)) {
+					continue;
 				}
+				if (p.requiredResources.Count > 0) {
+					has ??= withResources ? (rival.cities.Find(c => c.IsCapital()) ?? rival.cities.FirstOrDefault())?.GetAvailableResources(gameData) ?? [] : [];
+					if (!p.requiredResources.All(has.ContainsKey)) {
+						continue;
+					}
+				}
+				best = strength(p);
 			}
 			return best;
 		}
@@ -490,6 +520,33 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			return (enemy, rival, person, stranger, might);
+		}
+
+		private (int distance, float might, int attack)? menace;
+		// The civs with a city so near on this landmass that their soldiers could
+		// be here a few turns after they declare war, if their army is no smaller
+		// than half of ours: how far the nearest of their cities is, how strong the
+		// strongest army is beside ours, and the attack of the best soldiers they
+		// can build. (An alliance keeps none of them away for longer than its
+		// twenty turns.)
+		public (int distance, float might, int attack) Menace => menace ??= FindMenace();
+
+		private const int MenaceReach = 16;
+
+		private (int, float, int) FindMenace() {
+			(int distance, float might, int attack) = (int.MaxValue, 0, 0);
+			foreach (Player p in empire.Rivals) {
+				float theirs = empire.MightOf(p);
+				if (theirs < Empire.AMatch || empire.gameData.AreInLockedPeace(p, empire.player)) {
+					continue;
+				}
+				int nearest = p.cities.Where(c => c.location.continent == city.location.continent && AIFogOfWar.KnowsTile(empire.player, c.location))
+					.Select(c => c.location.DistanceTo(city.location)).DefaultIfEmpty(int.MaxValue).Min();
+				if (nearest <= MenaceReach) {
+					(distance, might, attack) = (Math.Min(distance, nearest), Math.Max(might, theirs), Math.Max(attack, empire.AttackOf(p)));
+				}
+			}
+			return (distance, might, attack);
 		}
 
 		private int? guards;

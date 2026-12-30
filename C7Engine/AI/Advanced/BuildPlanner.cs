@@ -113,6 +113,9 @@ namespace C7Engine.AI.Advanced {
 		// to build.
 		public static float ScoreOf(City city) => plans.TryGetValue(city.owner, out Plan plan) && plan.scores.TryGetValue(city, out float score) ? score : 0;
 
+		// Whether that is a guard for a place that has none who will do.
+		public static bool MakesGuard(City city) => plans.TryGetValue(city.owner, out Plan plan) && plan.makingGuards.TryGetValue(city, out UnitPrototype guard) && city.itemBeingProduced == guard;
+
 		// What the last soldier that keeps order in the city is worth a turn,
 		// as when one is built for it: now, and once the city has grown.
 		public static float WorthOfOrder(CityFacts c) => plans.TryGetValue(c.city.owner, out Plan plan) ? -plan.ContentWorth(c, -1) : -c.Model.WorthOfFaces(-1, 0);
@@ -210,6 +213,13 @@ namespace C7Engine.AI.Advanced {
 			// The places short of a guard, if guards are planned (see
 			// Garrisons), less those the cities planned so far build.
 			private readonly List<Garrisons.Gap> gaps;
+			// The cities planned so far that build one, and what.
+			public readonly Dictionary<City, UnitPrototype> makingGuards = new();
+			// The culture a turn to add to keep a rival from winning by it (see
+			// CultureVeto) and the shields that may go into it, less what the
+			// cities build for it; and how much each of them does.
+			private float cultureWanted, shieldsForCulture;
+			private readonly Dictionary<City, int> makingCulture;
 
 			public Plan(Empire empire) {
 				this.empire = empire;
@@ -232,6 +242,14 @@ namespace C7Engine.AI.Advanced {
 				armyCities = ArmyCities();
 				shipsWanted = Conquest.ShipsWanted(player);
 				boatsMissing = SeaExplorers.Missing(player);
+				cultureWanted = CultureVeto.Missing(empire);
+				if (cultureWanted > 0) {
+					shieldsForCulture = CultureVeto.MostShields * empire.cities.Sum(c => c.shields);
+					makingCulture = new();
+					foreach (CityFacts c in empire.cities) {
+						CountCulture(c, c.city.itemBeingProduced);
+					}
+				}
 			}
 
 			// While there is land to settle, what pays soon counts most; later,
@@ -468,8 +486,21 @@ namespace C7Engine.AI.Advanced {
 
 			private const float ShipScore = 99;
 
+			// The same for culture, in place of what was counted for the city
+			// before.
+			private void CountCulture(CityFacts c, IProducible item) {
+				if (makingCulture == null) {
+					return;
+				}
+				int before = makingCulture.GetValueOrDefault(c.city), now = item is Building b ? b.culturePerTurn : 0;
+				makingCulture[c.city] = now;
+				cultureWanted += before - now;
+				shieldsForCulture += (before > 0 ? c.shields : 0) - (now > 0 ? c.shields : 0);
+			}
+
 			// Counts what a city builds against what is still wanted.
 			private void Took(CityFacts c, IProducible item) {
+				CountCulture(c, item);
 				if (item is Building { isSmallWonder: true } wonder) {
 					begun.Add(wonder);
 				}
@@ -497,6 +528,7 @@ namespace C7Engine.AI.Advanced {
 						--guardsWanted;
 						if (gaps != null && GuardWorth(c, unit, out Garrisons.Gap gap) > 0) {
 							gaps.Remove(gap);
+							makingGuards[c.city] = unit;
 						} else {
 							--escortsWanted;
 						}
@@ -681,13 +713,17 @@ namespace C7Engine.AI.Advanced {
 					_ => (player.ShieldCost(option) * commerceWorth / Math.Max(1, player.rules.ShieldCostPerGold), 0),
 				};
 				if (worth <= 0) {
-					return option is Inflow ? .1f : 0;
+					return option is Inflow ? InflowRating : 0;
 				}
 				// Shields beyond the cost are lost.
 				int turns = Math.Max(wait, TurnsToBuild(c, option));
 				float used = Math.Max(player.ShieldCost(option), c.city.shieldsStored + c.shields * Math.Max(1, turns));
-				return option is Inflow ? .1f : worth / Math.Max(1, used) * (float)Math.Pow(.985, turns);
+				return option is Inflow ? InflowRating : worth / Math.Max(1, used) * (float)Math.Pow(.985, turns);
 			}
+
+			// Wealth comes before what is hardly of use; before more while gold is
+			// what we are short of.
+			private float InflowRating => Math.Max(.1f, .8f * Spaceship.TradeWorth(player) / Math.Max(1, player.rules.ShieldCostPerGold));
 
 			// A settler that must wait for the city to grow leaves shields to
 			// spare: something else is built with them first, if it can be
@@ -1136,7 +1172,11 @@ namespace C7Engine.AI.Advanced {
 			// it, soldiers and all (see CultureFlip: the chance goes by the
 			// two civs' totals), and pushes the borders out.
 			private float CultureGain(CityFacts c, Building b) {
-				return b.culturePerTurn * (float)AdvancedTuning.Get(player, CultureWorthKnob) + (landCounts ? LandGain(c, b) : 0);
+				float worth = (float)AdvancedTuning.Get(player, CultureWorthKnob);
+				if (makingCulture != null && (makingCulture.GetValueOrDefault(c.city) > 0 || cultureWanted > 0 && shieldsForCulture > 0)) {
+					worth = Math.Max(worth, CultureVeto.Worth(player));
+				}
+				return b.culturePerTurn * worth + (landCounts ? LandGain(c, b) : 0);
 			}
 
 			// The land the borders would grow over sooner than without the

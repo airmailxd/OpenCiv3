@@ -22,7 +22,7 @@ namespace C7Engine.AI.Advanced {
 	//
 	// UNVERIFIED: the numbers here are the AI's judgement, tuned in games,
 	// not Civ3's rules.
-	internal static class Garrisons {
+	internal static partial class Garrisons {
 		private static readonly ILogger log = Log.ForContext(typeof(Garrisons));
 
 		public const string Switch = "planned-guards";
@@ -38,6 +38,7 @@ namespace C7Engine.AI.Advanced {
 		public const string BorderKnob = "BorderRisk";
 		public const string ScoutsKnob = "WeakScouts";
 		public const string BorderGuardKnob = "BorderGuard";
+		public const string KeepUpKnob = "KeepUp";
 
 		public static bool On(Player player) => BuildPlanner.On(player) && AiExperiments.Has(player, Switch);
 
@@ -191,7 +192,7 @@ namespace C7Engine.AI.Advanced {
 				Tile tile = c.city.location;
 				(int wanted, bool real) = Wanted(c);
 				bool exposed = Exposed(c);
-				int least = !real ? 1 : exposed ? modern : 2;
+				int least = !real ? 1 : exposed ? modern : Math.Clamp(MatchFor(c), 2, modern);
 				// The best defenders where an army may come, and the cheapest
 				// that will do elsewhere.
 				List<MapUnit> here = (inCity.GetValueOrDefault(tile) ?? []).OrderBy(StandsIn).ThenBy(u => real ? -u.unitType.defense : u.unitType.defense)
@@ -304,7 +305,7 @@ namespace C7Engine.AI.Advanced {
 		// The defenders left over stand by where an army may come, by turns:
 		// there the next city taken, or the next guard lost, is near.
 		private static void PostReserves(Plan plan, List<MapUnit> free, Empire empire) {
-			List<CityFacts> front = empire.cities.Where(Exposed).ToList();
+			List<CityFacts> front = empire.cities.Where(c => Exposed(c) || Brewing(c) >= .3f && c.Menace.distance <= CloseBy).ToList();
 			if (front.Count == 0) {
 				return;
 			}
@@ -362,8 +363,34 @@ namespace C7Engine.AI.Advanced {
 			if (danger >= .3f) {
 				return (AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy ? 2 : 1, true);
 			}
+			if (MatchFor(c) > 0) {
+				return (c.Menace.distance <= CloseBy && c.Menace.might >= 1 ? 2 : 1, true);
+			}
 			return (c.BanditsNear >= 3 ? 2 : 1, danger >= .1f);
 		}
+
+		// The least defence of a guard that a neighbour's soldiers can't simply
+		// run over, once those are fast enough to be in all of our cities within
+		// a few turns of declaring war; 0: no such neighbour, or he has only
+		// foot soldiers and Knights. (In 18 of 25 games lost on the fifth and
+		// sixth rungs of the ladder a neighbour took ten or twenty cities within
+		// sixty turns, most of them late in the game. Half of the 514 lost in all
+		// fell at the first blow or without one: Tanks came for a capital of
+		// twenty held by a Spearman. An Infantry for each city would have been
+		// five turns' work; measured with tools/ai-ladder.)
+		private static int MatchFor(CityFacts c) => Brewing(c) <= 0 ? 0 : (int)Math.Ceiling(c.Menace.attack / GuardsMatch);
+
+		// A guard dug in in a town has nearly twice its defence on the map, and
+		// needs no even odds.
+		private const float GuardsMatch = 2.5f;
+		// The attack of Cavalry.
+		private const int FastAttack = 6;
+
+		// The chance that such a neighbour comes for the city before long, though
+		// no enemy is near yet: as KeepUp says for an army twice as strong as
+		// ours, and less for a smaller one.
+		private static float Brewing(CityFacts c) => AdvancedTuning.Get(c.empire.player, KeepUpKnob) is double most and > 0 && c.Menace.attack >= FastAttack
+			? (float)most * Math.Clamp(c.Menace.might / 2, .2f, 1) : 0;
 
 		private const int CloseBy = 5, InReach = 10;
 
@@ -444,7 +471,7 @@ namespace C7Engine.AI.Advanced {
 		// 36%, 11% and 8% (141,000 records of tools/ai-ladder).
 		public static float GapWorth(CityFacts c, int have, int standIns) {
 			float city = 150 + 60 * c.size + (c.city.IsCapital() ? 200 : 0);
-			float danger = Danger(c);
+			float danger = Math.Max(Danger(c), Brewing(c));
 			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 ? .35f : .1f)
 				: have > 0 ? danger * city * .35f
 				: standIns > 0 ? Math.Max(c.RivalDistance <= CloseBy + 1 ? (float)AdvancedTuning.Get(c.empire.player, BorderGuardKnob) : FirstGuardWorth / 3, danger * city * .5f)

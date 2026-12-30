@@ -450,7 +450,7 @@ namespace C7Engine.AI.Advanced {
 			if (city.IsCapital()) {
 				count += 1;
 			}
-			float strength = Empire.BestDefence(EngineStorage.gameData, city.owner);
+			float strength = Empire.BestDefence(us, EngineStorage.gameData, city.owner);
 			// Few hold their cities with their newest units.
 			List<Defender> known = others.SelectMany(o => o.defenders).ToList();
 			float place = (float)PreyWar.DefenceFactor(city) + Fortified;

@@ -91,6 +91,11 @@ namespace C7Engine.AI.Advanced {
 			if (army > 0) {
 				wanted = Math.Max(wanted, army);
 			}
+			// So are those for guards (see GarrisonsAlarm.cs).
+			int guards = Garrisons.ArmsTaxes(player);
+			if (guards > 0) {
+				wanted = Math.Max(wanted, guards);
+			}
 			int science = Math.Min(most, 10 - luxury);
 			while (true) {
 				player.scienceRate = science;
@@ -104,13 +109,13 @@ namespace C7Engine.AI.Advanced {
 				--science;
 			}
 			if (AdvancedTuning.Get(player, ExactKnob) >= .5) {
-				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0 && army <= 0
+				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0 && army <= 0 && guards <= 0
 					&& player.gold + fixedGold + PlayerAI.CityTaxesAndWealth(player) >= Math.Max(saving, reserve / 2));
 			}
 			player.ApplyGovernmentRateCap();
 			if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
-				log.Debug("{Player}: {Gold} gold, wants {Wanted} a turn (reserve {Reserve}, saving {Saving}, arms {Arms}), {Fixed} beside taxes: science {Science}, luxury {Luxury}, taxes {Tax}: {Income} a turn, {Beakers} beakers",
-					player, player.gold, wanted, reserve, saving, Conquest.RearmTaxes(player), fixedGold, player.scienceRate, player.luxuryRate, player.taxRate, player.CalculateGoldPerTurn(), player.BeakersPerTurn());
+				log.Debug("{Player}: {Gold} gold, wants {Wanted} a turn (reserve {Reserve}, saving {Saving}, arms {Arms}, guards {Guards}), {Fixed} beside taxes: science {Science}, luxury {Luxury}, taxes {Tax}: {Income} a turn, {Beakers} beakers",
+					player, player.gold, wanted, reserve, saving, Conquest.RearmTaxes(player), guards, fixedGold, player.scienceRate, player.luxuryRate, player.taxRate, player.CalculateGoldPerTurn(), player.BeakersPerTurn());
 			}
 			// Science may round the last luxury away.
 			foreach (City city in player.cities) {
@@ -176,7 +181,7 @@ namespace C7Engine.AI.Advanced {
 				int missing = player.ShieldCost(city.itemBeingProduced) - city.shieldsStored;
 				City.HurryProductionDetails details = city.GetHurryProductionDetails();
 				if (missing > 0 && details.errorMessage == null && details.goldCost > 0) {
-					options.Add((BuildPlanner.ScoreOf(city) * missing / details.goldCost, details.goldCost, false, () => city.HurryProduction()));
+					options.Add((BuildPlanner.ScoreOf(city) * missing / details.goldCost, details.goldCost, Garrisons.MakesUrgentGuard(city), () => city.HurryProduction()));
 				}
 			}
 			float army = ArmyWorth(player);
@@ -195,9 +200,12 @@ namespace C7Engine.AI.Advanced {
 				if (Conquest.MayLead(player, unit)) {
 					worth *= EliteShare;
 				}
-				options.Add((cost <= 0 ? 99 : worth * shields / cost, cost, Conquest.IsRearming(player, unit), () => unit.UpgradeTo(better)));
+				float guards = Garrisons.RearmingWorth(player, unit, better), brought = Math.Max(worth * shields, guards);
+				options.Add((cost <= 0 ? 99 : brought / cost, cost, Conquest.IsRearming(player, unit) || Garrisons.WorthRearming(player, guards, cost), () => unit.UpgradeTo(better)));
 			}
 			int keep = KeepFor(player, gameData), keepForArms = KeepForArms(player);
+			// What the guards still want once those that can be paid for have been.
+			int? guardsWant = null;
 			// (The gold for those still on their way to a town with Barracks isn't
 			// spent on anything else. And what the army's plan has raised the gold
 			// for is paid for: it lay idle for up to thirty turns in most games
@@ -207,7 +215,7 @@ namespace C7Engine.AI.Advanced {
 				if (value < least && !planned) {
 					break;
 				}
-				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player) + Conquest.ArmyFund(player))) {
+				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player) + Conquest.ArmyFund(player) + (guardsWant ??= Garrisons.ArmsFund(player)))) {
 					act();
 				}
 			}

@@ -734,19 +734,186 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		foreach (MapUnit u in us.units.ToList()) {
 			u.RemoveFromPlay();
 		}
-		// Musketmen are the best we can build.
-		us.knownTechs.Add(Unit("Musketman").requiredTech.id);
-		foreach (Resource saltpeter in Unit("Musketman").requiredResources) {
-			ours.location.Resource = saltpeter;
-			us.knownTechs.Add(saltpeter.Prerequisite);
-		}
-		gameData.UpdateTileOwners();
-		gameData.InvalidateCachedTradeNetwork();
+		Learn("Musketman", ours);
 		Station(ours.location, guard, 1);
 		AdvancedTuning.Override("GuardAge=" + age.ToString(System.Globalization.CultureInfo.InvariantCulture));
 		Empire.Refresh(us);
 		Assert.Equal(4, Empire.Of(us).OurBestDefence);
 		Assert.Equal(expected, Garrisons.Assign(us).gaps.Exists(g => g.tile == ours.location && g.least == 3));
+	}
+
+	// The civ knows how to build the unit; the resource it needs is in the city.
+	private void Learn(string kind, City city, bool resource = true) {
+		city.owner.knownTechs.Add(Unit(kind).requiredTech.id);
+		foreach (Resource r in Unit(kind).requiredResources.Where(_ => resource)) {
+			city.location.Resource = r;
+			city.owner.knownTechs.Add(r.Prerequisite);
+		}
+		gameData.UpdateTileOwners();
+		gameData.InvalidateCachedTradeNetwork();
+	}
+
+	// A town of ours held by a Spearman, and one of a civ at peace with us that can
+	// build Marines, or lacks the Rubber.
+	private City ATownHeldByASpearman(int distance, int soldiers, bool rubber) {
+		Tile site = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80
+			&& t.GetTilesWithinRankDistance(distance).Any(o => o.DistanceTo(t) == distance && IsOpenLand(o) && o.IsAllowCities() && o.continent == t.continent));
+		City ours = Found(us, site, 3), theirs = FoundAt(them, site, distance, 3);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		Learn("Musketman", ours);
+		Station(site, "Spearman", 1);
+		// They make an army of ours, but hold no town.
+		Station(site, "Cannon", 20);
+		us.tileKnowledge.AddTilesToKnown(theirs.location);
+		gameData.turn = 200;
+		them.knownTechs.Clear();
+		Learn("Marine", theirs, rubber);
+		for (int i = 0; i < soldiers; ++i) {
+			gameData.SpawnUnit(them, Unit("Swordsman"), theirs.location);
+		}
+		return ours;
+	}
+
+	// Good soldiers are in all our towns a few turns after their civ declares war,
+	// so our guards are a match for a strong neighbour's at peace too.
+	[Theory]
+	[InlineData("0.6", 12, 20, true, true)]
+	[InlineData("0", 12, 20, true, false)]
+	// Too far away, too few, or too weak.
+	[InlineData("0.6", 17, 20, true, false)]
+	[InlineData("0.6", 12, 1, true, false)]
+	[InlineData("0.6", 12, 20, false, false)]
+	public void GuardsKeepUpWithAStrongNeighbour(string keepUp, int distance, int soldiers, bool rubber, bool expected) {
+		City ours = ATownHeldByASpearman(distance, soldiers, rubber);
+		AdvancedTuning.Override("KeepUp=" + keepUp);
+		Empire empire = Empire.Refresh(us);
+		Assert.Equal(4, empire.OurBestDefence);
+		Assert.Equal(expected, Garrisons.Assign(us).gaps.Exists(g => g.tile == ours.location && g.least == 3));
+	}
+
+	// What a rival can build may need a resource, if it has it.
+	[Theory]
+	// Marines and Infantry need Rubber, Guerillas don't.
+	[InlineData(0, true, 6, 6)]
+	[InlineData(1, true, 12, 10)]
+	[InlineData(1, false, 1, 1)]
+	public void ARivalsBestSoldiersMayNeedAResource(int trueArms, bool rubber, int attack, int defence) {
+		ATownHeldByASpearman(12, 5, rubber);
+		AdvancedTuning.Override("TrueArms=" + trueArms);
+		Assert.Equal(attack, Empire.Refresh(us).EnemyAttack);
+		Assert.Equal(defence, Empire.BestDefence(us, gameData, them));
+	}
+
+	// Better arms for such a guard cost a quarter of what a new one does: they are
+	// saved up for, and bought where there are Barracks.
+	[Theory]
+	[InlineData("0", false)]
+	[InlineData("0.6", true)]
+	public void GuardsGetBetterArmsAtPeace(string keepUp, bool expected) {
+		City ours = ATownHeldByASpearman(12, 20, true);
+		Govern("Republic");
+		ours.AddBuilding(Building("Barracks"));
+		AdvancedTuning.Override("KeepUp=" + keepUp);
+		us.gold = 0;
+		Empire.Refresh(us);
+		Garrisons.Assign(us);
+		Assert.Equal(expected, Garrisons.ArmsTaxes(us) > 0);
+		us.gold = 1000;
+		Assert.Equal(0, Garrisons.ArmsTaxes(us));
+		BudgetPlanner.Spend(us, gameData);
+		Assert.Equal(expected ? "Musketman" : "Spearman", us.units.Single(u => u.CanDefendOnLand() && u.unitType.defense > 1).unitType.name);
+	}
+
+	// An army of theirs stands by a town of ours that has no guard: it is as
+	// strong as ours.
+	private City UnderAttack(int soldiers, int size) {
+		(City ours, City theirs) = AtWarNear(6, 6, "Spearman", 1);
+		City town = Found(us, ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) == 4 && t.DistanceTo(theirs.location) >= 4 && IsOpenLand(t) && t.IsAllowCities()
+			&& t.continent == ours.location.continent), size);
+		Tile near = town.location.GetTilesWithinRankDistance(2).First(t => t.RankDistanceTo(town.location) == 2 && t.DistanceTo(ours.location) > 2 && IsOpenLand(t) && t.continent == town.location.continent);
+		for (int i = 0; i < soldiers; ++i) {
+			gameData.SpawnUnit(them, Unit("Cavalry"), near);
+		}
+		us.tileKnowledge.AddTilesToKnown(near);
+		us.tileKnowledge.AddTilesToKnown(town.location);
+		return town;
+	}
+
+	// While an army is at our towns the gold goes into guards for those that have
+	// none, whatever they cost.
+	[Theory]
+	[InlineData(0, 6, false)]
+	[InlineData(1, 6, true)]
+	// A single raider is no army.
+	[InlineData(1, 1, false)]
+	public void WithAnArmyAtOurTownsAllGoldGoesIntoGuards(int alarm, int soldiers, bool expected) {
+		City town = UnderAttack(soldiers, 3);
+		// The war is an old one.
+		gameData.turn += 40;
+		Govern("Republic");
+		AdvancedTuning.Override("Alarm=" + alarm);
+		us.gold = 0;
+		Assert.Equal(soldiers >= 3, Empire.Refresh(us).UnderFire);
+		Learn("Infantry", town);
+		town.AddBuilding(Building("Walls"));
+		town.AddBuilding(Building("Granary"));
+		town.SetStoredShields(70);
+		BuildPlanner.PlayTurn(us);
+		Assert.True(BuildPlanner.MakesGuard(town));
+		Assert.Equal(expected, Garrisons.ArmsTaxes(us) > 0);
+		us.gold = 1500;
+		BudgetPlanner.Spend(us, gameData);
+		Assert.Equal(expected, town.hurriedThisTurn);
+	}
+
+	// Nor is there a revolution then: in anarchy nobody makes or buys a guard.
+	[Theory]
+	[InlineData(0, 6, true)]
+	[InlineData(1, 6, false)]
+	[InlineData(1, 1, true)]
+	public void NoRevolutionWhileAnArmyIsAtOurTowns(int calm, int soldiers, bool expected) {
+		UnderAttack(soldiers, 3);
+		gameData.turn += 40;
+		Government republic = gameData.governments.First(g => g.name == "Republic");
+		Govern("Feudalism");
+		us.knownTechs.Add(republic.prerequisiteTech);
+		foreach (Government g in gameData.governments.Where(g => g.prerequisiteTech != null && g != republic)) {
+			us.knownTechs.Remove(g.prerequisiteTech);
+		}
+		AdvancedTuning.Override("CalmRule=" + calm);
+		Empire.Refresh(us);
+		Assert.Equal(republic, GovernmentPlanner.Best(us, gameData));
+		Assert.Equal(expected ? republic : null, GovernmentPlanner.RevolutionTarget(us, gameData));
+	}
+
+	// A big town gives a guard for one citizen in the turn he is wanted, for a
+	// town near by too. (The other AIs draft only where the enemy stands beside
+	// it.)
+	[Theory]
+	[InlineData(0, 6, false)]
+	[InlineData(1, 6, true)]
+	// He would be worth less than the citizen, or no one is there to fear.
+	[InlineData(5, 6, false)]
+	[InlineData(1, 0, false)]
+	public void GuardsAreDraftedForATownThatHasNone(int levy, int soldiers, bool expected) {
+		City town = UnderAttack(soldiers, 3);
+		gameData.turn += 40;
+		City big = Found(us, town.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(town.location) == 5 && us.cities.TrueForAll(c => c.location.DistanceTo(t) > 2)
+			&& them.cities.TrueForAll(c => c.location.DistanceTo(t) > 6) && IsOpenLand(t) && t.IsAllowCities() && t.continent == town.location.continent), 9);
+		Station(big.location, "Infantry", 1);
+		Govern("Monarchy");
+		us.knownTechs.Add(gameData.techs.First(t => t.HasFlag(SaveTech.Flag.EnablesConscription)).id);
+		Learn("Musketman", big);
+		AdvancedTuning.Override("Levy=" + levy);
+		List<MapUnit> drafted = DraftAI.PlayTurn(us, gameData);
+		Assert.Equal(expected, drafted.Count > 0);
+		Assert.Equal(9 - drafted.Count, big.residents.Count);
+		if (expected) {
+			Assert.All(drafted, u => Assert.True(u.unitType.defense >= 3 && u.maxHitPoints == 2, u.ToString()));
+			Assert.Equal(town.location, Garrisons.Assign(us).posts[drafted[0]]);
+		}
 	}
 
 	// An attacker that stands in for a guard is sent back to the army as soon as
@@ -883,6 +1050,56 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.InRange(needs.escorts, inStep == 1 ? 8 : 35, inStep == 1 ? most : 400);
 		await Garrisons.PlayTurn(us);
 		Assert.Equal(goes, us.units.Count(u => u.unitType.name == "Spearman") < spearmen);
+	}
+
+	// A civ wins by culture only with twice as much as any other: cities build
+	// more of it if that keeps a rival from winning soon, and it still can.
+	[Theory]
+	[InlineData(1900, 600, 400, true)]
+	// We have more than half of what it will have anyway.
+	[InlineData(1900, 600, 1500, false)]
+	// Too late.
+	[InlineData(1900, 1850, 400, false)]
+	// It won't win for long.
+	[InlineData(9000, 600, 400, false)]
+	public void CitiesBuildCultureToKeepARivalFromWinningByIt(int enough, int theirs, int ours, bool expected) {
+		gameData.turn = 250;
+		foreach (City c in gameData.players.SelectMany(p => p.cities)) {
+			c.perPlayerCulture[c.owner] = 0;
+			c.constructed_buildings.Clear();
+		}
+		gameData.victories.RemoveAll(v => v is CulturalVictory);
+		gameData.victories.Add(new CulturalVictory(0, enough));
+		City rival = Found(them, Site(), 6);
+		foreach (string building in new[] { "Temple", "Library", "Cathedral", "Colosseum" }) {
+			rival.AddBuilding(Building(building));
+		}
+		rival.perPlayerCulture[them] = theirs;
+		City town = Found(us, Site(), 6);
+		for (int i = 0; i < 9; ++i) {
+			Found(us, Site(t => t.GetTilesWithinRankDistance(2).All(IsOpenLand)), 6);
+		}
+		town.perPlayerCulture[us] = ours;
+		us.knownTechs.Add(Building("Library").requiredTech.id);
+		(float library, int cities) With(int worth) {
+			AdvancedTuning.Override("CultureVeto=" + worth);
+			foreach (City c in us.cities) {
+				c.itemBeingProduced = null;
+			}
+			Empire empire = Empire.Refresh(us);
+			Assert.Equal(worth > 0 && expected, CultureVeto.Missing(empire) > 0);
+			float library = new BuildPlanner.Plan(empire).WorthOf(empire[town], Building("Library"));
+			BuildPlanner.PlayTurn(us);
+			return (library, us.cities.Count(c => c.itemBeingProduced is Building { culturePerTurn: > 0 }));
+		}
+		(float library, int cities) before = With(0), now = With(20);
+		if (expected) {
+			Assert.True(now.library > 2 * before.library, $"{now.library} instead of {before.library}");
+			// Not all ten of them: it takes five points or so.
+			Assert.InRange(now.cities, 2, 5);
+		} else {
+			Assert.Equal(before, now);
+		}
 	}
 
 	// A town of six that has fresh water or none, with grassland around it that

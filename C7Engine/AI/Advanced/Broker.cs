@@ -573,7 +573,7 @@ namespace C7Engine.AI.Advanced {
 			if (!WarPlanner.MayFight(us, them)) {
 				return false;
 			}
-			int now = Empire.BestDefence(gameData, them);
+			int now = Empire.BestDefence(us, gameData, them);
 			foreach (UnitPrototype u in gameData.unitPrototypes) {
 				if (u.requiredTech == tech && Empire.IsSoldier(u) && !u.unproducible && u.IsProducibleBy(them.civilization) && u.defense > now && u.defense > 2) {
 					return true;

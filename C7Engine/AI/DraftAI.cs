@@ -26,6 +26,8 @@ namespace C7Engine.AI {
 				|| !player.HasTechEnabling(C7GameData.Save.SaveTech.Flag.EnablesConscription)) {
 				return drafted;
 			}
+			// (The Advanced AI doesn't wait until the enemy is there.)
+			drafted.AddRange(Advanced.Garrisons.DraftGuards(player, gameData));
 			bool fogRefreshed = false;
 			foreach (City city in player.cities.ToArray()) {
 				if (city.residents.Count < City.MinimumPopulationToDraft(player.rules)) {
