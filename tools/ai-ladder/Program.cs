@@ -60,6 +60,9 @@ namespace AiLadder;
 //   --tuning SPEC      the Advanced AI's knobs, "name=value,..."
 //   --own SPEC         the same for the Advanced civ alone, where the others are
 //                      Advanced AIs too (see --field)
+//   --person N         the Advanced AI takes the Nth nearest rival for a person's:
+//                      the rules it has against people hold (see
+//                      Empire.AmongPeople)
 //   --share SPEC       its share of its level's bonuses, "production=50,
 //                      support=50,start=100,research=human" (or regent)
 //   --gift T:LIST      what things are worth: at turn T it gets a list such as
@@ -182,6 +185,10 @@ public static class Program {
 					advanced.advancedPolicy.knobs[knob[0].Trim()] = AdvancedTuning.Clamp(knob[0].Trim(), double.Parse(knob[1], System.Globalization.CultureInfo.InvariantCulture));
 				}
 			}
+			if (Number("person", 0) is > 0 and int nth && Seat(advanced) is Tile seat) {
+				Empire.takenForAPerson = civs.Where(p => p != advanced && !p.defeated && Seat(p) != null).OrderBy(p => Seat(p).continent == seat.continent ? 0 : 1)
+					.ThenBy(p => Seat(p).DistanceTo(seat)).ElementAtOrDefault(nth - 1);
+			}
 			Watch();
 
 			if (!loaded) {
@@ -231,6 +238,9 @@ public static class Program {
 			}
 			return Describe();
 		}
+
+		// Where a civ lives, or stands on the first turn.
+		private static Tile Seat(Player p) => (p.cities.Find(c => c.IsCapital()) ?? p.cities.FirstOrDefault())?.location ?? p.units.Find(u => u.location != null && u.location != Tile.NONE)?.location;
 
 		// What a wonder would be worth: "NAME@FROM-TO" stands it in our capital
 		// at turn TO, for all the shields the capital makes from turn FROM on.
@@ -1084,6 +1094,7 @@ public static class Program {
 			Dictionary<string, object> result = new() {
 				["seed"] = seed,
 				["dice"] = Number("dice", 0),
+				["person"] = Empire.takenForAPerson?.civilization.name,
 				["map"] = landform,
 				["advancedLevel"] = Option("advanced", "Monarch"),
 				["standardLevel"] = Option("standard", "Monarch"),

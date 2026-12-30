@@ -92,7 +92,7 @@ namespace C7Engine.AI.Advanced {
 		// a person the usual edge holds: they do more with their soldiers.
 		private static float EdgeByOutput(State s, Player us, Player them) {
 			float enough = (float)AdvancedTuning.Get(us, OutputKnob);
-			return enough <= 0 || them.isHuman || us.EraIndex() < OutputEra ? float.PositiveInfinity : Math.Max(LeastArmy, enough * ForQuality(s, us, them) / OutputBeside(s, us, them));
+			return enough <= 0 || Empire.IsPerson(them) || us.EraIndex() < OutputEra ? float.PositiveInfinity : Math.Max(LeastArmy, enough * ForQuality(s, us, them) / OutputBeside(s, us, them));
 		}
 
 		private static float EdgeAtHome(Player us, Player them) => Math.Min(UsualEdge(us, them), EdgeByOutput(states.GetOrCreateValue(us), us, them));
@@ -264,7 +264,16 @@ namespace C7Engine.AI.Advanced {
 		// twenty turns, again and again.)
 		public static bool MayTurnOn(Player us, Player them) => On(us)
 			&& (IsVictim(us, them) || IsNext(us, them)
-				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom) && InReach(states.GetOrCreateValue(us), us, them).Any());
+				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom && !TooStrongForLong(us, them)) && InReach(states.GetOrCreateValue(us), us, them).Any());
+
+		public const string LendersKnob = "Lenders";
+
+		// Whether it is so strong that we couldn't be ready for it before a debt
+		// made now is paid. (On some of the ladder's lost maps all who knew a tech
+		// we needed badly, such as Education on turn 250, were such neighbours; seen
+		// with tools/ai-ladder.)
+		private static bool TooStrongForLong(Player us, Player them) => AdvancedTuning.Get(us, LendersKnob) >= .5 && TooStrong(us, them)
+			&& TurnsToArm(states.GetOrCreateValue(us), us, them, Arms(us).attacker) > TradeOffer.DealDuration(EngineStorage.gameData);
 
 		public const string HandsFreeKnob = "HandsFree";
 
@@ -281,7 +290,7 @@ namespace C7Engine.AI.Advanced {
 		// we may attack before it is paid: we don't get out of a debt by going to
 		// war (see Broker.Owes).
 		public static bool BindsUs(Player us, Player them, TradeOffer weGive, TradeOffer weGet) => weGive.GivesOverTime() && !weGet.GivesOverTime()
-			&& !weGive.partOfPeaceTreaty && !weGet.partOfPeaceTreaty && (KeepsFree(us, them) || !them.isHuman && MayTurnOn(us, them));
+			&& !weGive.partOfPeaceTreaty && !weGet.partOfPeaceTreaty && (KeepsFree(us, them) || !Empire.IsPerson(them) && MayTurnOn(us, them));
 
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
 

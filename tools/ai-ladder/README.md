@@ -64,6 +64,12 @@ the AI leads to quite another one, so compare averages over many seeds.
 C:/temp/ladder-build/AiLadder.exe --advanced Monarch --standard Monarch --seed 7 --turns 200 --log game.log --log-only Conquest
 ```
 
+The Advanced AI has rules that hold only in a game with a person: it guards its
+workers, guns and coasts better, and its towns' guards keep up with the person's
+weapons. None of these games has one, so `--person 1` makes it take its nearest
+rival for a person (the rival still plays as before). Try that too after a change
+to those rules.
+
 The options are listed at the top of `Program.cs`. For a closer look at a run,
 `timeline.py DIR SEED` prints one game turn by turn, and `economy.py DIR ...`
 compares what the civs make.

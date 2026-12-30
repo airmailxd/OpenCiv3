@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using C7GameData;
 using Serilog;
+using static C7GameData.PlayerRelationship;
 
 namespace C7Engine.AI.Advanced {
 	// The Advanced AI's ship to Alpha Centauri: how it wins when the land can't
@@ -133,7 +134,11 @@ namespace C7Engine.AI.Advanced {
 			if (builders.Count == 0 || Way(player, gameData) is not HashSet<Tech> way || LacksGoods(player, gameData, parts)) {
 				return false;
 			}
+			// (What others know we can have on credit once it costs little enough.)
 			float learn = TurnsToLearn(player, gameData, way);
+			if (AdvancedTuning.Get(player, Broker.LastCreditKnob) > 0 && way.All(t => gameData.players.Exists(p => p != player && !p.defeated && p.knownTechs.Contains(t.id) && TryGetRelationship(player, p, out _) && !AtWar(player, p)))) {
+				learn -= Broker.LastTurns;
+			}
 			int build = builders.Min(c => TurnsFor(player, c, opener)) + builders.Min(c => player.ShieldCost(parts[0]) / Math.Max(1, c.shields));
 			return learn <= build + Leeway;
 		}

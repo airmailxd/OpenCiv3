@@ -50,12 +50,16 @@ namespace C7Engine.AI.Advanced {
 			SignSafePact(gameData, us, partners);
 			BuyWorkers(gameData, us, partners);
 			credit = CreditOf(us);
+			lastCredit = LastCreditOf(us, gameData);
+			// (Our gold helps the seller on with its own ship: rather one that is
+			// far behind.)
+			List<Player> sellers = lastCredit <= 0 ? partners : partners.OrderBy(p => p.knownTechs.Count).ThenBy(p => p.id.ToString()).ToList();
 			ResearchPlanner.Values values = new(us, gameData);
 			int deals = 0;
 			bool more = true;
 			while (more && deals < MostDeals) {
 				more = false;
-				foreach (Player them in partners) {
+				foreach (Player them in sellers) {
 					while (deals < MostDeals && Buy(gameData, us, them, partners, values)) {
 						++deals;
 						more = true;
@@ -289,7 +293,7 @@ namespace C7Engine.AI.Advanced {
 
 		// Whether the war with them is one of those: nothing for the army, and no
 		// reason to have more of it.
-		internal static bool IsFarFoe(Player us, Player them) => FeudsFarOff(us) && AtWar(us, them) && !them.isHuman && !Conquest.IsVictim(us, them)
+		internal static bool IsFarFoe(Player us, Player them) => FeudsFarOff(us) && AtWar(us, them) && !Empire.IsPerson(them) && !Conquest.IsVictim(us, them)
 			&& Distance(us, them) > NearDistance && PeaceAI.WarLosses(us, them) <= MostFeudLosses;
 
 		// The losses in units (a town counts for more, see PeaceAI.WarLosses) from
@@ -311,7 +315,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			float ours = Math.Max(1, us.CalculateMilitaryStrength());
 			float Strength(Player p) => p.CalculateMilitaryStrength() / ours;
-			bool MayFallOut(Player p) => p != us && !p.isHuman && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && WarCampaign.CanDeclareWarOn(us, p)
+			bool MayFallOut(Player p) => p != us && !Empire.IsPerson(p) && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && WarCampaign.CanDeclareWarOn(us, p)
 				&& (Distance(us, p) > NearDistance || Strength(p) <= WeakFoe) && !Allied(gameData, us, p) && !Owes(us, p)
 				&& !gameData.players.Exists(q => q != p && !q.defeated && Pacts.HasDeal(p, q, DealSubType.MutualProtectionPact));
 			// Overseas we know civs that our neighbours have never met.
@@ -596,8 +600,31 @@ namespace C7Engine.AI.Advanced {
 		// pay for techs over time.
 		private const float MostCredit = .4f;
 
-		// The gold per turn we can still promise this turn.
-		private static int credit;
+		public const string LastCreditKnob = "LastCredit";
+		// The turns of all we take in that the techs the spaceship still lacks may
+		// cost when we get them on credit.
+		public const float LastTurns = 18;
+
+		// The gold per turn we can still promise this turn, and for the last techs
+		// of the spaceship.
+		private static int credit, lastCredit;
+
+		private static int Owed(Player us) => us.playerRelationships.Values.Sum(r => r.multiTurnDeals.Where(d => d.dealSubType == DealSubType.GoldPerTurn && d.dealDetails == DealDetails.Outbound).Sum(d => d.goldPerTurn));
+
+		// Nobody asks for interest, and a debt runs for twenty turns. So as soon as
+		// all the spaceship still lacks costs less than we take in over that time,
+		// we have it sooner by buying all of it at once than by learning one tech
+		// after the other, and once the ship has flown nobody asks for the rest.
+		// (In 82 of 142 games won that way, others had had our last techs for ten
+		// turns on average; measured with tools/ai-ladder.)
+		private static int LastCreditOf(Player us, GameData gameData) {
+			float share = (float)AdvancedTuning.Get(us, LastCreditKnob);
+			if (share <= 0 || us.government.transitionType || Spaceship.Steps(us, gameData) is not HashSet<Tech> way) {
+				return 0;
+			}
+			int income = BudgetPlanner.MostTaxes(us), owed = Owed(us);
+			return way.Sum(t => gameData.TechCostFor(t, us)) > LastTurns * income ? 0 : Math.Max(0, (int)(share * (income + owed)) - owed);
+		}
 
 		private static int CreditOf(Player us) {
 			if (AdvancedTuning.Get(us, CreditKnob) < .5 || us.government.transitionType) {
@@ -608,7 +635,7 @@ namespace C7Engine.AI.Advanced {
 			us.taxRate = science + tax;
 			int income = us.CalculateGoldPerTurn();
 			(us.scienceRate, us.taxRate) = (science, tax);
-			int owed = us.playerRelationships.Values.Sum(r => r.multiTurnDeals.Where(d => d.dealSubType == DealSubType.GoldPerTurn && d.dealDetails == DealDetails.Outbound).Sum(d => d.goldPerTurn));
+			int owed = Owed(us);
 			return Math.Max(0, (int)(MostCredit * (income + owed)) - owed);
 		}
 
@@ -645,6 +672,7 @@ namespace C7Engine.AI.Advanced {
 				return false;
 			}
 			credit -= weGive.goldPerTurn;
+			lastCredit -= weGive.goldPerTurn;
 			log.Information("{Player} buys {Tech} from {Other} for {Turns} gold a turn, {Gold} gold and {Techs} techs", us, weWant.techs[0].Name, them, weGive.goldPerTurn, weGive.gold ?? 0, weGive.techs.Count);
 			return true;
 		}
@@ -668,7 +696,8 @@ namespace C7Engine.AI.Advanced {
 				if (Payment(ours, price, purse) is not (List<Tech> techs, int gold)) {
 					// The rest over time.
 					int paid = ours.Sum(o => o.price) + purse, turns = TradeOffer.DealDuration(gameData), perTurn = (price - paid + turns - 1) / turns;
-					if (perTurn > 0 && perTurn <= credit && !Conquest.MayTurnOn(us, them) && (!thrifty || values.IsOnTheWay(ask))) {
+					bool last = lastCredit > 0 && values.IsForShip(ask);
+					if (perTurn > 0 && (last ? perTurn <= lastCredit : lastCredit <= 0 && perTurn <= credit && !Conquest.MayTurnOn(us, them)) && (!thrifty || values.IsOnTheWay(ask))) {
 						int resale = partners.Count(p => p != them && !p.knownTechs.Contains(ask.id));
 						if (values.ToBuy(ask) + resale * price * .15f >= (purse + perTurn * turns) * .8f) {
 							TradeOffer all = new() { goldPerTurn = perTurn };
@@ -681,6 +710,10 @@ namespace C7Engine.AI.Advanced {
 							}
 						}
 					}
+					if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
+						log.Debug("{Player} can't pay {Other} {Price} gold for {Tech}, worth {Worth}: {Gold} gold to spend, {Turns} a turn on credit{Turn}, techs for {Techs}", us, them, price, ask.Name, (int)values.ToBuy(ask), purse, last ? lastCredit : credit,
+							Conquest.MayTurnOn(us, them) ? " (not from it)" : "", ours.Sum(o => o.price));
+					}
 					continue;
 				}
 				// Gold is only spent on what is worth it to us, or can be
@@ -688,6 +721,7 @@ namespace C7Engine.AI.Advanced {
 				if (gold > 0) {
 					int buyers = partners.Count(p => p != them && !p.knownTechs.Contains(ask.id));
 					if (values.ToBuy(ask) + buyers * price * .15f < gold * .8f) {
+						log.Debug("{Player} finds {Tech} of {Other} worth only {Worth} gold, at {Price}", us, ask.Name, them, (int)values.ToBuy(ask), price);
 						continue;
 					}
 				}

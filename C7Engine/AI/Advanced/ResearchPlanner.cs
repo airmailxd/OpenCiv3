@@ -342,7 +342,7 @@ namespace C7Engine.AI.Advanced {
 			// cost us to learn, if the ship can't do without it.
 			public float ToBuy(Tech t) => IsOnTheWay(t) ? Math.Max(Of(t), wayWorth * Cost(t)) : IsForShip(t) ? Math.Max(Of(t), 1.2f * Cost(t)) : Of(t);
 
-			private bool IsForShip(Tech t) => (ship ??= Spaceship.Steps(player, gameData) ?? new()).Contains(t);
+			public bool IsForShip(Tech t) => (ship ??= Spaceship.Steps(player, gameData) ?? new()).Contains(t);
 
 			private HashSet<Tech> ship;
 

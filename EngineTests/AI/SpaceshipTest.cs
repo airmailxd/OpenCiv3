@@ -160,6 +160,37 @@ public sealed class SpaceshipTest : IClassFixture<SaveGameFixture>, IDisposable 
 		Assert.Null(Spaceship.Steps(us, gameData));
 	}
 
+	// The last techs for it are bought all at once, for gold by the turn, as
+	// soon as they cost less than we take in while a debt runs.
+	[Theory]
+	[InlineData(.9, 14, 2)]
+	// (Two fifths of our income may go to debts at any time.)
+	[InlineData(0, 14, 1)]
+	[InlineData(.9, 25, 0)]
+	public void ItsLastTechsAreBoughtOnCredit(double share, int turns, int bought) {
+		Found(them, cities[0].location.GetTilesWithinRankDistance(12).Last(t => IsOpenLand(t) && t.IsAllowCities() && t.continent == cities[0].location.continent), 6);
+		foreach (Tech t in gameData.techs) {
+			them.knownTechs.Add(t.id);
+		}
+		them.EnsureRelationshipExists(us);
+		Forget("Robotics", "Satellites");
+		us.gold = 0;
+		List<Tech> missing = gameData.techs.Where(t => !us.knownTechs.Contains(t.id) && t.EraCivilopediaName != EraUtils.HIDDEN_CVLPD).ToList();
+		Assert.Equal(2, missing.Count);
+		int income = BudgetPlanner.MostTaxes(us);
+		Assert.True(income > 5, $"{income}");
+		gameData.map.techRate = 1;
+		while (missing.Sum(t => gameData.TechCostFor(t, us)) < turns * income) {
+			++gameData.map.techRate;
+		}
+		Assert.All(missing, t => Assert.True(gameData.TechCostFor(t, us) > 0));
+		AdvancedTuning.Override("LastCredit=" + share.ToString(System.Globalization.CultureInfo.InvariantCulture));
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(bought, missing.Count(t => us.knownTechs.Contains(t.id)));
+		Assert.Equal(bought > 0, Broker.Owes(us, them));
+		Assert.True(BudgetPlanner.MostTaxes(us) >= 0);
+	}
+
 	// The ship is lost with the capital: from the first part on three proper
 	// guards hold it, wherever the nearest enemy is.
 	[Theory]

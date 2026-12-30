@@ -36,7 +36,13 @@ namespace C7Engine.AI.Advanced {
 		// Whether a person plays too, who will find and use the habits that no
 		// computer civ takes advantage of. The rules against those bring nothing
 		// among AIs, and may cost a little; with a person they always hold.
-		public static bool AmongPeople => EngineStorage.gameData.players.Exists(p => p.isHuman && !p.defeated);
+		public static bool AmongPeople => EngineStorage.gameData.players.Exists(p => IsPerson(p) && !p.defeated);
+
+		// Whether we take the civ for a person's. (The games of tools/ai-ladder
+		// have none. There one of the Standard AIs can be taken for one, or the
+		// rules for people would never be tried in a whole game.)
+		public static bool IsPerson(Player p) => p.isHuman || p == takenForAPerson;
+		public static Player takenForAPerson;
 
 		// Works everything out again (after the units have moved, say).
 		public static Empire Refresh(Player player) {
@@ -417,7 +423,7 @@ namespace C7Engine.AI.Advanced {
 			foreach (Tile t in city.location.GetTilesWithinRankDistance(LeanGarrison.EnemyNearRadius)) {
 				if (t != Tile.NONE && t.unitsOnTile.Count > 0 && AIFogOfWar.SeesUnitsOn(empire.player, t)) {
 					foreach (MapUnit u in t.unitsOnTile) {
-						if (port && u.owner.isHuman && SeaRoutes.IsTransport(u) && u.IsSeenBy(empire.player)) {
+						if (port && Empire.IsPerson(u.owner) && SeaRoutes.IsTransport(u) && u.IsSeenBy(empire.player)) {
 							int aboard = (u.unitType.capacity + 1) / 2;
 							if (AIThreat.IsHostile(empire.player, u.owner)) {
 								landing += aboard;
@@ -450,7 +456,7 @@ namespace C7Engine.AI.Advanced {
 		// nothing; measured with tools/ai-ladder.)
 		private int AnArmy => empire.turn < 80 ? 2 : 3;
 		private int gathered;
-		private bool MayGather(Player other) => other.isHuman && other != empire.player && !empire.IsTied(other) && !empire.gameData.AreInLockedPeace(other, empire.player);
+		private bool MayGather(Player other) => Empire.IsPerson(other) && other != empire.player && !empire.IsTied(other) && !empire.gameData.AreInLockedPeace(other, empire.player);
 
 		// The soldiers a person at war with us may have aboard ships off the
 		// town's coast. (What they carry can't be seen: half of what they could.)
@@ -472,7 +478,7 @@ namespace C7Engine.AI.Advanced {
 
 		private float FindShoreDanger() {
 			float most = 0;
-			foreach (Player p in empire.Rivals.Where(p => p.isHuman && city.location.NeighborsOcean() && empire.HasTransports(p))) {
+			foreach (Player p in empire.Rivals.Where(p => Empire.IsPerson(p) && city.location.NeighborsOcean() && empire.HasTransports(p))) {
 				float danger = PlayerRelationship.AtWar(empire.player, p) ? .3f : MayGather(p) ? .1f : 0;
 				if (danger > most && p.cities.Exists(c => c.location.NeighborsOcean() && c.location.DistanceTo(city.location) <= LandingDistance && AIFogOfWar.KnowsTile(empire.player, c.location))) {
 					most = danger;
@@ -523,31 +529,32 @@ namespace C7Engine.AI.Advanced {
 			return (enemy, rival, person, stranger, might);
 		}
 
-		private (int distance, float might, int attack)? menace;
+		private (int distance, float might, int attack, bool person)? menace;
 		// The civs with a city so near on this landmass that their soldiers could
 		// be here a few turns after they declare war, if their army is no smaller
 		// than half of ours: how far the nearest of their cities is, how strong the
-		// strongest army is beside ours, and the attack of the best soldiers they
-		// can build. (An alliance keeps none of them away for longer than its
-		// twenty turns.)
-		public (int distance, float might, int attack) Menace => menace ??= FindMenace();
+		// strongest army is beside ours, the attack of the best soldiers they can
+		// build, and whether a person is among them, who needs no such army to
+		// find out which cities are held badly. (An alliance keeps none of them
+		// away for longer than its twenty turns.)
+		public (int distance, float might, int attack, bool person) Menace => menace ??= FindMenace();
 
 		private const int MenaceReach = 16;
 
-		private (int, float, int) FindMenace() {
-			(int distance, float might, int attack) = (int.MaxValue, 0, 0);
+		private (int, float, int, bool) FindMenace() {
+			(int distance, float might, int attack, bool person) = (int.MaxValue, 0, 0, false);
 			foreach (Player p in empire.Rivals) {
 				float theirs = empire.MightOf(p);
-				if (theirs < Empire.AMatch || empire.gameData.AreInLockedPeace(p, empire.player)) {
+				if (theirs < Empire.AMatch && !Empire.IsPerson(p) || empire.gameData.AreInLockedPeace(p, empire.player)) {
 					continue;
 				}
 				int nearest = p.cities.Where(c => c.location.continent == city.location.continent && AIFogOfWar.KnowsTile(empire.player, c.location))
 					.Select(c => c.location.DistanceTo(city.location)).DefaultIfEmpty(int.MaxValue).Min();
 				if (nearest <= MenaceReach) {
-					(distance, might, attack) = (Math.Min(distance, nearest), Math.Max(might, theirs), Math.Max(attack, empire.AttackOf(p)));
+					(distance, might, attack, person) = (Math.Min(distance, nearest), Math.Max(might, theirs), Math.Max(attack, empire.AttackOf(p)), person || Empire.IsPerson(p));
 				}
 			}
-			return (distance, might, attack);
+			return (distance, might, attack, person);
 		}
 
 		private int? guards;

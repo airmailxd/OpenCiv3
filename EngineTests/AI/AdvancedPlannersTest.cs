@@ -779,8 +779,13 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	[InlineData("0.6", 17, 20, true, false)]
 	[InlineData("0.6", 12, 1, true, false)]
 	[InlineData("0.6", 12, 20, false, false)]
-	public void GuardsKeepUpWithAStrongNeighbour(string keepUp, int distance, int soldiers, bool rubber, bool expected) {
+	// A person finds a town held badly with a few soldiers too.
+	[InlineData("0", 12, 1, true, true, true)]
+	[InlineData("0", 17, 1, true, false, true)]
+	[InlineData("0", 12, 1, false, false, true)]
+	public void GuardsKeepUpWithAStrongNeighbour(string keepUp, int distance, int soldiers, bool rubber, bool expected, bool person = false) {
 		City ours = ATownHeldByASpearman(distance, soldiers, rubber);
+		them.isHuman = person;
 		AdvancedTuning.Override("KeepUp=" + keepUp);
 		Empire empire = Empire.Refresh(us);
 		Assert.Equal(4, empire.OurBestDefence);
@@ -2609,6 +2614,25 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.DoesNotContain(ship, us.units);
 		Assert.Equal(port.location, soldier.location);
 		Assert.Single(Conquest.Save(us).convoys, c => c.units.Contains(soldier.id) && !c.sailing);
+	}
+
+	// We don't get into debt with a neighbour we may attack before it is paid.
+	// One too strong for that lends us the gold for its techs.
+	[Theory]
+	[InlineData(0, 300, true)]
+	[InlineData(1, 300, false)]
+	[InlineData(1, 2, true)]
+	public void ANeighbourMuchTooStrongLendsUsGold(int lenders, int soldiers, bool mayTurnOn) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		City ours = Found(us, home, 6);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(ours.location, "Longbowman", 6);
+		Strengthen(them, soldiers);
+		gameData.turn = 150;
+		AdvancedTuning.Override("Lenders=" + lenders);
+		Empire.Refresh(us);
+		Assert.Equal(mayTurnOn, Conquest.MayTurnOn(us, them));
 	}
 
 	// Soldiers at sea whose convoy nobody remembers (a game saved before convoys

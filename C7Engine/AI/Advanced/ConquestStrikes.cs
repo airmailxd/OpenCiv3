@@ -506,7 +506,7 @@ namespace C7Engine.AI.Advanced {
 			float hurt = beaten.CompositeHitPoints() * (float)beaten.StrengthVersus(u, CombatRole.Defense, side) / Math.Max(.1f, (float)u.StrengthVersus(beaten, CombatRole.Attack, side));
 			float defence = (float)u.CombatBaseStrength(CombatRole.Defense) * (1 + (float)t.overlayTerrainType.defenseBonus.amount);
 			// (A person who has put him there to be struck won't fail to come.)
-			return (beaten.owner.isHuman ? 1 : comes) * FallTonight(count, strength, [(defence, Math.Max(1, (int)Math.Round(u.CompositeHitPoints() - hurt)))]);
+			return (Empire.IsPerson(beaten.owner) ? 1 : comes) * FallTonight(count, strength, [(defence, Math.Max(1, (int)Math.Round(u.CompositeHitPoints() - hurt)))]);
 		}
 
 		// The share of the odds it set out with at which a strike is called off.

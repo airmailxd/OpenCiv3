@@ -42,7 +42,7 @@ namespace C7Engine.AI.Advanced {
 					|| UnitedNations.HoldElection(gameData) is not { winner: Player rival } vote || rival == us) {
 				return;
 			}
-			List<Player> voters = vote.ballots.Where(b => b.Value == rival && b.Key != rival && b.Key != us && !b.Key.isHuman && !AtWar(us, b.Key) && Attitudes.Level(gameData, b.Key, rival) != AttitudeLevel.Gracious).Select(b => b.Key).ToList();
+			List<Player> voters = vote.ballots.Where(b => b.Value == rival && b.Key != rival && b.Key != us && !Empire.IsPerson(b.Key) && !AtWar(us, b.Key) && Attitudes.Level(gameData, b.Key, rival) != AttitudeLevel.Gracious).Select(b => b.Key).ToList();
 			// With one vote more than half of them it wins.
 			int most = vote.TotalVotes / 2, needed = vote.VotesFor(rival) - (vote.ballots.GetValueOrDefault(us) == rival ? 1 : 0) - most;
 			if (needed > voters.Count || !AtWar(us, rival) && !WarCampaign.CanDeclareWarOn(us, rival)) {

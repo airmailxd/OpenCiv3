@@ -35,7 +35,7 @@ namespace C7Engine.AI.Advanced {
 				return 0;
 			}
 			CityFacts c = Empire.Of(player)[city];
-			int least = Exposed(c) && (AdvancedTuning.Get(player, KeepUpKnob) > 0 || Alarmed(player)) ? LeastDefence(c.empire) : Math.Min(MatchFor(c), LeastDefence(c.empire));
+			int least = Exposed(c) && (KeepsUp(player) || Alarmed(player)) ? LeastDefence(c.empire) : Math.Min(MatchFor(c), LeastDefence(c.empire));
 			return least <= 0 || unit.unitType.defense >= least || better.defense < least
 				|| city.location.unitsOnTile.Exists(u => u.owner == player && HasPost(u) && u.unitType.defense >= least) ? 0 : GapWorth(c, 0, 1);
 		}
@@ -49,7 +49,7 @@ namespace C7Engine.AI.Advanced {
 		// The gold wanted for all that.
 		public static int ArmsFund(Player player) {
 			bool alarm = Alarmed(player);
-			if (!On(player) || !alarm && AdvancedTuning.Get(player, KeepUpKnob) <= 0) {
+			if (!On(player) || !alarm && !KeepsUp(player)) {
 				return 0;
 			}
 			int fund = 0;

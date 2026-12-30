@@ -1600,7 +1600,7 @@ namespace C7Engine.AI.Advanced {
 		// The turns a stack waits before a city for the others. A person sees it
 		// standing there and strikes first, or sends it home: before theirs it
 		// attacks on the turn after it has come.
-		internal static int PoiseBefore(Player us, Player them) => Math.Min(AdvancedTuning.GetInt(us, PoiseKnob), them.isHuman ? 1 : 99);
+		internal static int PoiseBefore(Player us, Player them) => Math.Min(AdvancedTuning.GetInt(us, PoiseKnob), Empire.IsPerson(them) ? 1 : 99);
 
 		// Next to a city of a civ we are still at peace with: whether to
 		// strike now. In Civ3 a civ doesn't fight, or send away, another AI's

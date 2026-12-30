@@ -394,9 +394,19 @@ namespace C7Engine.AI.Advanced {
 
 		// The chance that such a neighbour comes for the city before long, though
 		// no enemy is near yet: as KeepUp says for an army twice as strong as
-		// ours, and less for a smaller one.
-		private static float Brewing(CityFacts c) => AdvancedTuning.Get(c.empire.player, KeepUpKnob) is double most and > 0 && c.Menace.attack >= FastAttack
-			? (float)most * Math.Clamp(c.Menace.might / 2, .2f, 1) : 0;
+		// ours, and less for a smaller one. A person's is taken for no smaller
+		// than ours.
+		private static float Brewing(CityFacts c) {
+			(_, float might, int attack, bool person) = c.Menace;
+			double most = Math.Max(AdvancedTuning.Get(c.empire.player, KeepUpKnob), person ? KeepUpWithPeople : 0);
+			return most > 0 && attack >= FastAttack ? (float)most * Math.Clamp((person ? Math.Max(1, might) : might) / 2, .2f, 1) : 0;
+		}
+
+		// KeepUp is at least so much for a person's neighbours: the AIs come where
+		// the way is short, a person where the guards are old.
+		private const float KeepUpWithPeople = .6f;
+
+		internal static bool KeepsUp(Player player) => AdvancedTuning.Get(player, KeepUpKnob) > 0 || Empire.AmongPeople;
 
 		// The capital once parts of our ship are built or under way: they are all
 		// lost with it, and a person would go straight for it.
