@@ -232,6 +232,109 @@ public sealed class SpaceshipTest : IClassFixture<SaveGameFixture>, IDisposable 
 		}
 	}
 
+	// All but the cheapest part is done.
+	private Building OnePartIsLeft() {
+		gameData.GreatWondersBuilt.Add(apollo.name);
+		Building last = parts.MinBy(p => p.shieldCost);
+		foreach (Building part in parts) {
+			while (us.spaceshipParts.Count <= part.spaceshipPart) {
+				us.spaceshipParts.Add(0);
+			}
+			us.spaceshipParts[part.spaceshipPart] = part == last ? 0 : 1;
+		}
+		return last;
+	}
+
+	// The turns to the launch: those to learn what is missing, and those to build
+	// the last part.
+	[Fact]
+	public void WeKnowWhenOurShipShouldBeReady() {
+		AdvancedTuning.Override("LastStretch=80");
+		Building last = OnePartIsLeft();
+		cities[1].SetItemBeingProduced(last);
+		cities[1].SetStoredShields(last.shieldCost - 3 * cities[1].CurrentProductionYield().useful);
+		Assert.Equal(3, Spaceship.Launch(Empire.Refresh(us)));
+		// Not for a ship we lack something for, nor while it is far off.
+		cities[1].SetItemBeingProduced(gameData.Buildings.First(b => b.name == "Library"));
+		Forget(last.requiredTech.Name);
+		us.beakers = 0;
+		++gameData.turn;
+		Assert.Equal(int.MaxValue, Spaceship.Launch(Empire.Refresh(us)));
+		us.knownTechs.Add(last.requiredTech.id);
+		foreach (Tile t in gameData.map.tiles.Where(t => last.requiredResources.Contains(t.Resource))) {
+			t.Resource = Resource.NONE;
+		}
+		gameData.InvalidateCachedTradeNetwork();
+		++gameData.turn;
+		Assert.Equal(last.requiredResources.Count > 0, Spaceship.Launch(Empire.Refresh(us)) == int.MaxValue);
+	}
+
+	// The game is over when the ship is ready: what is done only then isn't built
+	// any more, and what is done before counts for the turns that are left.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(40)]
+	public void WhatPaysOnlyAfterTheLaunchIsNotBuilt(int stretch) {
+		Building last = OnePartIsLeft();
+		AdvancedTuning.Override("LastStretch=" + stretch);
+		cities[1].SetItemBeingProduced(last);
+		int made = cities[1].CurrentProductionYield().useful;
+		cities[1].SetStoredShields(last.shieldCost - 5 * made);
+		Building library = gameData.Buildings.First(b => b.name == "Library");
+		float Score(int shields) {
+			cities[2].SetStoredShields(shields);
+			Empire empire = Empire.Refresh(us);
+			return new BuildPlanner.Plan(empire).Rate(empire[cities[2]], [library]).Single().score;
+		}
+		float late = Score(0), soon = Score(library.shieldCost);
+		Assert.True(soon > 0);
+		if (stretch == 0) {
+			Assert.True(late > 0);
+		} else {
+			Assert.Equal(0, late);
+			AdvancedTuning.Override("LastStretch=0");
+			// Four turns of thirty-five are left when it is done.
+			Assert.Equal(Score(library.shieldCost) * 4 / 35, soon, .02 * soon);
+		}
+	}
+
+	// Until then a strong neighbour mustn't get our cities, least of all the
+	// capital: the ship is lost with it.
+	[Theory]
+	[InlineData(0, 30, 1, 1)]
+	[InlineData(40, 30, 3, 4)]
+	// One who is much weaker than we are is no danger.
+	[InlineData(40, 0, 1, 1)]
+	public void GuardsHoldTheCitiesUntilTheShipIsReady(int stretch, int tanks, int inATown, int inTheCapital) {
+		OnePartIsLeft();
+		Tile home = cities[0].location;
+		City theirs = Found(them, home.GetTilesWithinRankDistance(12).First(t => t.DistanceTo(home) is >= 12 and <= 14 && IsOpenLand(t) && t.IsAllowCities() && t.continent == home.continent), 6);
+		UnitPrototype tank = gameData.unitPrototypes.First(p => p.name == "Tank");
+		them.knownTechs.Add(tank.requiredTech.id);
+		foreach ((Resource goods, Tile t) in tank.requiredResources.Zip(theirs.location.neighbors.Values.Where(t => t.IsLand() && !t.HasCity()))) {
+			t.Resource = goods;
+			them.knownTechs.Add(goods.Prerequisite);
+			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
+		}
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		for (int i = 0; i < tanks; ++i) {
+			gameData.SpawnUnit(them, tank, theirs.location);
+		}
+		gameData.SpawnUnit(us, tank, home);
+		gameData.UpdateTileOwners();
+		gameData.InvalidateCachedTradeNetwork();
+		us.tileKnowledge.AddTilesToKnown(theirs.location);
+		cities[1].SetStoredShields(parts.Min(p => p.shieldCost) - 1);
+		AdvancedTuning.Override("LastStretch=" + stretch);
+		Empire empire = Empire.Refresh(us);
+		List<Garrisons.Gap> gaps = Garrisons.Assign(us).gaps;
+		City capital = us.cities.Single(c => c.IsCapital());
+		Assert.Equal(inATown, gaps.Count(g => g.tile == us.cities.Last(c => c != capital).location));
+		Assert.Equal(inTheCapital, gaps.Count(g => g.tile == capital.location));
+	}
+
 	// Its parts aren't bought: Civ3's players build up shields for them.
 	[Theory]
 	[InlineData(1, false)]

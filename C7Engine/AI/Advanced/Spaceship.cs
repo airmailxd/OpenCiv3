@@ -27,6 +27,9 @@ namespace C7Engine.AI.Advanced {
 		public const string AheadKnob = "ShipAhead";
 		// Whether shields are made for a part while its tech is being learned.
 		public const string StockKnob = "ShipStock";
+		// The turns before our ship should be ready from which only what still pays
+		// by then is built, and guards of what is left; 0: never.
+		public const string StretchKnob = "LastStretch";
 
 		private static readonly ILogger log = Log.ForContext(typeof(Spaceship));
 
@@ -69,6 +72,8 @@ namespace C7Engine.AI.Advanced {
 		private sealed class Goal {
 			public int turn = int.MinValue;
 			public bool ship;
+			public int launchTurn = int.MinValue;
+			public int launch;
 		}
 
 		private static readonly ConditionalWeakTable<Player, Goal> goals = new();
@@ -106,6 +111,64 @@ namespace C7Engine.AI.Advanced {
 		// The techs still to learn for the ship, if others are to stand back for
 		// them; else null.
 		public static HashSet<Tech> First(Player player, GameData gameData) => player.EraIndex() >= FirstEra && AdvancedTuning.Get(player, AheadKnob) < 1 ? Way(player, gameData) : null;
+
+		// The turns until our ship should be ready, if they are no more than
+		// LastStretch says and we lack nothing for it; else int.MaxValue. The game
+		// is over then, so that what pays later is of no use any more, and the ship
+		// is lost with the capital. (On a map of the sixth rung we had half the
+		// parts on turn 320, a neighbour with six times our army and one Infantry
+		// in each city, while they built Factories and Research Labs. He took all
+		// eighteen in four turns; seen with tools/ai-ladder.)
+		public static int Launch(Empire empire) {
+			int most = AdvancedTuning.GetInt(empire.player, StretchKnob);
+			if (most <= 0) {
+				return int.MaxValue;
+			}
+			Goal goal = goals.GetOrCreateValue(empire.player);
+			if (goal.launchTurn != empire.gameData.turn) {
+				(goal.launchTurn, goal.launch) = (empire.gameData.turn, TurnsToLaunch(empire));
+			}
+			return goal.launch <= most ? goal.launch : int.MaxValue;
+		}
+
+		private static int TurnsToLaunch(Empire empire) {
+			Player player = empire.player;
+			GameData gameData = empire.gameData;
+			if (empire.cities.Count == 0 || Way(player, gameData) is not HashSet<Tech> way) {
+				return int.MaxValue;
+			}
+			List<Building> parts = Missing(player, gameData);
+			if (LacksGoods(player, gameData, parts)) {
+				return int.MaxValue;
+			}
+			// What is under way stays where it is; the dearest of the rest go to
+			// the best cities.
+			Dictionary<Building, int> begun = empire.cities.Where(c => c.city.itemBeingProduced is Building b && parts.Contains(b))
+				.GroupBy(c => (Building)c.city.itemBeingProduced).ToDictionary(g => g.Key, g => g.Min(c => TurnsFor(player, c, g.Key)));
+			List<int> made = empire.cities.Select(c => Math.Max(1, c.shields)).OrderByDescending(s => s).ToList();
+			float learn = TurnsToLearn(player, gameData, way), last = 0;
+			// (Nothing can be begun before someone has opened the race.)
+			float Known(Building b) => b.requiredTech == null || player.knownTechs.Contains(b.requiredTech.id) ? 0 : learn;
+			float open = Opener(gameData) is not Building opener ? 0 : Known(opener) + player.ShieldCost(opener) / (float)made[0];
+			int next = 0;
+			foreach (Building part in parts) {
+				float turns = begun.TryGetValue(part, out int left) ? left
+					: Math.Max(open, Known(part)) + player.ShieldCost(part) / (float)made[next++ % made.Count];
+				last = Math.Max(last, turns);
+			}
+			return (int)Math.Min(9999, Math.Ceiling(last));
+		}
+
+		// Whether we lack what one of the parts is made of.
+		private static bool LacksGoods(Player player, GameData gameData, List<Building> parts) {
+			if (player.cities.Find(c => c.IsCapital()) is not City capital) {
+				return true;
+			}
+			Dictionary<Resource, int> have = capital.GetAvailableResources(gameData);
+			return parts.Exists(p => p.requiredResources.Any(r => !have.ContainsKey(r)));
+		}
+
+		private static float TurnsToLearn(Player player, GameData gameData, HashSet<Tech> way) => way.Sum(t => gameData.TechCostFor(t, player)) / (float)Math.Max(1, player.BeakersPerTurn());
 
 		// Whether we keep the tech to ourselves: with it a rival could build a
 		// part of its own ship.
@@ -212,14 +275,10 @@ namespace C7Engine.AI.Advanced {
 			Player player = empire.player;
 			GameData gameData = empire.gameData;
 			List<CityFacts> builders = options.Where(o => o.Value.Contains(opener)).Select(o => o.Key).ToList();
-			if (builders.Count == 0 || Way(player, gameData) is not HashSet<Tech> way || player.cities.Find(c => c.IsCapital()) is not City capital) {
+			if (builders.Count == 0 || Way(player, gameData) is not HashSet<Tech> way || LacksGoods(player, gameData, parts)) {
 				return false;
 			}
-			Dictionary<Resource, int> have = capital.GetAvailableResources(gameData);
-			if (parts.Exists(p => p.requiredResources.Any(r => !have.ContainsKey(r)))) {
-				return false;
-			}
-			float learn = way.Sum(t => gameData.TechCostFor(t, player)) / (float)Math.Max(1, player.BeakersPerTurn());
+			float learn = TurnsToLearn(player, gameData, way);
 			int build = builders.Min(c => TurnsFor(player, c, opener)) + builders.Min(c => player.ShieldCost(parts[0]) / Math.Max(1, c.shields));
 			return learn <= build + Leeway;
 		}

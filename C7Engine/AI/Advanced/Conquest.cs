@@ -1026,7 +1026,8 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			if (!IsTarget(s, us, k)) {
-				Dissolve(s, k);
+				await TurnBack(s, k, us);
+				DigIn(k.units, us);
 				return;
 			}
 			switch (k.phase) {
@@ -1071,6 +1072,15 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			Disband(s, k);
+		}
+
+		// The same, and those who go home together set out at once: every night
+		// beside the enemy's cities costs some of them.
+		private static async Task TurnBack(State s, Stack k, Player us) {
+			Dissolve(s, k);
+			if (k.phase == Phase.Withdraw && s.stacks.Contains(k)) {
+				await Withdraw(s, k, us);
+			}
 		}
 
 		private static void Disband(State s, Stack k) {
@@ -1704,7 +1714,7 @@ namespace C7Engine.AI.Advanced {
 			List<MapUnit> body = Body(k, us);
 			if (body.Count(IsFighter) == 0) {
 				log.Debug("{Player} has no fighters left with the stack on its way to {City}", us, k.target.name);
-				Dissolve(s, k);
+				await TurnBack(s, k, us);
 				return;
 			}
 			if (IsNext(k.at, k.target.location)) {
@@ -1717,7 +1727,7 @@ namespace C7Engine.AI.Advanced {
 			if (Turn - k.since > MaxMarchTurns + 1.5f * k.march || (seen && Odds(k.units.Concat(Helpers(s, k)), GarrisonOf(s, us, k.target), LongBombardment) < .8f)) {
 				log.Information("{Player} turns back from {City}", us, k.target.name);
 				if (!GoOn(s, us, k)) {
-					Dissolve(s, k);
+					await TurnBack(s, k, us);
 				}
 				return;
 			}
@@ -1733,7 +1743,7 @@ namespace C7Engine.AI.Advanced {
 			if (path == null) {
 				log.Debug("{Player} finds no way to {City} from {Tile}", us, k.target.name, k.at);
 				s.noWayUntil[k.target] = Turn + NoWayTurns;
-				Dissolve(s, k);
+				await TurnBack(s, k, us);
 				return;
 			}
 			await Advance(k, us, path);
@@ -1931,7 +1941,7 @@ namespace C7Engine.AI.Advanced {
 						await Occupy(s, k, us, city);
 						return;
 					}
-					Dissolve(s, k);
+					await TurnBack(s, k, us);
 				}
 			}
 		}

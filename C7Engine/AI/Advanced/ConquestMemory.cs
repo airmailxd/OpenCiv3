@@ -27,11 +27,12 @@ namespace C7Engine.AI.Advanced {
 					gains = w.gains.Select(g => new[] { g.turn, g.size }).ToList(),
 					losses = w.losses.Select(g => new[] { g.turn, g.size }).ToList(),
 				}).ToList(),
-				stacks = s.stacks.Where(k => Stands(k.target)).Select(k => new SaveConquestStack {
-					target = k.target.id,
+				// (A stack on its way home has no target.)
+				stacks = s.stacks.Select(k => new SaveConquestStack {
+					target = Stands(k.target) ? k.target.id : null,
 					enemy = k.enemy?.id,
 					at = At(k.at),
-					phase = k.phase.ToString(),
+					phase = (Stands(k.target) ? k.phase : Phase.Withdraw).ToString(),
 					since = k.since,
 					due = k.due,
 					march = k.march,
@@ -112,8 +113,9 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			foreach (SaveConquestStack k in saved.stacks ?? []) {
-				if (Town(k.target) is City target && At(k.at) is Tile at && Enum.TryParse(k.phase, out Phase phase)) {
-					Stack stack = new() { target = target, enemy = Civ(k.enemy) ?? target.owner, at = at, phase = phase, since = k.since, due = k.due, march = k.march, struck = k.struck };
+				City target = Town(k.target);
+				if (At(k.at) is Tile at && Enum.TryParse(k.phase, out Phase phase) && (target != null || phase == Phase.Withdraw)) {
+					Stack stack = new() { target = target, enemy = Civ(k.enemy) ?? target?.owner, at = at, phase = phase, since = k.since, due = k.due, march = k.march, struck = k.struck };
 					stack.units.AddRange(Members(k.units));
 					s.stacks.Add(stack);
 				}

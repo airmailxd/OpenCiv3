@@ -39,6 +39,7 @@ namespace C7Engine.AI.Advanced {
 		public const string ScoutsKnob = "WeakScouts";
 		public const string BorderGuardKnob = "BorderGuard";
 		public const string KeepUpKnob = "KeepUp";
+		public const string FreeGuardsKnob = "FreeGuards";
 
 		public static bool On(Player player) => BuildPlanner.On(player) && AiExperiments.Has(player, Switch);
 
@@ -188,9 +189,12 @@ namespace C7Engine.AI.Advanced {
 			bool seconds = !spared && AdvancedTuning.Get(player, SecondStandInKnob) >= .5;
 			// The army's defenders that no stack has called.
 			List<MapUnit> resting = relieve ? Conquest.IdleEscorts(player) : [];
+			// Those that are welcome as long as they cost no pay.
+			List<(Gap gap, bool empty, bool any)> welcome = new();
 			foreach (CityFacts c in empire.cities) {
 				Tile tile = c.city.location;
-				(int wanted, bool real) = Wanted(c);
+				(int needed, bool real) = Wanted(c);
+				int wanted = Math.Max(needed, WantedForNothing(c));
 				bool exposed = Exposed(c);
 				int least = !real ? 1 : exposed ? modern : Math.Clamp(MatchFor(c), 2, modern);
 				// The best defenders where an army may come, and the cheapest
@@ -227,7 +231,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				for (int i = have; i < wanted; ++i) {
 					// The last to be missed is the first an attacker stands in for.
-					gaps.Add((new Gap(tile, least, GapWorth(c, i, standIns), wanted - 1 - i < attackers.Count ? attackers[wanted - 1 - i] : 0), have + standIns == 0,
+					(i < needed ? gaps : welcome).Add((new Gap(tile, least, GapWorth(c, i, standIns), wanted - 1 - i < attackers.Count ? attackers[wanted - 1 - i] : 0), have + standIns == 0,
 						!spared || have + standIns == 0 || c.SoldiersNear > 0));
 				}
 				// One more waits for the settler the city is making.
@@ -242,6 +246,8 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 			}
+			(int kept, int places, _) = empire.Support;
+			gaps.AddRange(welcome.OrderByDescending(g => g.gap.worth).Take(Math.Max(0, places - kept - gaps.Count)).ToList());
 			// A settler takes a soldier near it along; otherwise one goes to
 			// the new city, or the port the settler sails from (it waits for
 			// one there), from further off.
@@ -355,16 +361,16 @@ namespace C7Engine.AI.Advanced {
 		// defenders. The Standard AI's soldiers come one or two at a time, and
 		// an Archer beats a Spearman in a town once in three.
 		private static (int wanted, bool real) Wanted(CityFacts c) {
-			int n = c.SoldiersNear;
+			int n = c.SoldiersNear, least = !IsLastStretch(c) || MatchFor(c) <= 0 ? 0 : c.city.IsCapital() ? LastGuards + 1 : LastGuards;
 			if (n > 0) {
-				return (Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob))), true);
+				return (Math.Max(least, Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob)))), true);
 			}
 			float danger = Danger(c);
 			if (danger >= .3f) {
-				return (AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy ? 2 : 1, true);
+				return (Math.Max(least, AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy ? 2 : 1), true);
 			}
 			if (MatchFor(c) > 0) {
-				return (c.Menace.distance <= CloseBy && c.Menace.might >= 1 ? 2 : 1, true);
+				return (Math.Max(least, c.Menace.distance <= CloseBy && c.Menace.might >= 1 ? 2 : 1), true);
 			}
 			return (c.BanditsNear >= 3 ? 2 : 1, danger >= .1f);
 		}
@@ -389,8 +395,24 @@ namespace C7Engine.AI.Advanced {
 		// The chance that such a neighbour comes for the city before long, though
 		// no enemy is near yet: as KeepUp says for an army twice as strong as
 		// ours, and less for a smaller one.
-		private static float Brewing(CityFacts c) => AdvancedTuning.Get(c.empire.player, KeepUpKnob) is double most and > 0 && c.Menace.attack >= FastAttack
-			? (float)most * Math.Clamp(c.Menace.might / 2, .2f, 1) : 0;
+		private static float Brewing(CityFacts c) => Math.Max(AdvancedTuning.Get(c.empire.player, KeepUpKnob), IsLastStretch(c) ? LastDanger : 0) is double most and > 0
+			&& c.Menace.attack >= FastAttack ? (float)most * Math.Clamp(c.Menace.might / 2, .2f, 1) : 0;
+
+		// Our ship is nearly ready: all that is left to do is to hold what we have
+		// until then.
+		private static bool IsLastStretch(CityFacts c) => Spaceship.Launch(c.empire) < int.MaxValue;
+
+		// The guards of a city such a neighbour can come for then, one more for the
+		// capital, and the least KeepUp counts for.
+		private const int LastGuards = 3;
+		private const double LastDanger = .6;
+
+		// The guards that such a town may have as long as they cost no pay: an army
+		// of any use is built in twenty turns, and the neighbour's comes in two. (At
+		// turn 300 of the games we lost on the sixth rung of the ladder we could
+		// have kept 46 units more for nothing, with nine of twenty towns making
+		// Wealth; measured with tools/ai-ladder.)
+		private static int WantedForNothing(CityFacts c) => Brewing(c) > 0 ? AdvancedTuning.GetInt(c.empire.player, FreeGuardsKnob) : 0;
 
 		private const int CloseBy = 5, InReach = 10;
 
@@ -398,7 +420,7 @@ namespace C7Engine.AI.Advanced {
 		public static bool AtTheFront(CityFacts c) => c.SoldiersNear > 0 || c.EnemyDistance <= AdvancedTuning.Get(c.empire.player, FrontKnob);
 
 		// What walls are worth to the city, in shields.
-		public static float WallsWorth(CityFacts c) => (c.empire.atWar || c.SoldiersNear > 0) && AtTheFront(c) ? GapWorth(c, 1, 0) : 0;
+		public static float WallsWorth(CityFacts c) => (c.empire.atWar || c.SoldiersNear > 0) && AtTheFront(c) || WantedForNothing(c) > 0 ? GapWorth(c, 1, 0) : 0;
 
 		// Whether an army may come for the city before long.
 		public static bool IsExposed(Player player, City city) => city != null && Exposed(Empire.Of(player)[city]);
@@ -472,7 +494,7 @@ namespace C7Engine.AI.Advanced {
 		public static float GapWorth(CityFacts c, int have, int standIns) {
 			float city = 150 + 60 * c.size + (c.city.IsCapital() ? 200 : 0);
 			float danger = Math.Max(Danger(c), Brewing(c));
-			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 ? .35f : .1f)
+			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 || IsLastStretch(c) || have < WantedForNothing(c) ? .35f : .1f)
 				: have > 0 ? danger * city * .35f
 				: standIns > 0 ? Math.Max(c.RivalDistance <= CloseBy + 1 ? (float)AdvancedTuning.Get(c.empire.player, BorderGuardKnob) : FirstGuardWorth / 3, danger * city * .5f)
 				: Math.Max(FirstGuardWorth, danger * city);

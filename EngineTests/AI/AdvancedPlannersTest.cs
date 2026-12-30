@@ -793,6 +793,26 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, Garrisons.Assign(us).gaps.Exists(g => g.tile == ours.location && g.least == 3));
 	}
 
+	// As long as they cost no pay the town may have more of them, and walls.
+	[Theory]
+	[InlineData("KeepUp=0.6,FreeGuards=3", 5, 3)]
+	[InlineData("KeepUp=0.6,FreeGuards=0", 5, 1)]
+	[InlineData("KeepUp=0,FreeGuards=3", 5, 0)]
+	// The one it needs in any case takes the first place.
+	[InlineData("KeepUp=0.6,FreeGuards=3", 2, 2)]
+	[InlineData("KeepUp=0.6,FreeGuards=3", 0, 1)]
+	public void MoreGuardsAreWelcomeWhileTheyCostNoPay(string tuning, int places, int expected) {
+		City ours = ATownHeldByASpearman(12, 20, true);
+		Assert.Single(us.cities);
+		Govern("Republic");
+		(int kept, int free, _) = us.TotalUnitsAllowedUnitsAndSupportCostRaw();
+		us.government.freeUnitsPerTown += kept - free + places;
+		AdvancedTuning.Override(tuning);
+		Empire empire = Empire.Refresh(us);
+		Assert.Equal(expected, Garrisons.Assign(us).gaps.Count(g => g.tile == ours.location));
+		Assert.Equal(tuning == "KeepUp=0.6,FreeGuards=3", Garrisons.WallsWorth(empire[ours]) > 0);
+	}
+
 	// What a rival can build may need a resource, if it has it.
 	[Theory]
 	// Marines and Infantry need Rubber, Guerillas don't.
@@ -1588,6 +1608,127 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Station(ours.location, "Longbowman", 3);
 		await Conquest.PlayTurn(us, gameData);
 		Assert.Equal(expected, !them.units.Contains(stray));
+	}
+
+	// Overnight a soldier alone is no match for Cavalry in the open: it stays in
+	// town, unless it is good enough, or others go along.
+	[Theory]
+	[InlineData("Longbowman", false, true, false)]
+	[InlineData("Longbowman", true, true, true)]
+	[InlineData("Infantry", false, true, true)]
+	[InlineData("Longbowman", false, false, true)]
+	public async Task NobodyLeavesTownAloneToBeCaughtOvernight(string kind, bool company, bool enemies, bool leaves) {
+		(City ours, City theirs) = AtWarNear(8, 4, "Spearman", 1);
+		City other = Found(us, ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) == 6 && t.DistanceTo(theirs.location) >= 4 && IsOpenLand(t) && t.IsAllowCities()
+			&& t.continent == ours.location.continent));
+		SeeAllAbout(ours);
+		if (enemies) {
+			// On both sides, so that no way out is safe.
+			List<Tile> near = ours.location.GetTilesWithinRankDistance(2).Where(t => t.RankDistanceTo(ours.location) == 2 && t.IsLand() && !t.IsImpassable() && !t.HasCity() && t.unitsOnTile.Count == 0
+				&& t.continent == ours.location.continent).ToList();
+			gameData.SpawnUnit(them, Unit("Cavalry"), near[0]);
+			gameData.SpawnUnit(them, Unit("Cavalry"), near.MaxBy(t => t.DistanceTo(near[0])));
+		}
+		MapUnit soldier = gameData.SpawnUnit(us, Unit(kind), ours.location);
+		AIFogOfWar.Refresh(us);
+		await Conquest.Go(us, soldier, other.location, company);
+		Assert.Equal(leaves, soldier.location != ours.location);
+	}
+
+	// Soldiers on their way to the front go on through the open where nobody can
+	// reach them, rather than turn back to the town they have just left.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public async Task SoldiersOnTheirWayToTheFrontGoOn(int walkOn) {
+		(City ours, City theirs) = AtWarNear(6, 6, "Infantry", 6);
+		City home = Found(us, ours.location.GetTilesWithinRankDistance(8).Where(t => t.DistanceTo(ours.location) is >= 6 and <= 8 && IsOpenLand(t) && t.IsAllowCities() && t.continent == ours.location.continent)
+			.OrderByDescending(t => t.DistanceTo(theirs.location)).First());
+		Station(home.location, "Infantry", 1);
+		Tile onTheWay = home.location.GetTilesWithinRankDistance(3).Where(t => t.DistanceTo(home.location) == 2 && IsOpenLand(t) && t.continent == home.location.continent).OrderBy(t => t.DistanceTo(ours.location)).First();
+		MapUnit soldier = gameData.SpawnUnit(us, Unit("Longbowman"), onTheWay);
+		us.tileKnowledge.AddTilesToKnown(onTheWay);
+		AdvancedTuning.Override("WalkOn=" + walkOn);
+		int before = onTheWay.DistanceTo(ours.location);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(walkOn == 1, soldier.location.DistanceTo(ours.location) < before);
+		Assert.Equal(walkOn == 0, soldier.location.DistanceTo(home.location) < 2);
+	}
+
+	// Soldiers that could be in a town the same day leave it alone while its
+	// garrison is too much for them.
+	[Theory]
+	[InlineData(1, true)]
+	[InlineData(5, false)]
+	public async Task NobodyStormsATownHeldByTooMany(int guards, bool stormed) {
+		(City ours, City theirs) = AtWarNear(3, 4, "Musketman", guards);
+		Station(ours.location, "Cavalry", 6);
+		// (Someone has been there lately.)
+		Conquest.Restore(us, gameData, new SaveConquest {
+			seen = [new SaveGarrison { city = theirs.id, turn = gameData.turn - 1, strengths = Enumerable.Repeat(5.4f, guards).ToList(), hitPoints = Enumerable.Repeat(3, guards).ToList() }],
+		});
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(stormed ? us : them, theirs.owner);
+		if (!stormed) {
+			Assert.Equal(6, us.units.Count(u => u.unitType.name == "Cavalry" && u.hitPointsRemaining == u.maxHitPoints));
+			Assert.Equal(guards, theirs.location.unitsOnTile.Count(u => u.hitPointsRemaining == u.maxHitPoints));
+		}
+	}
+
+	// A stack far from home whose target is gone goes back together: one by one
+	// its soldiers would be picked off.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public async Task AStackWithNothingLeftToDoGoesHomeTogether(int together) {
+		(City ours, City theirs) = AtWarNear(8, 6, "Infantry", 8);
+		Tile at = theirs.location.neighbors.Values.First(t => t.IsLand() && !t.IsImpassable() && t.unitsOnTile.Count == 0 && t.DistanceTo(ours.location) < 8);
+		Assert.Equal(them, at.OwningPlayer());
+		Station(at, "Longbowman", 3);
+		Station(at, "Musketman", 1);
+		us.tileKnowledge.AddTilesToKnown(at);
+		AdvancedTuning.Override("HomeTogether=" + together);
+		List<MapUnit> stack = at.unitsOnTile.ToList();
+		// Three Longbowmen can do nothing against eight Infantry.
+		Conquest.Restore(us, gameData, new SaveConquest {
+			wars = [new SaveConquestWar { enemy = them.id, chosen = gameData.turn - 5, since = gameData.turn - 5, lastGain = gameData.turn - 5, atWar = true }],
+			stacks = [new SaveConquestStack { target = theirs.id, enemy = them.id, at = new TileLocation(at), phase = "Siege", since = gameData.turn - 1, due = gameData.turn, units = stack.Select(u => u.id).ToList() }],
+		});
+		await Conquest.PlayTurn(us, gameData);
+		SaveConquest plans = Conquest.Save(us);
+		Assert.Equal(together == 1, plans.stacks.Exists(k => k.phase == "Withdraw" && k.units.Count == 4));
+		if (together == 1) {
+			Assert.Single(stack.Select(u => u.location).Distinct());
+			// They don't spend another night there first.
+			Assert.True(stack[0].location.DistanceTo(ours.location) < at.DistanceTo(ours.location));
+			Assert.Equal(PlansOf(us), PlansOf(Reload().us));
+		}
+	}
+
+	// A Temple is worth more where its culture wins land, but not where all the land
+	// around is ours already.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ATempleIsWorthTheLandItsBordersGrowOver(bool taken) {
+		gameData.turn = 200;
+		City town = Found(us, Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100), 3);
+		if (taken) {
+			foreach (Tile t in town.location.GetTilesWithinRankDistance(3).Where(t => t != Tile.NONE && t.OwningPlayer() == null).ToList()) {
+				t.owningCity = us.cities.Find(c => c != town) ?? town;
+			}
+		}
+		float Worth(string tuning) {
+			AdvancedTuning.Override(tuning);
+			Empire empire = Empire.Refresh(us);
+			return new BuildPlanner.Plan(empire).WorthOf(empire[town], Building("Temple"));
+		}
+		float plain = Worth("LandWorth=0"), all = Worth("");
+		if (taken) {
+			Assert.Equal(plain, all, .01);
+		} else {
+			Assert.True(all > plain + 50);
+		}
 	}
 
 	// A person puts someone cheap near our town, to have him struck by one of our
