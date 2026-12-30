@@ -89,3 +89,16 @@ On Demigod against Deity, the highest step of the ladder, whole games on 48 maps
 | 100% | 100% | 42 (88%) | 33 | turn 267 |
 
 Even at 100% it has only the shields and free units of a Standard AI one level below, and no help with growth or research.
+
+## Half is enough
+
+The final version (30 December 2026) with half of both, on maps it had never played:
+
+| Advanced against Standard | Maps | Successes | Games won |
+|---|---|---|---|
+| Monarch against Chieftain, Regent, Monarch | 20 each | all | all |
+| Monarch against Emperor | 20 | 18 (90%) | 17 |
+| Emperor against Demigod | 60 | 47 (78%) | 43 |
+| Demigod against Deity | 60 | 44 (73%) | 39 |
+
+The ladder asks for 75%, and lets a map that is lost three times out of three be replaced as too hard. With that rule the last three rows are 19 of 20, 50 of 60 and 52 of 60. So half of the level's bonus passes every step, the last one only thanks to that rule. With the earlier versions above, the full bonus brought 6 to 9 more successes in 48 games on the last two.
