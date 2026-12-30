@@ -46,8 +46,11 @@ namespace C7Engine.AI.Advanced {
 				return null;
 			}
 			if (gameData.turn % 10 == 0 && log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
-				log.Debug("{Player} is a {Government}: {Worth}", player, player.government.name, string.Join(", ", gameData.governments.Where(g => !g.transitionType && gameData.rules.AllowsGovernment(g))
-					.Select(g => $"{g.name} {Worth(player, gameData, g):0} (support {GovernmentAI.UnitSupportCost(player, g)})")));
+				// Only the worths already worked out. Working out others here would
+				// keep them for later, and the game would go another way with the
+				// log on than with it off.
+				log.Debug("{Player} is a {Government}: {Worth}", player, player.government.name, string.Join(", ", tried.GetOrCreateValue(player).worth
+					.Select(kv => $"{kv.Key.name} {kv.Value:0} (support {GovernmentAI.UnitSupportCost(player, kv.Key)})")));
 			}
 			if (best == null || best == player.government) {
 				return null;
