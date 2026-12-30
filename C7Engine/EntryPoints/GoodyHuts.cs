@@ -115,7 +115,7 @@ public static class GoodyHuts {
 	// AIs isn't documented.
 	internal const int MiddleLevel = 3;
 	internal static int Level(GameData gameData, Player player) {
-		if (!player.isHuman) {
+		if (!AiBonuses.LivesAsAPerson(player)) {
 			return MiddleLevel;
 		}
 		List<Difficulty> levels = gameData.difficulties;

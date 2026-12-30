@@ -1581,7 +1581,7 @@ namespace C7GameData {
 			// levels, and Regent's (90%) fits better than the full number:
 			// exact corruption matches 77.9% against 74.5%, waste 85.4%
 			// against 84.2%. The project owner chose Regent's (2026-10-20).
-			int percentOptimalCities = isHuman ? gameData.gameDifficulty.PercentageOfOptimalCities : gameData.AiRulesDifficulty().PercentageOfOptimalCities;
+			int percentOptimalCities = gameData.DifficultyFor(this).PercentageOfOptimalCities;
 
 			// "The OCN (Optimal City Number) is increased 25% for Commercial
 			// civilizations" (https://civfanatics.com/civ3/faq/), which the
@@ -1684,7 +1684,7 @@ namespace C7GameData {
 			// difficulty levels of using religious civs to help cut down on the
 			// AI advantage due to this fact.
 			int result = randomPortion + cityPortion;
-			if (!isHuman && gameData.AiBonusDifficulty(this).MaxAiGovernmentTransitionTime > 0) {
+			if (!AiBonuses.LivesAsAPerson(this) && gameData.AiBonusDifficulty(this).MaxAiGovernmentTransitionTime > 0) {
 				result = Math.Min(result, gameData.AiBonusDifficulty(this).MaxAiGovernmentTransitionTime);
 			}
 			return result;

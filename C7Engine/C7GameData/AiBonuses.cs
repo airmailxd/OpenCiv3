@@ -30,6 +30,10 @@ public static class AiBonuses {
 		// Whether it researches at a human's price on its level, rather than
 		// at Regent's as the Standard AI does.
 		public bool HumanResearch { get; init; } = true;
+		// Whether it lives by a person's rules where Civ3 has others for its
+		// AI (see LivesAsAPerson). Off in a game: only trials that set it
+		// beside what a person did on the same map turn it on.
+		public bool PersonsRules { get; init; }
 	}
 
 	public static readonly Share DefaultShare = new();
@@ -37,6 +41,14 @@ public static class AiBonuses {
 	// The shares in force. AI trials change them to measure what each is
 	// worth; a game never does.
 	public static Share AdvancedShare { get; set; } = DefaultShare;
+
+	// Whether the level weighs on the player as on a person. On every level
+	// Civ3's AI has Regent's content citizens, corruption, martial law and
+	// bonus against barbarians, what its huts hold is Monarch's here, and
+	// its anarchy is no longer than the level's cap.
+	public static bool LivesAsAPerson(Player player) {
+		return player.isHuman || (player.IsAdvancedAi && AdvancedShare.PersonsRules);
+	}
 
 	// The level whose advantages the Advanced AIs of the game get: the one
 	// the game sets for them (AI trials do), or the one below the game's,

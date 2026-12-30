@@ -167,7 +167,7 @@ namespace C7Engine.AI.Advanced {
 			shieldWorth = city.itemBeingProduced is Inflow ? commerceWorth / Math.Max(1, rules.ShieldCostPerGold) : 1;
 
 			(contentFaces, unhappyFaces, happyFaces) = city.FacesBesidesCommerce(gameData);
-			bornContent = gameData.AiRulesDifficulty().NumberOfCitizensBornContent + AiHouseRules.ExtraContentCitizens(owner);
+			bornContent = gameData.DifficultyFor(owner).NumberOfCitizensBornContent + AiHouseRules.ExtraContentCitizens(owner);
 			unhappyPercent = Math.Clamp(rules?.BornUnhappyPercent ?? 100, 0, 100);
 
 			most = city.CanGrowPopulationByOne(gameData) ? Math.Max(city.residents.Count + 1, CityFacts.SizeCap(city, rules)) : city.residents.Count;

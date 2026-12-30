@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using C7Engine;
 using C7Engine.AI;
@@ -78,6 +79,56 @@ public sealed class AiBonusesTest : IClassFixture<SaveGameFixture>, IDisposable 
 		// But never cheaper than on Regent.
 		gameData.gameDifficulty = Level("Chieftain");
 		Assert.Equal(10, AiBonuses.ResearchCostFactor(gameData, player));
+	}
+
+	// The rules that weigh otherwise on Civ3's AI than on a person, as they
+	// weigh on the player.
+	private Dictionary<string, string> HowTheLevelWeighs(MapUnit warrior, MapUnit barbarian) {
+		City town = player.cities[0];
+		while (town.residents.Count < 12) {
+			town.residents.Add(new CityResident { citizenType = gameData.citizenTypes.Find(c => c.IsDefaultCitizen), tileWorked = Tile.NONE });
+		}
+		town.RecalculateCitizenMoods(gameData);
+		return new() {
+			["shields"] = AiBonuses.ShieldCostFactor(gameData, player).ToString(),
+			["free units"] = AiBonuses.FreeUnits(gameData, player, 5).ToString(),
+			["food"] = AiBonuses.FoodToGrow(gameData, player, 20).ToString(),
+			["research"] = AiBonuses.ResearchCostFactor(gameData, player).ToString(),
+			["unhappy"] = town.residents.Count(r => r.mood == CityResident.Mood.Unhappy).ToString(),
+			["cities before corruption"] = player.GetAdjustedOptimalCityNumber(gameData).ToString(),
+			["quelled by a soldier"] = CultureFlip.QuellPerUnit(gameData, player).ToString(),
+			["against barbarians"] = string.Join(", ", warrior.ListStrengthBonusesVersus(barbarian, CombatRole.Attack, null).Select(b => b.amount)),
+			["huts"] = GoodyHuts.Level(gameData, player).ToString(),
+			["longest anarchy"] = Enumerable.Range(0, 200).Max(_ => player.GetTurnsOfAnarchyForTransition(gameData)).ToString(),
+		};
+	}
+
+	// A comparison with a person's own game on the same map would say nothing
+	// if the AI had an easier life than they did.
+	[Fact]
+	public void InTrialsItCanLiveByAPersonsRules() {
+		gameData.gameDifficulty = gameData.advancedAiDifficulty = Level("Deity");
+		player.civilization.traits.Remove(Civilization.Trait.Religious);
+		Player barbarians = gameData.players.First(p => p.isBarbarians);
+		List<Tile> land = gameData.map.tiles.Where(t => t.IsLand() && t.unitsOnTile.Count == 0 && t.cityAtTile == null && t.overlayTerrainType.defenseBonus.amount < .5).Take(3).ToList();
+		CityInteractions.BuildCity(land[2], player, "Town");
+		UnitPrototype kind = gameData.unitPrototypes.First(u => u.name == "Warrior");
+		MapUnit warrior = gameData.SpawnUnit(player, kind, land[0]), barbarian = gameData.SpawnUnit(barbarians, kind, land[1]);
+
+		Dictionary<string, string> asAi = HowTheLevelWeighs(warrior, barbarian);
+		AiBonuses.AdvancedShare = new AiBonuses.Share { Production = 0, Support = 0, StartUnits = 0, PersonsRules = true };
+		Dictionary<string, string> asPerson = HowTheLevelWeighs(warrior, barbarian);
+		Assert.Equal(0, AiBonuses.StartUnits(player, 4));
+		player.isHuman = true;
+		Dictionary<string, string> person = HowTheLevelWeighs(warrior, barbarian);
+
+		Assert.Equal(person, asPerson);
+		// Growth and research it pays like a person in every game, and a
+		// soldier quells as many on Deity as on Regent.
+		Assert.Equal(["food", "research", "quelled by a soldier"], asAi.Where(rule => person[rule.Key] == rule.Value).Select(rule => rule.Key));
+		// And the other AIs keep theirs.
+		Assert.Same(gameData.AiRulesDifficulty(), gameData.DifficultyFor(rival));
+		Assert.False(AiBonuses.LivesAsAPerson(rival));
 	}
 
 	[Fact]

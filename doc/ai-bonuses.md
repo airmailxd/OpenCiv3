@@ -56,6 +56,8 @@ It is meant to win by playing well, so it plays **one level below the game's**, 
 
 The shares are in `AiBonuses.Share`. AI trials can change them (`tools/ai-ladder`, `--share production=100,support=100,start=100,research=human`).
 
+To set it beside a person's own games it can also do without all of it: `--share person` gives it no bonus of any kind, and a person's content citizens, corruption, martial law, barbarian fights, huts and anarchy (`AiBonuses.LivesAsAPerson`). One thing is left: the Standard AIs still deal with it as with each other, without the markup a person pays.
+
 ## What each share is worth
 
 Two experiments on Monarch against Emperor, 576 games each on 48 maps, to turn 250. Each game switched the shares and more than 40 other settings at random. The chance of success is estimated from the position at turn 250; ± is one standard error.

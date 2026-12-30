@@ -3144,7 +3144,7 @@ namespace C7GameData {
 			IdleResisters(gameData);
 			CityResident.Mood content = CityResident.Mood.Content;
 			CityResident.Mood unhappy = CityResident.Mood.Unhappy;
-			InitializeMoodsForDifficulty(owner.isHuman ? gameData.gameDifficulty : gameData.AiRulesDifficulty(), gameData.rules);
+			InitializeMoodsForDifficulty(gameData.DifficultyFor(owner), gameData.rules);
 
 			// The faces are applied in turn, as in justanick's worked example
 			// of a Republic at war

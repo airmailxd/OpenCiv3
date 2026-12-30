@@ -143,7 +143,7 @@ namespace C7GameData {
 		public Difficulty advancedAiDifficulty;
 
 		public Difficulty DifficultyFor(Player player) {
-			return player == null || player.isHuman ? gameDifficulty : AiRulesDifficulty();
+			return player == null || AiBonuses.LivesAsAPerson(player) ? gameDifficulty : AiRulesDifficulty();
 		}
 		public string defaultExperienceLevelKey;
 		public ExperienceLevel defaultExperienceLevel;

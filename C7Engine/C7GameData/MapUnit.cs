@@ -579,7 +579,7 @@ namespace C7GameData {
 			if (owner == null || owner.isBarbarians || opponent?.owner == null || !opponent.owner.isBarbarians)
 				return null;
 			GameData gameData = EngineStorage.gameData;
-			int percent = owner.isHuman
+			int percent = AiBonuses.LivesAsAPerson(owner)
 				? gameData?.gameDifficulty?.AttackBonusAgainstBarbarians ?? 0
 				: gameData?.difficulties.Count > 0 ? gameData.DifficultyFor(owner).AttackBonusAgainstBarbarians : AIBonusAgainstBarbariansPercent;
 			if (percent <= 0)

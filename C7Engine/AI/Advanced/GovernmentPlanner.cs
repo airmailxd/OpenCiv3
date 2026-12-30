@@ -59,7 +59,7 @@ namespace C7Engine.AI.Advanced {
 			// Conquests' anarchy is 2 to 6 turns and more for a big empire,
 			// capped for an AI by its level.
 			int anarchy = player.civilization.traits.Contains(Civilization.Trait.Religious) ? 2 : 4;
-			if (gameData.AiBonusDifficulty(player)?.MaxAiGovernmentTransitionTime is int most and > 0) {
+			if (!AiBonuses.LivesAsAPerson(player) && gameData.AiBonusDifficulty(player)?.MaxAiGovernmentTransitionTime is int most and > 0) {
 				anarchy = Math.Min(anarchy, most);
 			}
 			return (then - now) * PaybackTurns > Math.Max(0, now) * (anarchy + 1) ? best : null;
