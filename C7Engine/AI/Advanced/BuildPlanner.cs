@@ -168,6 +168,9 @@ namespace C7Engine.AI.Advanced {
 			private readonly Player player;
 			private readonly GameData gameData;
 			private readonly float horizon;
+			// The same, but for units: what they are worth is told in shields
+			// for this one.
+			private readonly float unitHorizon;
 			private readonly float commerceWorth;
 			private readonly float freeing;
 			private readonly float landWorth;
@@ -213,7 +216,9 @@ namespace C7Engine.AI.Advanced {
 				player = empire.player;
 				gameData = empire.gameData;
 				float early = (float)AdvancedTuning.Get(player, HorizonKnob), late = (float)AdvancedTuning.Get(player, LateHorizonKnob);
-				horizon = early + (late - early) * Math.Clamp((empire.turn - LongerFrom) / (float)(LongerTo - LongerFrom), 0, 1);
+				float longer = Math.Clamp((empire.turn - LongerFrom) / (float)(LongerTo - LongerFrom), 0, 1);
+				unitHorizon = early + (late - early) * longer;
+				horizon = early + (Math.Max(late, Conquest.LongView(player)) - early) * longer;
 				scienceWorth = (float)AdvancedTuning.Get(player, ScienceWorthKnob);
 				commerceWorth = CommerceWorth(player);
 				freeing = (float)AdvancedTuning.Get(player, FreeingKnob);
@@ -379,7 +384,7 @@ namespace C7Engine.AI.Advanced {
 
 			// What keeping one more unit costs over the horizon, in shields. The
 			// last free places are wanted for others.
-			private float KeepingCost() => player.government.unitCost * commerceWorth * horizon * Math.Clamp(1 - freeUnits / 6f, 0, 1);
+			private float KeepingCost() => player.government.unitCost * commerceWorth * unitHorizon * Math.Clamp(1 - freeUnits / 6f, 0, 1);
 
 			// How much of that a worker or a ship must be worth on top.
 			private float PayForUnit() => (float)AdvancedTuning.Get(player, PayCareKnob) * KeepingCost();
@@ -1289,7 +1294,7 @@ namespace C7Engine.AI.Advanced {
 					bool free = plan.soldiersAffordable > 0;
 					int limit = player.government.militaryPoliceLimit;
 					if (u == police && u.attack > 0 && c.Police < limit && free) {
-						worth = Math.Max(worth, plan.ContentWorth(c, 1) * plan.horizon - plan.KeepingCost());
+						worth = Math.Max(worth, plan.ContentWorth(c, 1) * plan.unitHorizon - plan.KeepingCost());
 					}
 					// The first soldiers find the land and its huts.
 					if (u == police && empire.turn < 50 && empire.cities.Count < 4 && Explorers(player) + guards < 3 + empire.cities.Count) {

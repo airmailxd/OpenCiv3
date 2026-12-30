@@ -258,6 +258,28 @@ namespace C7Engine.AI.Advanced {
 		// Whether a war for a victim's cities is on.
 		public static bool IsConquering(Player player) => On(player) && states.TryGetValue(player, out State s) && s.wars.Exists(w => w.atWar);
 
+		public const string LongViewKnob = "LongView";
+
+		// The turns ahead our cities plan for while no war for anyone's cities
+		// is on or near; 0: the usual (see BuildPlanner). Soldiers count only for
+		// what they cost then. (Some empires shut in by stronger neighbours on
+		// the fifth and sixth rungs of the ladder had hardly a Factory by turn
+		// 300: what a building brings was reckoned for 35 turns only, though no
+		// war came for a hundred; seen with tools/ai-ladder.)
+		public static float LongView(Player us) {
+			float turns = (float)AdvancedTuning.Get(us, LongViewKnob);
+			return turns > 0 && On(us) && states.TryGetValue(us, out State s) && IsWaiting(s, us) ? turns : 0;
+		}
+
+		// Whether we have no victim, the next is out of reach for longer than we
+		// care to arm for, and no one is at war with us who could come by land.
+		private static bool IsWaiting(State s, Player us) => s.wars.Count == 0
+			&& !EngineStorage.gameData.players.Any(p => p != us && !p.IsIndependent && !p.defeated && AtWar(us, p) && Ashore(s, us, p).Any())
+			&& (s.next == null || OutOfReach(s, us, s.next, Arms(us).attacker));
+
+		// What a soldier is worth then for each shield it costs.
+		private const float WaitingWorth = 1;
+
 		// The city most of the soldiers gather in, or null.
 		public static City StagingCity(Player player) => On(player) && states.TryGetValue(player, out State s) && s.pool.Count > 0
 			? s.rally.GetValueOrDefault((s.pool.GroupBy(u => u.location?.continent ?? -1).MaxBy(g => g.Count()).Key, false)) : null;
@@ -621,11 +643,21 @@ namespace C7Engine.AI.Advanced {
 				// turn, whatever older ones there are.
 				guns = Math.Max(guns, Math.Clamp(cities / 3, LeastBattery, MostBattery)) + us.units.Count(u => IsGun(u) && u.unitType.bombardRange < 2);
 			}
-			int escorts = empire.turn < 80 ? 1 : 1 + (int)((fighters + guns) * EscortShare(us));
-			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
+			int escorts = empire.turn < 80 ? 1 : 1 + (int)(SoldiersSoon(us, fighters + guns) * EscortShare(us));
+			return new WarPlanner.Needs(urgency, fighters, guns, escorts, LongView(us) > 0 ? WaitingWorth : (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
 		}
 
 		private const int LeastBattery = 8, MostBattery = 24;
+
+		public const string InStepKnob = "EscortsInStep";
+		public static bool InStep(Player us) => AdvancedTuning.Get(us, InStepKnob) >= .5;
+
+		// Those of the wanted fighters and guns that there are, or will be soon:
+		// their escorts are ordered in step with them. (Ordered for all that
+		// were wanted, by an army that waited to become as strong as its
+		// rival's, they stood idle at home and were let go there, two a turn,
+		// while the cities went on building them; seen with tools/ai-ladder.)
+		private static int SoldiersSoon(Player us, int wanted) => InStep(us) ? Math.Min(wanted, us.units.Count(u => IsFighter(u) || IsGun(u)) * 5 / 4 + 6) : wanted;
 
 		// How many times more the army is worth in the turns when the near land
 		// is settled and the rivals still hold a city with one or two
@@ -917,9 +949,29 @@ namespace C7Engine.AI.Advanced {
 			if (!On(us) || !states.TryGetValue(us, out State s) || s.wars.Count == 0 || AdvancedTuning.Get(us, EscortsFirstKnob) < .5) {
 				return (0, 0);
 			}
+			(int soldiers, int spare) = EscortsOver(s, us);
+			return soldiers < 3 ? (0, 0) : (Math.Max(0, -spare), LeastEscort(us));
+		}
+
+		// The army's soldiers, and the escorts it has beyond those they need at
+		// war.
+		private static (int soldiers, int spare) EscortsOver(State s, Player us) {
 			List<MapUnit> army = s.stacks.SelectMany(k => k.units).Concat(s.pool).Where(u => PlayerAI.IsStillOurs(u, us)).ToList();
 			int soldiers = army.Count(u => IsFighter(u) || IsGun(u));
-			return soldiers < 3 ? (0, 0) : (Math.Max(0, 2 + (int)(1.5f * EscortShare(us) * soldiers) - army.Count(IsEscort)), LeastEscort(us));
+			return (soldiers, army.Count(IsEscort) - 2 - (int)(1.5f * EscortShare(us) * soldiers));
+		}
+
+		// How many defenders nobody counts on, of the army's and those the
+		// cities have in reserve: the cities would build others for those the
+		// army is to have (see NeedsOf and BuildPlanner), and a war calls those
+		// of the cities for those it lacks.
+		public static int EscortsToSpare(Player us, int reserves) {
+			if (!On(us) || !InStep(us)) {
+				return int.MaxValue;
+			}
+			State s = states.GetOrCreateValue(us);
+			int spare = reserves + us.units.Count(u => u.currentAI is WarCampaign.MemberAI && Empire.IsDefender(u.unitType)) - NeedsOf(Empire.Of(us)).escorts;
+			return s.wars.Count == 0 ? spare : Math.Min(spare, EscortsOver(s, us).spare);
 		}
 
 		// The army's defenders at home that no stack has called, but for a few

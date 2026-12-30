@@ -808,6 +808,83 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.InRange(us.units.Count, defenders - 2, defenders);
 	}
 
+	// But not those that cost more to build than to keep for a good while.
+	[Theory]
+	[InlineData("Spearman", 1, true)]
+	[InlineData("Infantry", 1, false)]
+	[InlineData("Infantry", 0, true)]
+	public async Task ADefenderWorthItsPayIsKept(string kind, int inStep, bool goes) {
+		City ours = Found(us, Site(), 2);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Station(ours.location, kind, 20);
+		gameData.turn = 100;
+		AdvancedTuning.Override("EscortsInStep=" + inStep);
+		Empire.Refresh(us);
+		await Garrisons.PlayTurn(us);
+		Assert.Equal(goes, us.units.Count < 20);
+	}
+
+	// While every rival by land is out of reach for long the cities build for
+	// later, and soldiers come after what pays by then.
+	[Theory]
+	[InlineData(70, 300, false, true)]
+	[InlineData(0, 300, false, false)]
+	[InlineData(70, 0, false, false)]
+	[InlineData(70, 300, true, false)]
+	public async Task WhileNoWarIsNearTheCitiesBuildForLater(int turns, int soldiers, bool atWar, bool expected) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		City ours = Found(us, home, 6);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Strengthen(them, soldiers);
+		gameData.turn = 250;
+		if (atWar) {
+			DeclareWar(them, us, false, gameData.turn);
+		}
+		float LibraryWith(int view) {
+			AdvancedTuning.Override("ArmsRace=100,LongView=" + view);
+			Empire empire = Empire.Refresh(us);
+			return new BuildPlanner.Plan(empire).WorthOf(empire[ours], Building("Library"));
+		}
+		AdvancedTuning.Override("ArmsRace=100,LongView=" + turns);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected ? turns : 0, Conquest.LongView(us));
+		if (soldiers > 0) {
+			Assert.Equal(expected, Conquest.NeedsOf(Empire.Refresh(us)).worth <= 1);
+		}
+		Assert.Equal(expected, LibraryWith(turns) > LibraryWith(0));
+	}
+
+	// An army that waits to become as strong as its rival's gets escorts for
+	// the soldiers it has, not for all it wants, and keeps them.
+	[Theory]
+	[InlineData(0, 10, 100, true)]
+	[InlineData(1, 10, 12, false)]
+	[InlineData(1, 30, 12, true)]
+	public async Task EscortsAreOrderedInStepWithTheArmy(int inStep, int spearmen, int most, bool goes) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		City ours = Found(us, home, 6);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Strengthen(them, 300);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Station(ours.location, "Longbowman", 20);
+		Station(ours.location, "Spearman", spearmen);
+		gameData.turn = 250;
+		AdvancedTuning.Override("ArmsRace=100,EscortsInStep=" + inStep);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsNext(us, them));
+		WarPlanner.Needs needs = Conquest.NeedsOf(Empire.Refresh(us));
+		Assert.True(needs.attackers > 100, $"{needs.attackers} attackers");
+		Assert.InRange(needs.escorts, inStep == 1 ? 8 : 35, inStep == 1 ? most : 400);
+		await Garrisons.PlayTurn(us);
+		Assert.Equal(goes, us.units.Count(u => u.unitType.name == "Spearman") < spearmen);
+	}
+
 	// A town of six that has fresh water or none, with grassland around it that
 	// is irrigated and has roads, and contented people.
 	private City TownOfSix(bool water, Func<Tile, bool> where = null) {

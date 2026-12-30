@@ -76,9 +76,10 @@ namespace C7Engine.AI.Advanced {
 		// Whether the ship is how we mean to win for now: its techs are in sight,
 		// and we are taking no one's cities. The beakers are what it waits for
 		// then. (On the fifth and sixth rungs of the ladder we knew all its techs
-		// on turn 370, when a rival launched on 335; at peace from turn 250 on we
-		// made twice the leader's shields, but had fewer Universities, and in two
-		// games of three a government whose tiles bring no trade of their own.)
+		// on turn 370, when a rival launched on 335; on turn 300 we made nearly
+		// twice the shields of the leader in techs and as much trade, but in two
+		// games of three had a government whose tiles bring no trade of their
+		// own.)
 		public static bool IsGoal(Player player) {
 			if (AdvancedTuning.Get(player, TradeKnob) <= 0) {
 				return false;

@@ -506,6 +506,9 @@ namespace C7Engine.AI.Advanced {
 		// The cities for each soldier kept though it has nothing to do: every
 		// few turns one is missed somewhere.
 		private const int CitiesAReserve = 6;
+		// A defender that costs more to build than its pay for so many turns
+		// is kept: the next war comes before that.
+		private const int TurnsToMiss = 40;
 
 		// Lets go of the soldiers in cities that cost more to keep than they
 		// bring: those with no post, who please no one worth the gold. Units
@@ -547,7 +550,10 @@ namespace C7Engine.AI.Advanced {
 				List<MapUnit> extra = plan.reserves.Concat(Conquest.IdleEscorts(player)).Where(u => PlayerAI.IsStillOurs(u, player) && u.location.cityAtTile?.owner == player).Distinct().ToList();
 				(total, allowed, _) = player.TotalUnitsAllowedUnitsAndSupportCost();
 				int most = Math.Min(Math.Min(MostATurn, total - allowed), extra.Count - 2 - player.cities.Count / CitiesAReserve);
-				foreach (MapUnit unit in extra.Where(u => !Empire.Of(player)[u.location.cityAtTile].EnemyNear).OrderBy(u => u.unitType.defense).ThenBy(u => u.CompositeHitPoints()).ThenBy(u => u.id.ToString()).Take(Math.Max(0, most)).ToList()) {
+				if (most > 0) {
+					most = Math.Min(most, Conquest.EscortsToSpare(player, plan.spare));
+				}
+				foreach (MapUnit unit in extra.Where(u => !Empire.Of(player)[u.location.cityAtTile].EnemyNear && !(Conquest.InStep(player) && player.ShieldCost(u.unitType) > upkeep * TurnsToMiss)).OrderBy(u => u.unitType.defense).ThenBy(u => u.CompositeHitPoints()).ThenBy(u => u.id.ToString()).Take(Math.Max(0, most)).ToList()) {
 					log.Debug("{Player} lets {Unit} go, one of {Extra} defenders with nothing to defend", player, unit, extra.Count);
 					await unit.Disband();
 				}
