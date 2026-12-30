@@ -606,7 +606,7 @@ namespace C7Engine.AI.Advanced {
 			s.arming = foes.FirstOrDefault();
 			WarPlanner.Urgency urgency = empire.atWar ? WarPlanner.Urgency.War : foes.Count > 0 ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace;
 			if (foes.Count == 0) {
-				return new WarPlanner.Needs(urgency, empire.atWar ? 4 + cities / 3 : cities / 4, 0, 0, empire.atWar ? 1.4f : .8f);
+				return AtRest(empire, urgency);
 			}
 			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
 			List<City> next = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).SelectMany(p => InReach(s, us, p))
@@ -645,6 +645,25 @@ namespace C7Engine.AI.Advanced {
 			}
 			int escorts = empire.turn < 80 ? 1 : 1 + (int)(SoldiersSoon(us, fighters + guns) * EscortShare(us));
 			return new WarPlanner.Needs(urgency, fighters, guns, escorts, LongView(us) > 0 ? WaitingWorth : (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
+		}
+
+		public const string FreeArmyKnob = "FreeArmy";
+
+		// The soldiers to have with nobody to arm against: an attacker for every
+		// four cities, and from the industrial era on as many more as cost no
+		// pay, if the knob says what a shield for them is worth. (On one of the
+		// ladder's maps a neighbour with three times our army kept us from arming
+		// for a hundred turns, though our cities made more than its own: two
+		// thirds of that went into Wealth in the end, and places for 150 to 230
+		// more units stood empty. The empires that lost on the sixth rung put a
+		// sixth to a third of all their shields into Wealth from turn 260 on, the
+		// others next to nothing; measured with tools/ai-ladder.)
+		private static WarPlanner.Needs AtRest(Empire empire, WarPlanner.Urgency urgency) {
+			int attackers = empire.atWar ? 4 + empire.cities.Count / 3 : empire.cities.Count / 4, places = empire.Support.free - empire.Support.total;
+			float worth = (float)AdvancedTuning.Get(empire.player, FreeArmyKnob);
+			return worth > 0 && places > 0 && empire.attackers >= attackers && empire.player.EraIndex() >= 2
+				? new WarPlanner.Needs(urgency, empire.attackers + places, 0, 0, worth)
+				: new WarPlanner.Needs(urgency, attackers, 0, 0, empire.atWar ? 1.4f : .8f);
 		}
 
 		private const int LeastBattery = 8, MostBattery = 24;

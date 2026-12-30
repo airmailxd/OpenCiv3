@@ -813,6 +813,26 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(tuning == "KeepUp=0.6,FreeGuards=3", Garrisons.WallsWorth(empire[ours]) > 0);
 	}
 
+	// With nobody to attack, the places for soldiers who cost no pay are filled
+	// from the industrial era on.
+	[Theory]
+	[InlineData("0.8", "ERAS_Industrial_Age", 10, 10)]
+	[InlineData("0.8", "ERAS_Industrial_Age", 0, 0)]
+	[InlineData("0.8", "ERAS_Middle_Ages", 10, 0)]
+	[InlineData("0", "ERAS_Industrial_Age", 10, 0)]
+	public void SoldiersWhoCostNoPayAreWelcomeAtPeace(string freeArmy, string era, int places, int expected) {
+		City city = TownOfSix(false);
+		us.eraCivilopediaName = era;
+		(int kept, int free, _) = us.TotalUnitsAllowedUnitsAndSupportCostRaw();
+		us.government.freeUnitsPerTown += kept - free + places;
+		AdvancedTuning.Override("FreeArmy=" + freeArmy);
+		Empire empire = Empire.Refresh(us);
+		Assert.Equal(places, empire.Support.free - empire.Support.total);
+		Assert.Equal(expected, Math.Max(0, Conquest.NeedsOf(empire).attackers - empire.attackers));
+		UnitPrototype archer = Unit("Archer");
+		Assert.Equal(expected > 0, new BuildPlanner.Plan(empire).Rate(empire[city], [archer]).Single().score > 0);
+	}
+
 	// What a rival can build may need a resource, if it has it.
 	[Theory]
 	// Marines and Infantry need Rubber, Guerillas don't.
@@ -2725,14 +2745,18 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		return (neighbour, overseas);
 	}
 
-	// So a civ the army doesn't get to is no victim for it either.
+	// So a civ the army doesn't get to is no victim for it either, unless everyone
+	// at home has been too strong for us for long.
 	[Theory]
-	[InlineData("", false)]
-	[InlineData("HomeOnly=0", true)]
-	public async Task NobodyElsewhereIsAVictimWhileOthersLiveAtHome(string tuning, bool expected) {
+	[InlineData("HomeOnly=0", 0, true)]
+	[InlineData("HomeOnly=1", 20, false)]
+	[InlineData("HomeOnly=2", 5, false)]
+	[InlineData("HomeOnly=2", 20, true)]
+	public async Task NobodyElsewhereIsAVictimWhileOthersLiveAtHome(string tuning, int shutIn, bool expected) {
 		OnTwoLands();
 		Strengthen(third, 60);
 		AdvancedTuning.Override(tuning);
+		Conquest.Restore(us, gameData, new SaveConquest { shutIn = shutIn });
 		for (int turn = 0; turn < 3; ++turn) {
 			await Conquest.PlayTurn(us, gameData);
 			NextTurn();

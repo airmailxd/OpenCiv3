@@ -177,8 +177,6 @@ namespace C7Engine.AI.Advanced {
 			private readonly float commerceWorth;
 			private readonly float freeing;
 			private readonly float landWorth;
-			// The turns until our ship is ready, once it is near (see Spaceship).
-			private readonly int launch;
 			// Not for the techs that bring buildings with culture: with it,
 			// Literature and Construction came before a better government, and we
 			// left Despotism thirty turns late.
@@ -235,7 +233,6 @@ namespace C7Engine.AI.Advanced {
 				commerceWorth = CommerceWorth(player);
 				freeing = (float)AdvancedTuning.Get(player, FreeingKnob);
 				landWorth = LandWorth(player, empire.turn);
-				launch = Spaceship.Launch(empire);
 				FindGrowingBorders();
 				war = WarPlanner.NeedsOf(empire);
 				workersNeeded = WorkersWanted();
@@ -711,7 +708,7 @@ namespace C7Engine.AI.Advanced {
 			private float Rate(CityFacts c, IProducible option, Units units) {
 				(float worth, int wait) = option switch {
 					UnitPrototype unit => Conquest.WorthForArmies(empire, c, unit) is float army ? (army, 0) : units.Worth(unit),
-					Building building => (begun.Contains(building) ? 0 : (Conquest.WorthForArmies(empire, c, building) ?? Worth(c, building)) * InTime(c, building), 0),
+					Building building => (begun.Contains(building) ? 0 : Conquest.WorthForArmies(empire, c, building) ?? Worth(c, building), 0),
 					// Wealth: a gold for every so many shields.
 					_ => (player.ShieldCost(option) * commerceWorth / Math.Max(1, player.rules.ShieldCostPerGold), 0),
 				};
@@ -723,10 +720,6 @@ namespace C7Engine.AI.Advanced {
 				float used = Math.Max(player.ShieldCost(option), c.city.shieldsStored + c.shields * Math.Max(1, turns));
 				return option is Inflow ? InflowRating : worth / Math.Max(1, used) * (float)Math.Pow(.985, turns);
 			}
-
-			// How much of what a building brings over the horizon comes before our
-			// ship is ready: the game is over then.
-			private float InTime(CityFacts c, Building b) => launch == int.MaxValue ? 1 : Math.Clamp((launch - TurnsToBuild(c, b)) / horizon, 0, 1);
 
 			// Wealth comes before what is hardly of use; before more while gold is
 			// what we are short of.

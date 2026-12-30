@@ -361,7 +361,7 @@ namespace C7Engine.AI.Advanced {
 		// defenders. The Standard AI's soldiers come one or two at a time, and
 		// an Archer beats a Spearman in a town once in three.
 		private static (int wanted, bool real) Wanted(CityFacts c) {
-			int n = c.SoldiersNear, least = !IsLastStretch(c) || MatchFor(c) <= 0 ? 0 : c.city.IsCapital() ? LastGuards + 1 : LastGuards;
+			int n = c.SoldiersNear, least = HoldsTheShip(c) ? ShipGuards : 0;
 			if (n > 0) {
 				return (Math.Max(least, Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob)))), true);
 			}
@@ -370,7 +370,7 @@ namespace C7Engine.AI.Advanced {
 				return (Math.Max(least, AtTheFront(c) && c.size >= 3 || c.EnemyDistance <= CloseBy ? 2 : 1), true);
 			}
 			if (MatchFor(c) > 0) {
-				return (Math.Max(least, c.Menace.distance <= CloseBy && c.Menace.might >= 1 ? 2 : 1), true);
+				return (c.Menace.distance <= CloseBy && c.Menace.might >= 1 ? 2 : 1, true);
 			}
 			return (c.BanditsNear >= 3 ? 2 : 1, danger >= .1f);
 		}
@@ -395,17 +395,13 @@ namespace C7Engine.AI.Advanced {
 		// The chance that such a neighbour comes for the city before long, though
 		// no enemy is near yet: as KeepUp says for an army twice as strong as
 		// ours, and less for a smaller one.
-		private static float Brewing(CityFacts c) => Math.Max(AdvancedTuning.Get(c.empire.player, KeepUpKnob), IsLastStretch(c) ? LastDanger : 0) is double most and > 0
-			&& c.Menace.attack >= FastAttack ? (float)most * Math.Clamp(c.Menace.might / 2, .2f, 1) : 0;
+		private static float Brewing(CityFacts c) => AdvancedTuning.Get(c.empire.player, KeepUpKnob) is double most and > 0 && c.Menace.attack >= FastAttack
+			? (float)most * Math.Clamp(c.Menace.might / 2, .2f, 1) : 0;
 
-		// Our ship is nearly ready: all that is left to do is to hold what we have
-		// until then.
-		private static bool IsLastStretch(CityFacts c) => Spaceship.Launch(c.empire) < int.MaxValue;
-
-		// The guards of a city such a neighbour can come for then, one more for the
-		// capital, and the least KeepUp counts for.
-		private const int LastGuards = 3;
-		private const double LastDanger = .6;
+		// The capital once parts of our ship are built or under way: they are all
+		// lost with it, and a person would go straight for it.
+		private static bool HoldsTheShip(CityFacts c) => c.city.IsCapital() && Spaceship.IsBegun(c.empire.player, c.empire.gameData);
+		private const int ShipGuards = 3;
 
 		// The guards that such a town may have as long as they cost no pay: an army
 		// of any use is built in twenty turns, and the neighbour's comes in two. (At
@@ -471,7 +467,7 @@ namespace C7Engine.AI.Advanced {
 		// The chance that an army comes for the city before long. (A person may
 		// come at any time, and by sea.)
 		private static float Danger(CityFacts c) => c.SoldiersNear > 0 ? .9f
-			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach || c.PersonDistance <= CloseBy + 1 ? .3f
+			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach || c.PersonDistance <= CloseBy + 1 || HoldsTheShip(c) ? .3f
 			: Math.Max(c.ShoreDanger, c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob)
 			: c.RivalDistance <= CloseBy + 1 ? .1f : .04f);
 
@@ -494,7 +490,7 @@ namespace C7Engine.AI.Advanced {
 		public static float GapWorth(CityFacts c, int have, int standIns) {
 			float city = 150 + 60 * c.size + (c.city.IsCapital() ? 200 : 0);
 			float danger = Math.Max(Danger(c), Brewing(c));
-			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 || IsLastStretch(c) || have < WantedForNothing(c) ? .35f : .1f)
+			return have > 1 ? danger * city * (AdvancedTuning.Get(c.empire.player, MostKnob) > 4 || HoldsTheShip(c) || have < WantedForNothing(c) ? .35f : .1f)
 				: have > 0 ? danger * city * .35f
 				: standIns > 0 ? Math.Max(c.RivalDistance <= CloseBy + 1 ? (float)AdvancedTuning.Get(c.empire.player, BorderGuardKnob) : FirstGuardWorth / 3, danger * city * .5f)
 				: Math.Max(FirstGuardWorth, danger * city);
