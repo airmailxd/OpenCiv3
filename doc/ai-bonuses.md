@@ -79,3 +79,13 @@ One level higher, on Emperor against Demigod, both count. The same kind of exper
 | 100% | 100% | 41 (85%) | 36 | turn 285 |
 
 A success is a game won or, on a Continents map, the whole home continent conquered. (Measured before the later rules for settlers, trade and scouting.)
+
+On Demigod against Deity, the highest step of the ladder, whole games on 48 maps each, with later versions:
+
+| Shields | Free units | Successes | Games won | Average win |
+|---|---|---|---|---|
+| 50% | 50% | 33 (69%) | 21 | turn 288 |
+| 50% | 50% | 34 (71%), a later version | 23 | turn 279 |
+| 100% | 100% | 42 (88%) | 33 | turn 267 |
+
+Even at 100% it has only the shields and free units of a Standard AI one level below, and no help with growth or research.
