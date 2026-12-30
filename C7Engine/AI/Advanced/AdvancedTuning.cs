@@ -491,18 +491,26 @@ namespace C7Engine.AI.Advanced {
 
 		public static int GetInt(Player player, string name) => (int)Math.Round(Get(player, name));
 
-		// The planners were made and tuned for games at Civ3's own pace. In the
-		// League's game types (MP Tournament, QC, Modern, Future, MDJ), short
-		// and with production accelerated, the older behaviours have more
-		// cities at turn 30 and fight more (measured with
-		// LeagueAiTest.Measure), so there they are kept.
+		// The planners were made and tuned for Civ3's own game, at its own pace.
+		// In the League's game types (MP Tournament, QC, Modern, Future, MDJ),
+		// short and with production accelerated, the older behaviours have
+		// more cities at turn 30 and fight more (measured with
+		// LeagueAiTest.Measure), so there they are kept. So they are in Rising
+		// Tide, and in Kings & Nomads, where those of the planners that worked
+		// there brought nothing (24 maps: 11.1 cities at turn 200 either way,
+		// and 15 civs still alive instead of 19).
 		private static readonly HashSet<string> planners = [
 			BuildPlanner.Switch, ResearchPlanner.Switch, Broker.Switch, GovernmentPlanner.Switch, BudgetPlanner.Switch, CitizenPlanner.Switch,
 			Conquest.Switch, Conquest.SeaSwitch, WorkerPlanner.Switch,
 		];
 
-		public static IEnumerable<string> BehavioursOn(Player player) =>
-			Behaviours.Where(b => Get(player, b) >= .5 && !(player?.rules?.AcceleratedProduction == true && planners.Contains(b)));
+		private static bool PlannersFit(Rules rules) =>
+			rules == null || !(rules.AcceleratedProduction || rules.RisingTide || KingsAndNomadsAI.IsActive(rules));
+
+		public static IEnumerable<string> BehavioursOn(Player player) {
+			bool fit = PlannersFit(player?.rules);
+			return Behaviours.Where(b => Get(player, b) >= .5 && (fit || !planners.Contains(b)));
+		}
 
 		// A value brought into the knob's range, and onto its steps for a
 		// behaviour.

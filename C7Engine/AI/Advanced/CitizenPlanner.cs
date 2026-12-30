@@ -23,7 +23,7 @@ namespace C7Engine.AI.Advanced {
 		public const string ExactKnob = "ExactPlaces";
 
 		public static bool On(Player player) => player != null && !player.isHuman && !player.IsIndependent && player.IsAdvancedAi
-			&& AiExperiments.Has(player, Switch) && !KingsAndNomadsAI.PlaysFor(player);
+			&& AiExperiments.Has(player, Switch);
 
 		// Whether the citizens are placed for the very turn: the shields its
 		// item still takes and the food its box still holds, and no more.

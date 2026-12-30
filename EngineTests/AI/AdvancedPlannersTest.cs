@@ -86,13 +86,21 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	////////////////////////////////////////////////////////////////////////
 	// Which game types
 
-	// The League's fast game types keep the older behaviours: the planners
-	// are made for games at Civ3's own pace.
+	// The League's fast game types, Rising Tide and Kings & Nomads keep the
+	// older behaviours: the planners are made for Civ3's own game, at its own
+	// pace.
 	[Fact]
-	public void ThePlannersLeaveAcceleratedGamesAlone() {
+	public void ThePlannersLeaveOtherKindsOfGameAlone() {
 		Assert.Contains(Conquest.Switch, AdvancedTuning.BehavioursOn(us));
 		Assert.Contains(BuildPlanner.Switch, AdvancedTuning.BehavioursOn(us));
 		int all = AdvancedTuning.BehavioursOn(us).Count();
+		us.rules.RisingTide = true;
+		Assert.Equal(all - 9, AdvancedTuning.BehavioursOn(us).Count());
+		us.rules.RisingTide = false;
+		us.rules.SettlersOnlyInConqueredCities = us.rules.FallenCitiesGoIndependent = true;  // Kings & Nomads
+		Assert.Equal(all - 9, AdvancedTuning.BehavioursOn(us).Count());
+		us.rules.SettlersOnlyInConqueredCities = us.rules.FallenCitiesGoIndependent = false;
+		Assert.Equal(all, AdvancedTuning.BehavioursOn(us).Count());
 		us.rules.AcceleratedProduction = true;
 		Assert.DoesNotContain(Conquest.Switch, AdvancedTuning.BehavioursOn(us));
 		Assert.DoesNotContain(BuildPlanner.Switch, AdvancedTuning.BehavioursOn(us));
@@ -1637,6 +1645,29 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		} else {
 			Assert.True(all > plain + 50);
 		}
+	}
+
+	// In some game types buildings bring gold by themselves: in Eternal War a
+	// Harbor does for each coast tile worked, and a Marketplace doubles it all.
+	[Fact]
+	public void TheGoldABuildingBringsByItselfCounts() {
+		City town = Found(us, Site(), 3);
+		Building fort = Building("Coastal Fortress"), bank = Building("Bank");
+		(bank.increasesTax, bank.doublesBuildingGold) = (false, true);
+		float Worth(Building b) {
+			Empire empire = Empire.Refresh(us);
+			return new BuildPlanner.Plan(empire).WorthOf(empire[town], b);
+		}
+		Assert.Equal((0, 0), (Worth(fort), Worth(bank)));
+		fort.goldPerTurn = 3;
+		float own = Worth(fort);
+		Assert.True(own > 0);
+		town.residents[0].tileWorked = gameData.map.tiles.First(t => t.baseTerrainType.IsCoast);
+		fort.goldPerWorkedCoastTile = 1;
+		Assert.True(Worth(fort) > own);
+		Assert.Equal(0, Worth(bank));
+		town.AddBuilding(fort);
+		Assert.True(Worth(bank) > 0);
 	}
 
 	// A person puts someone cheap near our town, to have him struck by one of our

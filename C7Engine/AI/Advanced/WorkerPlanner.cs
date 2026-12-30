@@ -32,7 +32,7 @@ namespace C7Engine.AI.Advanced {
 		public const string RailNetKnob = "RailNet";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
-			&& BuildPlanner.On(player) && !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
+			&& BuildPlanner.On(player);
 
 		// Whether an enemy could catch a worker of ours there next turn, by
 		// the roads it may use, or out of a city we can't look into (AIThreat

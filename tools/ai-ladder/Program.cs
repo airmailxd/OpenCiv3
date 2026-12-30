@@ -32,6 +32,12 @@ namespace AiLadder;
 //   --water N          60, 70 (default) or 80 percent water
 //   --world NAME       the rules' world size (default Standard)
 //   --civs N           civs in the game (default: the world size's)
+//   --scenario NAME    another game type (GameScenario: EternalWar, Qc, ...),
+//                      under its own rules
+//   --accelerated 0|1  accelerated production off or on, whatever the type's
+//                      rules say
+//   --victory A,B      more victory conditions: Regicide, MassRegicide,
+//                      CityElimination, VictoryLocations, AllowWonderVictory
 //   --turns N          stop after so many turns (default: the turn limit)
 //   --out FILE         append the result, one JSON object, to this file
 //   --state FILE       append every civ's state every --every turns (10)
@@ -122,7 +128,7 @@ public static class Program {
 				return;
 			}
 			lock (writer) {
-				writer.WriteLine($"{EngineStorage.gameData?.turn} {source}: {e.RenderMessage()}");
+				writer.WriteLine($"{EngineStorage.gameData?.turn} {source}: {e.RenderMessage()}{(e.Exception == null ? "" : "\n" + e.Exception)}");
 			}
 		}
 	}
@@ -130,6 +136,7 @@ public static class Program {
 	private sealed class Game {
 		private int seed;
 		private string landform;
+		private GameScenario scenario;
 		private GameData gameData;
 		private List<Player> civs = new();
 		private Player advanced;
@@ -145,12 +152,14 @@ public static class Program {
 		public async Task<Dictionary<string, object>> Play() {
 			seed = Number("seed", 1);
 			landform = Option("map") ?? (seed % 2 == 0 ? "Pangaea" : "Continents");
-			GameMode mode = GameMode.Load(LuaDirectory(), new GameMode.Config("civ3"));
+			scenario = Enum.Parse<GameScenario>(Option("scenario", "None"));
+			GameMode.Config rules = new("civ3");
+			GameMode mode = GameMode.Load(LuaDirectory(), GameSetup.RulesetDirFor(scenario) is string folder ? new("civ3", [], folder) : rules);
 			AdvancedTuning.Override(Option("tuning"));
 			AiBonuses.AdvancedShare = ParseShare(Option("share"));
 
 			bool loaded = Option("load") != null;
-			SaveGame save = loaded ? SaveGame.Load(Option("load"), icon => icon) : NewGame(mode.GetSave());
+			SaveGame save = loaded ? SaveGame.Load(Option("load"), icon => icon) : NewGame(GameSetup.LoadRulesFor(scenario, LuaDirectory(), rules) ?? mode.GetSave());
 			new MsgSetAnimationsEnabled(false).send();
 			EngineStorage.ProcessNextMessageToEngine();
 			await CreateGame.createGame(save, _ => mode.behaviors);
@@ -204,6 +213,7 @@ public static class Program {
 				CountCaptures();
 				LookAbout();
 				CountMade();
+				CheckCities();
 				TryOutWonder(turn);
 				Give(turn);
 				if (Option("golden") == turn.ToString()) {
@@ -234,6 +244,18 @@ public static class Program {
 				WriteSave(savePath);
 			}
 			return Describe();
+		}
+
+		// Every city a civ lists must stand on its tile. One that didn't once
+		// stopped games of Kings & Nomads, up to a hundred turns later.
+		private void CheckCities() {
+			foreach (Player p in gameData.players) {
+				foreach (City c in p.cities) {
+					if (c.location.cityAtTile != c || c.owner != p || !gameData.cities.Contains(c)) {
+						throw new InvalidOperationException($"{p} lists {c} at {c.location}, which is {(c.location.cityAtTile == null ? "gone" : $"{c.location.cityAtTile} of {c.location.cityAtTile.owner}")}");
+					}
+				}
+			}
 		}
 
 		// Where a civ lives, or stands on the first turn.
@@ -354,8 +376,9 @@ public static class Program {
 		}
 
 		private SaveGame NewGame(SaveGame save) {
-			WorldSize size = save.WorldSizes.First(w => string.Equals(w.name, Option("world", "Standard"), StringComparison.OrdinalIgnoreCase));
-			int count = Number("civs", size.numberOfCivs);
+			// (A type with world sizes of its own is played on its middle one.)
+			WorldSize size = save.WorldSizes.Find(w => string.Equals(w.name, Option("world", "Standard"), StringComparison.OrdinalIgnoreCase)) ?? save.WorldSizes[save.WorldSizes.Count / 2];
+			int count = Number("civs", scenario == GameScenario.KingsAndNomads ? GameSetup.KingsAndNomadsCivs(size.numberOfCivs) : size.numberOfCivs);
 			WorldCharacteristics world = new(save) {
 				landform = Enum.Parse<WorldCharacteristics.Landform>(landform),
 				oceanCoverage = Number("water", 70) switch {
@@ -380,8 +403,11 @@ public static class Program {
 			};
 			// A new game's usual victories, and Civ3's turn limit, so that
 			// every game has a winner.
-			VictoryConditions victories = VictoryConditions.NewGameDefaults();
+			VictoryConditions victories = GameSetup.BundledRulesFor(scenario) != null ? save.VictoryConditions : VictoryConditions.NewGameDefaults();
 			victories.UseTurnLimit = true;
+			foreach (string name in Option("victory", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+				(typeof(VictoryConditions).GetProperty(name) ?? throw new ArgumentException($"No victory condition {name}")).SetValue(victories, true);
+			}
 			List<Civilization> playable = save.Civilizations.Where(c => !c.IsIndependent).ToList();
 			new GameSetup {
 				playerCivilization = playable[new Random(seed).Next(playable.Count)],
@@ -389,6 +415,8 @@ public static class Program {
 				worldCharacteristics = world,
 				opponents = Enumerable.Repeat(new SelectedOpponent { isRandom = true }, count - 1).ToList(),
 				victoryConditions = victories,
+				acceleratedProduction = Option("accelerated") is string fast ? fast == "1" : null,
+				scenario = scenario,
 			}.Populate(save);
 			return save;
 		}

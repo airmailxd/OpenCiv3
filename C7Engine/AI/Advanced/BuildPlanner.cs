@@ -55,8 +55,7 @@ namespace C7Engine.AI.Advanced {
 
 		public const string ScienceWorthKnob = "ScienceWorth";
 
-		public static bool On(Player player) => player != null && player.IsAdvancedAi && AiExperiments.Has(player, Switch)
-			&& !TideAI.IsOn() && !KingsAndNomadsAI.PlaysFor(player);
+		public static bool On(Player player) => player != null && player.IsAdvancedAi && AiExperiments.Has(player, Switch);
 
 		// For the ladder's logs: what each city chose from.
 		internal static Action<City, string> onPlanned;
@@ -844,8 +843,9 @@ namespace C7Engine.AI.Advanced {
 				if (b.increasesTax) {
 					gain += .5f * c.commerce * taxes * commerceWorth;
 				}
-				if (b.goldPerTurn > 0) {
-					gain += b.goldPerTurn * commerceWorth;
+				if (b.goldPerTurn > 0 || b.goldPerWorkedCoastTile > 0 || b.doublesBuildingGold) {
+					List<CityBuilding> have = c.city.EffectiveBuildings();
+					gain += (c.city.BuildingGold(new(have) { new CityBuilding { building = b } }) - c.city.BuildingGold(have)) * commerceWorth;
 				}
 				float faces = b.contentFacesInCity - b.unhappyFacesInCity;
 				if (b.increasesLuxuryTrade) {

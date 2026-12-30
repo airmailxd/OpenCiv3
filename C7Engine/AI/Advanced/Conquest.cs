@@ -62,8 +62,7 @@ namespace C7Engine.AI.Advanced {
 		public const string ReadyHealthKnob = "ReadyHealth";
 		public const string GunShareKnob = "GunShare";
 
-		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
-			&& !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
+		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch);
 
 		// The turns for which a civ is left alone when a war is given up.
 		private const int BarTurns = 12;
