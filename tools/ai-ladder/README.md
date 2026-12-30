@@ -77,6 +77,14 @@ own rules, `--accelerated 0` turns its accelerated production off (the Advanced 
 planners only play without it), and `--victory Regicide` adds a victory condition.
 The Advanced AI is made for the normal game, though: that is what counts.
 
+`--like FILE.SAV` plays a game of Civ3 again from its first turn: OpenCiv3 makes the
+same map from the save's seed and settings, tile for tile, with the same civs at the
+same starts and on the same level, and the Advanced AI takes the person's seat. With
+`--share person` it gets nothing that a person doesn't. The save is only read (with the
+rules of the installed Civ3, or `--biq`), and the result says how many tiles differ:
+none, unless somebody made the map by hand. `tools/human-games/GotmReader` tells how
+the person did, turn by turn; `--every 5 --state FILE` tells it of the AI.
+
 The game's window stands still for as long as one step of the AIs takes. With
 `--frames FILE` a game is played as the window does, and the file tells how long
 each turn and its longest frame took. Look there after a change to the planners,
@@ -84,4 +92,7 @@ on the biggest map and with several Advanced AIs: `--world Huge --field Advanced
 
 The options are listed at the top of `Program.cs`. For a closer look at a run,
 `timeline.py DIR SEED` prints one game turn by turn, and `economy.py DIR ...`
-compares what the civs make.
+compares what the civs make. `--habits FILE` tells how the Advanced AI does some
+things that people notice when they play against it: what its workers' turns go
+into, what the towns with Barracks build, how well the outer towns are built up,
+and which towns have guards though nobody could reach them.

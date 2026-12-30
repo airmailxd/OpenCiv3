@@ -49,6 +49,12 @@ namespace AiLadder;
 //                      what errand, every turn
 //   --workers FILE     append how many of its workers were at work, on their
 //                      way or idle, every turn
+//   --habits FILE      append how it does what the project owner found wanting
+//                      in games against it: irrigation that brings nothing,
+//                      towns with Barracks at work on siege engines, ships on
+//                      lakes, how well the corrupt towns are built up, sites
+//                      beside fresh water, and guards where no one can come (see
+//                      LogHabits)
 //   --fights FILE      append every fight the Advanced civ has with another
 //   --threats FILE     append the soldiers it sees near its cities of civs at
 //                      peace with it, and who plots a war on it, every turn
@@ -68,7 +74,15 @@ namespace AiLadder;
 //                      the rules it has against people hold (see
 //                      Empire.AmongPeople)
 //   --share SPEC       its share of its level's bonuses, "production=50,
-//                      support=50,start=100,research=human" (or regent)
+//                      support=50,start=100,research=human" (or regent);
+//                      "rules=human": content citizens, corruption, huts and so
+//                      on as for a person, and "person": all of that and no
+//                      bonus at all
+//   --like FILE        play a game of Civ3 again from its first turn, from any
+//                      save of it: the same map, civs, starts and level, with
+//                      the Advanced AI in the person's seat (see Civ3Game)
+//   --biq FILE         Civ3's rules, to read the save with (default: the
+//                      installed game's conquests.biq)
 //   --gift T:LIST      what things are worth: at turn T it gets a list such as
 //                      "Swordsman*10,Library*4,gold*600,tech*1,contacts"
 //                      (see Give)
@@ -141,6 +155,7 @@ public static class Program {
 	private sealed class Game {
 		private int seed;
 		private string landform;
+		private Civ3Game like;
 		private GameScenario scenario;
 		private GameData gameData;
 		private List<Player> civs = new();
@@ -155,6 +170,13 @@ public static class Program {
 		private int home = -1, homeCleared = -1, homeFirst = -1;
 
 		public async Task<Dictionary<string, object>> Play() {
+			if (Option("like") is string played) {
+				like = new Civ3Game(played, Option("biq") ?? Path.Combine(QueryCiv3.Civ3Location.GetCiv3Path(), "Conquests", "conquests.biq"));
+				options["seed"] = like.Seed.ToString();
+				options.TryAdd("standard", like.Level);
+				options.TryAdd("advanced", like.Level);
+				options["map"] = like.Landform;
+			}
 			seed = Number("seed", 1);
 			landform = Option("map") ?? (seed % 2 == 0 ? "Pangaea" : "Continents");
 			scenario = Enum.Parse<GameScenario>(Option("scenario", "None"));
@@ -177,7 +199,7 @@ public static class Program {
 				gameData.random = new GameRandom(seed + 1000003 * dice);
 			}
 			civs = gameData.players.Where(p => !p.IsIndependent).ToList();
-			advanced = loaded && civs.Count(p => p.aiType == AiType.Advanced) == 1 ? civs.Find(p => p.aiType == AiType.Advanced) : civs[seed / 2 % civs.Count];
+			advanced = loaded && civs.Count(p => p.aiType == AiType.Advanced) == 1 ? civs.Find(p => p.aiType == AiType.Advanced) : civs[like != null ? 0 : seed / 2 % civs.Count];
 			foreach (Player p in civs) {
 				p.isHuman = false;
 				// (The Advanced civ is saved as a person's, see WriteSave, and a
@@ -230,6 +252,7 @@ public static class Program {
 				LogSettlers();
 				LogSoldiers();
 				LogWorkers();
+				LogHabits(turn % every == 0 || gameData.gameOver);
 				LogThreats();
 				LogFrames();
 				CheckWork(turn);
@@ -378,6 +401,8 @@ public static class Program {
 					"support" => share with { Support = int.Parse(kv[1]) },
 					"start" => share with { StartUnits = int.Parse(kv[1]) },
 					"research" => share with { HumanResearch = kv[1] == "human" },
+					"rules" => share with { PersonsRules = kv[1] == "human" },
+					"person" => new AiBonuses.Share { Production = 0, Support = 0, StartUnits = 0, HumanResearch = true, PersonsRules = true },
 					_ => throw new ArgumentException($"Unknown share {part}"),
 				};
 			}
@@ -385,6 +410,10 @@ public static class Program {
 		}
 
 		private SaveGame NewGame(SaveGame save) {
+			if (like != null) {
+				like.SetUp(save, Level(save.Difficulties, Option("standard")));
+				return save;
+			}
 			// (A type with world sizes of its own is played on its middle one.)
 			WorldSize size = save.WorldSizes.Find(w => string.Equals(w.name, Option("world", "Standard"), StringComparison.OrdinalIgnoreCase)) ?? save.WorldSizes[save.WorldSizes.Count / 2];
 			int count = Number("civs", scenario == GameScenario.KingsAndNomads ? GameSetup.KingsAndNomadsCivs(size.numberOfCivs) : size.numberOfCivs);
@@ -751,11 +780,15 @@ public static class Program {
 				return;
 			}
 			List<string> rows = new();
+			Dictionary<Player, int> landTiles = gameData.map.tiles.Where(t => t.IsLand() && t.OwningPlayer() != null).GroupBy(t => t.OwningPlayer()).ToDictionary(g => g.Key, g => g.Count());
 			foreach (Player p in civs) {
 				Dictionary<string, object> row = C7Engine.PlayLog.PlayerStateRow.Build(gameData, p, civs, seed, seed, "ladder", gameData.turn, p == advanced);
 				(float land, float population) = Domination(p);
 				row["landPct"] = Math.Round(land, 1);
 				row["popPct"] = Math.Round(population, 1);
+				// (Counted as tools/human-games/GotmReader counts them in a save.)
+				row["land"] = landTiles.GetValueOrDefault(p);
+				row["soldiers"] = p.units.Count(u => !u.unitType.IsSeaUnit() && !u.unitType.isWorker && !u.unitType.isSettler && u.unitType.attack + u.unitType.defense + u.unitType.bombard > 0);
 				row["captured"] = captured[p];
 				row["lost"] = lost[p];
 				row["kills"] = kills[p];
@@ -999,7 +1032,163 @@ public static class Program {
 				["turn"] = gameData.turn,
 				["own"] = own,
 				["others"] = others,
+				// Each of them: where it is, what it does and the turns left of it, what
+				// it has set out to do, and what is on its tile.
+				["each"] = advanced.units.Where(u => u.unitType.isWorker && u.location != null && u.location != Tile.NONE).Select(u => new[] {
+					u.id.ToString(), $"{u.location.XCoordinate},{u.location.YCoordinate}", u.WorkerJob == null ? "-" : $"{u.WorkerJob.Name} {u.TurnsToCompleteTerraform(u.WorkerJob)}", (u.currentAI as WorkerAI)?.SummarizePlan() ?? u.currentAI?.GetType().Name ?? "-",
+					$"{(u.location.HasCity() ? "c" : "")}{(u.location.HasRoad() ? "r" : "")}{(u.location.HasIrrigation() ? "i" : "")}{(u.location.overlays.ImprovementAtLayer(TerrainImprovement.Layer.ResourceDevelopment)?.key == Tile.TileOverlays.MINE ? "m" : "")}{(u.location.personWorkingTile != null ? "w" : "")}",
+				}).ToList(),
 			}) + "\n");
+		}
+
+		// What the project owner asked about after games against it (2026-12-30),
+		// for --habits: a line every --every turns. The sums are over all turns so
+		// far.
+		private readonly SortedDictionary<string, double> habits = new();
+		private readonly HashSet<ID> sited = new();
+		private readonly Dictionary<ID, Tile> workersAt = new();
+		private readonly HashSet<Tile> trodden = new();
+		private readonly HashSet<ID> working = new();
+		private const float CoreKeeps = .7f;
+		private static readonly float[] KeptBands = [.35f, .6f, .8f, 2];
+
+		private void LogHabits(bool now) {
+			if (Option("habits") is not string path) {
+				return;
+			}
+			void Sum(string key, double value) => habits[key] = Math.Round(habits.GetValueOrDefault(key) + value, 1);
+			TerrainImprovement irrigation = gameData.terrainImprovements.Find(i => i.key == Tile.TileOverlays.IRRIGATION);
+			bool third = advanced.government?.hasTilePenalty == true;
+			int Fed(int food) => third && food > 2 ? food - 1 : food;
+			// Whether the tile gives no food more for being irrigated, as things are.
+			bool Idle(Tile t) {
+				int with = t.FoodYield(advanced).baseYield + (t.HasIrrigation() ? 0 : irrigation.GetYieldBonus(t.overlayTerrainType, Tile.YieldType.Food));
+				return Fed(with) <= Fed(with - irrigation.GetYieldBonus(t.overlayTerrainType, Tile.YieldType.Food));
+			}
+			// The turns workers spent on irrigation, and of those the ones that brought
+			// nothing yet; and the turns they walked, ended where another had been
+			// and still no road is, or did nothing at all.
+			trodden.RemoveWhere(t => t.HasRoad() || t.HasCity());
+			Dictionary<ID, Tile> stood = new(workersAt);
+			workersAt.Clear();
+			foreach (MapUnit u in advanced.units.Where(u => u.unitType.isWorker && u.location != null && u.location != Tile.NONE)) {
+				workersAt[u.id] = u.location;
+				bool walked = stood.TryGetValue(u.id, out Tile before) && before != u.location;
+				if (walked && u.location.IsLand() && !u.location.HasRoad() && !u.location.HasCity() && !trodden.Add(u.location)) {
+					Sum("walkTwice", 1);
+				}
+				// (Tiles our citizens work that it left without a road, or as they were.)
+				if (walked && before.personWorkingTile?.city?.owner == advanced && before.IsLand() && !before.unitsOnTile.Exists(o => o.owner == advanced && o.WorkerJob != null)) {
+					Sum("leftRoadless", before.HasRoad() ? 0 : 1);
+					Sum("leftAsItWas", before.HasIrrigation() || before.overlays.ImprovementAtLayer(TerrainImprovement.Layer.ResourceDevelopment) != null || Idle(before) && !before.overlayTerrainType.IsHilly ? 0 : 1);
+				}
+				// (Who has just finished a job has worked too.)
+				bool worked = working.Contains(u.id);
+				if (u.WorkerJob == null) {
+					working.Remove(u.id);
+					Sum(walked ? "walk" : worked ? "work" : u.IsLoaded() ? "sail" : "idle", 1);
+					continue;
+				}
+				working.Add(u.id);
+				Sum("work", 1);
+				if (u.WorkerJob.Improvement == irrigation) {
+					Sum("workIrrigating", 1);
+					Sum("workIrrigatingIdle", Idle(u.location) ? 1 : 0);
+				}
+			}
+			// The shields that went into each kind of thing, in towns with Barracks and
+			// without, and into ships where there is only a lake.
+			Empire empire = Empire.Of(advanced);
+			foreach (CityFacts c in empire.cities) {
+				string kind = c.city.itemBeingProduced switch {
+					UnitPrototype { isWorker: true } => "worker",
+					UnitPrototype { isSettler: true } => "settler",
+					UnitPrototype u when u.IsSeaUnit() => c.city.location.NeighborsOcean() ? "ship" : "lakeship",
+					UnitPrototype u when Empire.IsSiege(u) => "gun",
+					UnitPrototype u when Empire.IsAttacker(u) => "attacker",
+					UnitPrototype => "guard",
+					Building => "building",
+					_ => "wealth",
+				};
+				Sum($"{kind}{(c.Has(b => b.providesVeteranGroundUnits) ? "Barracks" : "")}", c.shields);
+				// And in the productive core and outside of it.
+				Sum($"{kind}{(c.kept >= CoreKeeps ? "Core" : "Outer")}", c.shields);
+				// Where our own settlers put a town: beside fresh water, or a step from a
+				// place that has some.
+				if (sited.Add(c.city.id) && c.city.capturedFrom == null && c.city.owner == advanced) {
+					static bool Fresh(Tile t) => t.BordersRiver() || t.NeighborsFreshWater();
+					bool Open(Tile t) => t != Tile.NONE && t.IsLand() && t.IsAllowCities() && Fresh(t) && (t.OwningPlayer() == null || t.OwningPlayer() == advanced)
+						&& gameData.cities.TrueForAll(o => o == c.city || o.location.DistanceTo(t) > 2);
+					Tile at = c.city.location;
+					string water = Fresh(at) ? "Fresh" : at.neighbors.Values.Any(Open) ? "StepFromFresh" : "Dry";
+					Sum("sited" + water, 1);
+					if (at.baseTerrainType.Key == "desert") {
+						Sum("sitedDesert" + water, 1);
+					}
+				}
+			}
+			if (!now) {
+				return;
+			}
+			Dictionary<string, object> row = new() { ["seed"] = seed, ["turn"] = gameData.turn, ["government"] = advanced.government?.name, ["towns"] = empire.cities.Count };
+			foreach ((string key, double value) in habits) {
+				row[key] = value;
+			}
+			List<Tile> land = gameData.map.tiles.Where(t => t.OwningPlayer() == advanced && t.IsLand()).ToList();
+			row["irrigated"] = land.Count(t => t.HasIrrigation());
+			row["irrigatedIdle"] = land.Count(t => t.HasIrrigation() && Idle(t));
+			row["mines"] = land.Count(t => t.overlays.ImprovementAtLayer(TerrainImprovement.Layer.ResourceDevelopment)?.key == Tile.TileOverlays.MINE);
+			// How the towns are built up, by the share of what they make that they keep.
+			row["bands"] = KeptBands.Select((most, i) => {
+				List<CityFacts> towns = empire.cities.Where(c => c.kept < most && (i == 0 || c.kept >= KeptBands[i - 1])).ToList();
+				List<Tile> worked = towns.SelectMany(c => c.city.residents.Where(r => r.tileWorked != null && r.tileWorked != Tile.NONE && r.tileWorked.IsLand()).Select(r => r.tileWorked)).ToList();
+				return new Dictionary<string, object> {
+					["towns"] = towns.Count,
+					["citizens"] = towns.Sum(c => c.size),
+					["cap"] = towns.Sum(c => Math.Min(c.cap, 20)),
+					["full"] = towns.Count(c => c.size >= c.cap),
+					["worked"] = worked.Count,
+					["mined"] = worked.Count(t => t.overlays.ImprovementAtLayer(TerrainImprovement.Layer.ResourceDevelopment)?.key == Tile.TileOverlays.MINE),
+					["irrigated"] = worked.Count(t => t.HasIrrigation()),
+					["roads"] = worked.Count(t => t.HasRoad()),
+					["food"] = towns.Sum(c => c.food),
+					["shields"] = towns.Sum(c => c.shields),
+					["commerce"] = towns.Sum(c => c.commerce),
+					["specialists"] = towns.Sum(c => c.city.residents.Count(r => !r.citizenType.IsDefaultCitizen)),
+					["buildings"] = towns.Sum(c => c.city.constructed_buildings.Count),
+				};
+			}).ToList();
+			// The guards by the turns a soldier would need to the town: one, two, three
+			// and more, on the coast and inland.
+			Garrisons.Reach reach = Garrisons.Reach.Of(advanced);
+			row["reach"] = empire.cities.GroupBy(c => $"{Math.Min(3, reach.TurnsTo(c.city))}{(c.city.location.NeighborsOcean() ? "coast" : "")}").OrderBy(g => g.Key)
+				.ToDictionary(g => g.Key, g => new[] { g.Count(), g.Sum(c => c.Guards), g.Count(c => c.Guards == 0) });
+			// Of the towns deep in its land: why some have a guard all the same.
+			List<CityFacts> deep = empire.cities.Where(c => Garrisons.IsDeep(empire, c.city.location)).ToList();
+			double Flips(CityFacts c) => CultureFlip.ChanceUnguarded(gameData, c.city);
+			List<CityFacts> loyal = deep.Where(c => !c.city.IsCapital() && !c.city.IsInResistance && Flips(c) <= 0).ToList();
+			row["deep"] = new Dictionary<string, double> {
+				["towns"] = deep.Count,
+				["bare"] = deep.Count(c => c.Guards == 0),
+				["resist"] = deep.Count(c => c.city.IsInResistance),
+				["mayFlip"] = deep.Count(c => Flips(c) > 0),
+				["flipChance"] = Math.Round(deep.Sum(Flips), 4),
+				["mayFlipGuards"] = deep.Where(c => Flips(c) > 0).Sum(c => c.Guards),
+				["loyal"] = loyal.Count,
+				["loyalBare"] = loyal.Count(c => c.Guards == 0),
+				["loyalPosted"] = loyal.Count(c => c.city.location.unitsOnTile.Exists(u => u.owner == advanced && Garrisons.HasPost(u))),
+				["loyalGuards"] = loyal.Sum(c => c.Guards),
+				["loyalAttackers"] = loyal.Sum(c => c.city.location.unitsOnTile.Count(u => u.owner == advanced && Empire.IsAttacker(u.unitType))),
+				["loyalDefenders"] = loyal.Sum(c => c.city.location.unitsOnTile.Count(u => u.owner == advanced && !Empire.IsAttacker(u.unitType) && Empire.IsDefender(u.unitType))),
+				["loyalPolice"] = advanced.government.militaryPoliceLimit > 0 ? loyal.Count(c => c.Guards > 0) : 0,
+			};
+			row["speed"] = empire.cities.Select(c => reach.Speed(c.city.location.continent)).DefaultIfEmpty(0).Max();
+			row["barracks"] = empire.cities.Count(c => c.Has(b => b.providesVeteranGroundUnits));
+			row["lakeships"] = advanced.units.Count(u => u.IsWaterUnit() && u.location != null && (u.location.IsWater() ? u.location.isFreshWater : !u.location.NeighborsOcean()));
+			row["support"] = advanced.TotalUnitsAllowedUnitsAndSupportCost().Item3;
+			row["units"] = advanced.units.Count;
+			row["workers"] = empire.workers;
+			File.AppendAllText(path, JsonSerializer.Serialize(row) + "\n");
 		}
 
 		// The attackers of civs at peace with the Advanced civ that it sees near
@@ -1149,6 +1338,11 @@ public static class Program {
 				["tuning"] = Option("tuning", ""),
 				["share"] = AiBonuses.AdvancedShare.ToString(),
 			};
+			if (like != null) {
+				result["like"] = Path.GetFileName(Option("like"));
+				result["likeTurn"] = like.Turn;
+				result["tilesThatDiffer"] = like.TilesThatDiffer;
+			}
 			if (gameData == null || advanced == null) {
 				return result;
 			}
