@@ -53,11 +53,6 @@ namespace C7Engine.AI.Advanced {
 			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : worth;
 		}
 
-		// How many more soldiers we could keep in a war.
-		public static int MoreSoldiers(Player player) => Math.Max(0, Plan.Affordable(Empire.Of(player), WarArmyShareKnob));
-		// And at peace.
-		public static int MoreAtPeace(Empire empire) => Plan.Affordable(empire, ArmyShareKnob);
-
 		public const string LateHorizonKnob = "LateHorizon";
 		public const string ScienceWorthKnob = "ScienceWorth";
 
@@ -350,20 +345,16 @@ namespace C7Engine.AI.Advanced {
 			}
 
 			private void CountSoldiers() {
-				soldiersAffordable = Affordable(empire, war.urgency >= WarPlanner.Urgency.Preparing ? WarArmyShareKnob : ArmyShareKnob);
-				freeUnits = empire.Support.free - empire.Support.total;
+				// As many more as we can keep if so much of our trade may go into
+				// their pay.
+				(int total, int free, _) = empire.Support;
+				double share = AdvancedTuning.Get(player, war.urgency >= WarPlanner.Urgency.Preparing ? WarArmyShareKnob : ArmyShareKnob);
+				soldiersAffordable = free + (int)(empire.cities.Sum(c => c.commerce) * share / Math.Max(1, player.government?.unitCost ?? 1)) - total;
+				freeUnits = free - total;
 				// Attackers who stand in for guards aren't with the army.
 				int posted = player.units.Count(u => Empire.IsAttacker(u.unitType) && Garrisons.HasPost(u));
 				attackersWanted = Math.Max(0, war.attackers - empire.attackers + posted);
 				siegeWanted = Math.Max(0, war.siege - empire.siege);
-			}
-
-			// How many more units we can keep if so much of our trade may go into
-			// their pay.
-			internal static int Affordable(Empire empire, string share) {
-				(int total, int free, int cost) = empire.Support;
-				int perUnit = Math.Max(1, empire.player.government?.unitCost ?? 1);
-				return free + (int)(empire.cities.Sum(c => c.commerce) * AdvancedTuning.Get(empire.player, share) / perUnit) - total;
 			}
 
 			// What keeping one more unit costs over the horizon, in shields. The

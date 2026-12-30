@@ -56,7 +56,6 @@ namespace C7Engine.AI.Advanced {
 				homing = Ids(s.homing),
 				watch = Ids(s.watch),
 				next = s.next?.id,
-				prey = s.prey.Select(p => p.id).ToList(),
 				idle = s.idle,
 				idleLately = s.idleLately,
 				lookedOverseas = s.lookedOverseas,
@@ -70,7 +69,7 @@ namespace C7Engine.AI.Advanced {
 					strengths = x.Value.defenders.Select(d => d.strength).ToList(),
 					hitPoints = x.Value.defenders.Select(d => d.hp).ToList(),
 				}).ToList(),
-				armies = s.armies.Select(a => new SaveArmies { turn = a.turn, strength = ById(a.strength), made = ById(a.made) }).ToList(),
+				armies = s.armies.Select(a => new SaveArmies { turn = a.turn, strength = ById(a.strength) }).ToList(),
 				rally = s.rally.Where(x => Stands(x.Value)).Select(x => new SaveRally { land = x.Key.land, wheels = x.Key.wheels, city = x.Value.id }).ToList(),
 				shipyards = s.shipyards.Where(Stands).Select(c => c.id).ToList(),
 			};
@@ -132,7 +131,6 @@ namespace C7Engine.AI.Advanced {
 			s.homing.AddRange(Members(saved.homing));
 			s.watch.UnionWith((saved.watch ?? []).Select(id => ours.GetValueOrDefault(id.ToString())).Where(u => u != null));
 			(s.next, s.idle, s.idleLately, s.lookedOverseas) = (Civ(saved.next), saved.idle, saved.idleLately, saved.lookedOverseas);
-			s.prey.AddRange((saved.prey ?? []).Select(Civ).Where(p => p != null));
 			Take(s.barredUntil, saved.barredUntil, civs);
 			Take(s.noWayUntil, saved.noWayUntil, cities);
 			Take(s.raised, saved.raised, ours);
@@ -143,8 +141,7 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			foreach (SaveArmies a in saved.armies ?? []) {
-				Dictionary<Player, float> ByCiv(Dictionary<string, float> of) => (of ?? []).Where(x => civs.ContainsKey(x.Key)).ToDictionary(x => civs[x.Key], x => x.Value);
-				s.armies.Add((a.turn, ByCiv(a.strength), ByCiv(a.made)));
+				s.armies.Add((a.turn, (a.strength ?? []).Where(x => civs.ContainsKey(x.Key)).ToDictionary(x => civs[x.Key], x => x.Value)));
 			}
 			foreach (SaveRally r in saved.rally ?? []) {
 				if (Town(r.city) is City city) {

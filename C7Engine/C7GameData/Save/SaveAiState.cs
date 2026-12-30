@@ -50,16 +50,14 @@ namespace C7GameData.Save {
 		// The soldiers with no target, the empty ships on their way home, and
 		// those who guard a town for the night.
 		public List<ID> pool = new(), homing = new(), watch = new();
-		// The civ to conquer after those it fights, and all it could turn on then.
+		// The civ to conquer after those it fights.
 		public ID next;
-		public List<ID> prey = new();
 		public int idle, idleLately, lookedOverseas;
 		// Until when civs are left alone, and cities no way leads to; since when
 		// armies have waited for more soldiers, and ships in port.
 		public Dictionary<string, int> barredUntil = new(), noWayUntil = new(), raised = new(), inPortSince = new();
-		// The garrisons it has seen, how strong the armies were and what the
-		// cities made, the cities its soldiers gather in and those that build its
-		// ships.
+		// The garrisons it has seen, how strong the armies were, the cities its
+		// soldiers gather in and those that build its ships.
 		public List<SaveGarrison> seen = new();
 		public List<SaveArmies> armies = new();
 		public List<SaveRally> rally = new();
@@ -102,7 +100,7 @@ namespace C7GameData.Save {
 
 	public class SaveArmies {
 		public int turn;
-		public Dictionary<string, float> strength = new(), made = new();
+		public Dictionary<string, float> strength = new();
 	}
 
 	public class SaveRally {

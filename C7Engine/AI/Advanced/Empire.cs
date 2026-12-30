@@ -395,10 +395,6 @@ namespace C7Engine.AI.Advanced {
 		// The city as the citizens' planner sees it.
 		public CityModel Model => model ??= new CityModel(empire.gameData, city);
 
-		private bool? interior;
-		// Far from any rival's land and cities (see LeanGarrison).
-		public bool Interior => interior ??= LeanGarrison.IsInterior(empire.player, city);
-
 		private bool? enemyNear;
 		public bool EnemyNear => enemyNear ??= LeanGarrison.EnemyNear(empire.player, city);
 
@@ -478,10 +474,9 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		private (int enemy, int rival, int person, int stranger, float might)? distances;
-		// How far the nearest city is of a civ at war with us (or with a stronger
-		// army than ours that we mean to attack: see Conquest.BracesFor), of any
-		// other civ, and of a person at peace with us who could attack, on this
-		// landmass and known to us.
+		// How far the nearest city is of a civ at war with us, of any other civ,
+		// and of a person at peace with us who could attack, on this landmass and
+		// known to us.
 		public int EnemyDistance => (distances ??= FindDistances()).enemy;
 		public int RivalDistance => (distances ??= FindDistances()).rival;
 		public int PersonDistance => (distances ??= FindDistances()).person;
@@ -498,7 +493,7 @@ namespace C7Engine.AI.Advanced {
 			int enemy = int.MaxValue, rival = int.MaxValue, person = int.MaxValue, stranger = int.MaxValue;
 			float might = 0;
 			foreach (Player p in empire.Rivals) {
-				bool atWar = PlayerRelationship.AtWar(empire.player, p) || Conquest.BracesFor(empire.player, p);
+				bool atWar = PlayerRelationship.AtWar(empire.player, p);
 				foreach (City theirs in p.cities) {
 					if (theirs.location.continent != city.location.continent || !AIFogOfWar.KnowsTile(empire.player, theirs.location)) {
 						continue;
@@ -519,32 +514,26 @@ namespace C7Engine.AI.Advanced {
 			return (enemy, rival, person, stranger, might);
 		}
 
-		private (int distance, float might, int attack, bool person)? menace;
-		// The civs with a city so near on this landmass that their soldiers could
-		// be here a few turns after they declare war, if their army is no smaller
-		// than half of ours: how far the nearest of their cities is, how strong the
-		// strongest army is beside ours, the attack of the best soldiers they can
-		// build, and whether a person is among them, who needs no such army to
-		// find out which cities are held badly. (An alliance keeps none of them
-		// away for longer than its twenty turns.)
-		public (int distance, float might, int attack, bool person) Menace => menace ??= FindMenace();
+		private (int distance, float might, int attack)? menace;
+		// The people with a city so near on this landmass that their soldiers could
+		// be here a few turns after they declare war: how far the nearest of their
+		// cities is, how strong the strongest army is beside ours, and the attack
+		// of the best soldiers they can build. (An alliance keeps none of them away
+		// for longer than its twenty turns.)
+		public (int distance, float might, int attack) Menace => menace ??= FindMenace();
 
 		private const int MenaceReach = 16;
 
-		private (int, float, int, bool) FindMenace() {
-			(int distance, float might, int attack, bool person) = (int.MaxValue, 0, 0, false);
-			foreach (Player p in empire.Rivals) {
-				float theirs = empire.MightOf(p);
-				if (theirs < Empire.AMatch && !Empire.IsPerson(p) || empire.gameData.AreInLockedPeace(p, empire.player)) {
-					continue;
-				}
+		private (int, float, int) FindMenace() {
+			(int distance, float might, int attack) = (int.MaxValue, 0, 0);
+			foreach (Player p in empire.Rivals.Where(p => Empire.IsPerson(p) && !empire.gameData.AreInLockedPeace(p, empire.player))) {
 				int nearest = p.cities.Where(c => c.location.continent == city.location.continent && AIFogOfWar.KnowsTile(empire.player, c.location))
 					.Select(c => c.location.DistanceTo(city.location)).DefaultIfEmpty(int.MaxValue).Min();
 				if (nearest <= MenaceReach) {
-					(distance, might, attack, person) = (Math.Min(distance, nearest), Math.Max(might, theirs), Math.Max(attack, empire.AttackOf(p)), person || Empire.IsPerson(p));
+					(distance, might, attack) = (Math.Min(distance, nearest), Math.Max(might, empire.MightOf(p)), Math.Max(attack, empire.AttackOf(p)));
 				}
 			}
-			return (distance, might, attack, person);
+			return (distance, might, attack);
 		}
 
 		private int? guards;
@@ -589,10 +578,5 @@ namespace C7Engine.AI.Advanced {
 			int centre = city.location.FoodYield(city).yield;
 			return centre + foods.Take(size).Sum() - size * City.FoodPerCitizen(empire.gameData.rules);
 		}
-
-		private int? freeTiles;
-		// Tiles a further citizen could work and feed itself, or nearly.
-		public int FreeTiles => freeTiles ??= city.GetWorkableTiles().Count(t => t.cityAtTile == null && t.personWorkingTile == null
-			&& t.FoodYield(city).yield + t.ProductionYield(city).yield >= 2);
 	}
 }
