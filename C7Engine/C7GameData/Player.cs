@@ -1855,6 +1855,11 @@ namespace C7GameData {
 		public void HandleCityUpdates(GameData gameData) {
 			// A copy, since a city may starve to nothing on the way.
 			foreach (City c in cities.ToList()) {
+				// (With a King in it, that takes all the others along.)
+				if (!cities.Contains(c)) {
+					continue;
+				}
+
 				// Barbarian cities (only a scenario can give barbarians one)
 				// build nothing and gain no culture: in Debug mode "The
 				// Barbarian city was not able to build anything (no buildings

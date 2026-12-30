@@ -457,9 +457,11 @@ namespace C7Engine {
 					}
 				}
 			} else {
-				foreach (MapUnit unit in oldOwnersUnits) {
-					gameData.CaptureUnit(unit, newOwner);
-				}
+				gameData.WithoutFalling(oldOwner, () => {
+					foreach (MapUnit unit in oldOwnersUnits) {
+						gameData.CaptureUnit(unit, newOwner);
+					}
+				});
 			}
 
 			foreach (CityBuilding cb in city.constructed_buildings.ToList()) {
@@ -488,21 +490,23 @@ namespace C7Engine {
 			gameData.InvalidateCachedTradeNetwork();
 
 			if (viaDeal) {
-				// Those carrying others first, so they take them along.
-				foreach (MapUnit unit in oldOwnersUnits.OrderBy(u => destinations.ContainsKey(u) ? 0 : 1)) {
-					// Units carried away with another are already gone.
-					if (unit.location != tile) {
-						continue;
+				gameData.WithoutFalling(oldOwner, () => {
+					// Those carrying others first, so they take them along.
+					foreach (MapUnit unit in oldOwnersUnits.OrderBy(u => destinations.ContainsKey(u) ? 0 : 1)) {
+						// Units carried away with another are already gone.
+						if (unit.location != tile) {
+							continue;
+						}
+						if (!destinations.TryGetValue(unit, out City destination)) {
+							destination = unit.FindNearestOwnCity(except: city);
+						}
+						if (destination != null && destination.owner == oldOwner) {
+							unit.WithdrawToCity(destination);
+						} else if (!unit.WithdrawToNearestFreeTile()) {
+							gameData.RemoveUnit(unit);
+						}
 					}
-					if (!destinations.TryGetValue(unit, out City destination)) {
-						destination = unit.FindNearestOwnCity(except: city);
-					}
-					if (destination != null && destination.owner == oldOwner) {
-						unit.WithdrawToCity(destination);
-					} else if (!unit.WithdrawToNearestFreeTile()) {
-						gameData.RemoveUnit(unit);
-					}
-				}
+				});
 			}
 
 			city.SetItemBeingProduced(ChooseProducible.Choose(city, newOwner));

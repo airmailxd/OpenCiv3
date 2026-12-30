@@ -405,6 +405,48 @@ public class KingsAndNomadsScenarioTest {
 		Assert.Contains(city, gameData.cities);
 	}
 
+	// A city that defects with its owner's King in it is the new owner's, also
+	// where it would be disbanded with its fallen civ, so near a city-state.
+	[Fact]
+	public void ACityThatDefectsWithTheKingInItIsTheNewOwners() {
+		(_, C7GameData.GameData gameData) = NewGame(3);
+		EngineStorage.InitializeGameDataForTests(gameData);
+		Player independents = gameData.players.Single(p => p.isCityStates);
+		List<Player> civs = gameData.players.Where(p => !p.IsIndependent).ToList();
+		City cityState = independents.cities[0];
+		Tile near = gameData.map.tiles.First(t => t.IsAllowCities() && !t.HasCity() && t.unitsOnTile.Count == 0
+			&& t.DistanceTo(cityState.location) == 3 && CityStates.WouldTouch(t, cityState.location));
+		City city = CityInteractions.BuildCity(near, civs[0], "Rebel");
+		MapUnit king = civs[0].units.Single(u => u.unitType.isKing);
+		king.location.unitsOnTile.Remove(king);
+		king.location = near;
+		near.unitsOnTile.Add(king);
+
+		CultureFlip.Flip(gameData, city, civs[1]);
+
+		Assert.True(civs[0].defeated);
+		Assert.Equal(civs[1], Assert.Single(gameData.players, p => p.cities.Contains(city)));
+		Assert.Equal(civs[1], city.owner);
+		Assert.Same(city, near.cityAtTile);
+		Assert.NotEmpty(city.residents);
+	}
+
+	// An independent city with every building it may have has only Wealth left.
+	// It makes that rather than nothing: the game couldn't be saved any more.
+	[Fact]
+	public void AnIndependentCityWithNothingLeftToBuildCanBeSaved() {
+		(_, C7GameData.GameData gameData) = NewGame(3);
+		EngineStorage.InitializeGameDataForTests(gameData);
+		Player independents = gameData.players.Single(p => p.isCityStates);
+		City city = independents.cities[0];
+		foreach (Building building in city.ListProductionOptions(gameData).OfType<Building>().ToList()) {
+			city.AddBuilding(building);
+		}
+		city.SetItemBeingProduced(ChooseProducible.Choose(city, independents));
+		Assert.Equal("Wealth", city.itemBeingProduced?.name);
+		Assert.Contains(SaveGame.FromGameData(gameData).Cities, c => c.id == city.id && c.producible == "Wealth");
+	}
+
 	// A fallen civ's cities become city-states only where their nine tiles
 	// wouldn't touch another city-state's; the rest are disbanded.
 	[Fact]

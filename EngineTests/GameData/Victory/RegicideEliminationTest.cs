@@ -159,6 +159,90 @@ public class RegicideEliminationTest : IClassFixture<SaveGameFixture>, System.ID
 		Assert.True(defender.defeated);
 	}
 
+	// Every city a civ lists stands on its tile, and is known to the game.
+	private void NoCityIsLeftBehind() {
+		foreach (Player player in gameData.players) {
+			foreach (City city in player.cities) {
+				Assert.Same(city, city.location.cityAtTile);
+				Assert.Same(player, city.owner);
+				Assert.Contains(city, gameData.cities);
+			}
+		}
+	}
+
+	// A King dies in a city that goes over to another civ. That is his civ's
+	// end, but the city is the other's by then, not one of those destroyed.
+	[Fact]
+	public void ACityThatDefectsWithTheKingInItIsTheNewOwners() {
+		gameData.victoryConditions = new VictoryConditions { Regicide = true };
+		FoundCity(attacker, 1);
+		City capital = FoundCity(defender, 3);
+		City other = FoundSecondCity(defender, capital, 3);
+		SpawnKing(defender, other.location);
+
+		CultureFlip.Flip(gameData, other, attacker);
+
+		Assert.True(defender.defeated);
+		Assert.Equal(attacker, other.owner);
+		Assert.Contains(other, attacker.cities);
+		Assert.Null(capital.location.cityAtTile);
+		NoCityIsLeftBehind();
+	}
+
+	// Under Elimination the units lost with a city taken don't end its owner
+	// before the city is the captor's.
+	[Fact]
+	public void UnderEliminationACityTakenWithUnitsInItIsTheCaptors() {
+		gameData.victoryConditions = new VictoryConditions { CityElimination = true, CityEliminationCount = 1 };
+		FoundCity(attacker, 1);
+		City capital = FoundCity(defender, 3);
+		City other = FoundSecondCity(defender, capital, 3);
+		gameData.SpawnUnit(defender, gameData.unitPrototypes.First(p => p.isWorker), other.location);
+
+		CityInteractions.CaptureCity(other, attacker);
+
+		Assert.True(defender.defeated);
+		Assert.Equal(attacker, other.owner);
+		Assert.Contains(other, attacker.cities);
+		Assert.Null(capital.location.cityAtTile);
+		NoCityIsLeftBehind();
+	}
+
+	// A city destroyed with the King in it, as when it is abandoned.
+	[Fact]
+	public void ACityDestroyedWithTheKingInItEndsTheCiv() {
+		gameData.victoryConditions = new VictoryConditions { Regicide = true };
+		City capital = FoundCity(defender, 3);
+		City other = FoundSecondCity(defender, capital, 3);
+		SpawnKing(defender, other.location);
+
+		CityInteractions.DestroyCity(other);
+
+		Assert.True(defender.defeated);
+		Assert.Null(other.location.cityAtTile);
+		Assert.Null(capital.location.cityAtTile);
+		NoCityIsLeftBehind();
+	}
+
+	// So too by the usual rules, when a civ's only city starves to nothing with
+	// its last units in it.
+	[Fact]
+	public void TheLastCityStarvedToNothingEndsTheCiv() {
+		City capital = FoundCity(defender, 1);
+		foreach (MapUnit settler in defender.units.Where(u => u.unitType.isSettler).ToList()) {
+			gameData.RemoveUnit(settler);
+		}
+		gameData.SpawnUnit(defender, gameData.unitPrototypes.First(p => p.isWorker), capital.location);
+		capital.RemoveAllCitizens();
+
+		CityInteractions.DestroyCity(capital);
+
+		Assert.True(defender.defeated);
+		Assert.Empty(defender.units);
+		Assert.Null(capital.location.cityAtTile);
+		NoCityIsLeftBehind();
+	}
+
 	[Fact]
 	public void WithoutEliminationLosingACityDoesNotEliminate() {
 		gameData.victoryConditions = new VictoryConditions();

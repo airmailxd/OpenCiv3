@@ -509,11 +509,13 @@ namespace C7Engine {
 			city.cultureFlipOfferTurn = -1;
 
 			// "All units that are in the city are lost."
-			foreach (MapUnit unit in tile.unitsOnTile.ToList()) {
-				if (unit.owner != to && unit.hitPointsRemaining > 0 && tile.unitsOnTile.Contains(unit)) {
-					gameData.RemoveUnit(unit);
+			gameData.WithoutFalling(from, () => {
+				foreach (MapUnit unit in tile.unitsOnTile.ToList()) {
+					if (unit.owner != to && unit.hitPointsRemaining > 0 && tile.unitsOnTile.Contains(unit)) {
+						gameData.RemoveUnit(unit);
+					}
 				}
-			}
+			});
 
 			// UNVERIFIED: as when a capital is captured, its spaceship is lost.
 			if (city.capital) {

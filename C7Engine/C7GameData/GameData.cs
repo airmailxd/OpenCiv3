@@ -687,7 +687,7 @@ namespace C7GameData {
 		public void CheckForCivDestructionAndNotifyUi(Player player, Player destroyer = null) {
 			// A civ being destroyed loses its cities and units, each of
 			// which checks again.
-			if (player.defeated) {
+			if (player.defeated || player == fallWaits) {
 				return;
 			}
 			if (this.CheckForCivDestruction(player)) {
@@ -695,6 +695,24 @@ namespace C7GameData {
 				PalaceUpgrades.OnCivDestroyed(player, destroyer);
 				// Let the UI know about the civ destruction.
 				new MsgCivilizationDestroyed(player.civilization).send();
+			}
+		}
+
+		// The civ that is losing the units in one of its cities, as the city is
+		// taken, handed over or destroyed (see WithoutFalling).
+		private Player fallWaits;
+
+		// Has the civ lose the units in such a city. With its King among them
+		// (or, under Elimination, with the last city it may lose) the civ falls,
+		// but not yet: its fall clears away all its cities, so this one has to
+		// be dealt with first. CityInteractions checks for the fall after that.
+		internal void WithoutFalling(Player player, Action loseUnits) {
+			Player waiting = fallWaits;
+			fallWaits = player;
+			try {
+				loseUnits();
+			} finally {
+				fallWaits = waiting;
 			}
 		}
 

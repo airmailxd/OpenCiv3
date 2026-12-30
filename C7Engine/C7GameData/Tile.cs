@@ -718,13 +718,15 @@ namespace C7GameData {
 				//Copy to a separate array so we don't crash due to concurrent modification exceptions
 				MapUnit[] unitsOnTile = new MapUnit[this.unitsOnTile.Count];
 				this.unitsOnTile.CopyTo(unitsOnTile);
-				foreach (MapUnit destroyedUnit in unitsOnTile) {
-					// Ensure we only destroy units of the losing side of the
-					// combat, not the unit entering the city.
-					if (destroyedUnit.owner == owner) {
-						destroyedUnit.RemoveFromPlay();
+				EngineStorage.gameData.WithoutFalling(owner, () => {
+					foreach (MapUnit destroyedUnit in unitsOnTile) {
+						// Ensure we only destroy units of the losing side of the
+						// combat, not the unit entering the city.
+						if (destroyedUnit.owner == owner) {
+							destroyedUnit.RemoveFromPlay();
+						}
 					}
-				}
+				});
 			}
 		}
 
