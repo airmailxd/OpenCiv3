@@ -90,7 +90,7 @@ static class Program {
 				["government"] = Safe(() => sav.Bic.Govt[l.Government].Name),
 				["military"] = l.NumberOfMilitaryUnits, ["units"] = l.NumberOfUnits,
 				["techs"] = Techs(sav, i), ["citizens"] = (sav.City ?? Array.Empty<CITY>()).Where(c => c.Owner == i).Sum(c => c.Popd.CitizenCount),
-				["kinds"] = Kinds(sav, i), ["gold"] = l.Gold,
+				["kinds"] = Kinds(sav, i), ["gold"] = l.Gold, ["economy"] = Economy(sav, i),
 			});
 		}
 		row["civs"] = civs;
@@ -276,6 +276,42 @@ static class Program {
 				: p.Attack > 0 || p.Defense > 0 || p.BombardStrength > 0 ? "soldiers" : "others"];
 		}
 		return kinds;
+	}
+
+	// What its cities make a turn, what stands in them and what its citizens work,
+	// under the names tools/ai-ladder has for them.
+	static Dictionary<string, object> Economy(SavData sav, int lead) {
+		var buildings = new SortedDictionary<string, int>();
+		HashSet<int> ids = new();
+		int shields = 0, waste = 0, commerce = 0, corrupted = 0, science = 0, luxury = 0, taxes = 0, upkeep = 0, surplus = 0, riots = 0;
+		int entertainers = 0, scientists = 0, taxmen = 0;
+		for (int i = 0; i < (sav.City?.Length ?? 0); i++) {
+			CITY c = sav.City[i];
+			if (c.Owner != lead) continue;
+			ids.Add(c.ID);
+			// (Civ3 has both before waste and corruption: the luxury tax is the rate's
+			// share of the trade less the corrupted.)
+			shields += c.ShieldsPerTurn - c.CorruptShieldsPerTurn; waste += c.CorruptShieldsPerTurn; commerce += c.CommercePerTurn; corrupted += c.CorruptGoldPerTurn;
+			science += c.ScienceGoldPerTurn; luxury += c.LuxuryGoldPerTurn; taxes += c.TreasuryGoldPerTurn; upkeep += c.MaintenanceGPT; surplus += c.ExcessFoodPerTurn;
+			riots += c.CivilDisorder ? 1 : 0;
+			entertainers += c.EntertainerCount; scientists += c.ScientistCount; taxmen += c.TaxCollectorCount;
+			for (int b = 0; b < sav.CityBuilding[i].Length && b < sav.Bic.Bldg.Length; b++) {
+				if (sav.CityBuilding[i][b].BuiltByPlayer == -1 || !c.Bitm.IsBuildingUsable(b)) continue;
+				string name = sav.Bic.Bldg[b].Name;
+				buildings[name] = buildings.GetValueOrDefault(name) + 1;
+			}
+		}
+		int worked = 0, mines = 0, irrigated = 0, roads = 0, rails = 0, water = 0;
+		foreach (TILE t in sav.Tile) {
+			if (t.CityID >= 0 || t.CityIDOfCitizen < 0 || !ids.Contains(t.CityIDOfCitizen)) continue;
+			worked++;
+			mines += t.Mine ? 1 : 0; irrigated += t.Irrigation ? 1 : 0; roads += t.Road || t.Railroad ? 1 : 0; rails += t.Railroad ? 1 : 0; water += t.BaseTerrain >= 11 ? 1 : 0;
+		}
+		return new() {
+			["shields"] = shields, ["waste"] = waste, ["commerce"] = commerce, ["corrupted"] = corrupted, ["science"] = science, ["luxury"] = luxury, ["taxes"] = taxes,
+			["upkeep"] = upkeep, ["surplus"] = surplus, ["riots"] = riots, ["entertainers"] = entertainers, ["scientists"] = scientists, ["taxmen"] = taxmen,
+			["worked"] = worked, ["workedMines"] = mines, ["workedIrrigated"] = irrigated, ["workedRoads"] = roads, ["workedRails"] = rails, ["workedWater"] = water, ["buildings"] = buildings,
+		};
 	}
 
 	// What the civ has when the game was saved.
