@@ -166,7 +166,6 @@ namespace C7Engine.AI.Advanced {
 		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) =>
 			ByArmy(us) ? TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1) : TooStrong(us, them);
 
-		public const string NearCreditKnob = "NearCredit";
 		// The turn from which a debt to a neighbour may still be owed when a war
 		// with it comes.
 		private const int DebtsTellFrom = 75;
@@ -177,7 +176,7 @@ namespace C7Engine.AI.Advanced {
 		// twenty turns, again and again.)
 		public static bool MayTurnOn(Player us, Player them) => On(us)
 			&& (IsVictim(us, them) || IsNext(us, them)
-				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom && AdvancedTuning.Get(us, NearCreditKnob) < .5) && Within(us, them).Exists(c => Distance(us, c) <= MaxDistance));
+				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom) && Within(us, them).Exists(c => Distance(us, c) <= MaxDistance));
 
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
 

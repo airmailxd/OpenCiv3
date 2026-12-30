@@ -572,12 +572,18 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	// Of the soldiers we start with the worst defenders go scouting, however
-	// they are listed, and good ones stay for the capital.
+	// they are listed, and good ones stay for the capital: a person may come
+	// for it early.
 	[Theory]
-	[InlineData(1, 3, 2)]
-	[InlineData(0, 1, 0)]
-	public void TheWorstDefendersGoScouting(int knob, int warriors, int stay) {
+	[InlineData(1, false, 3, 2)]
+	[InlineData(0, true, 3, 2)]
+	[InlineData(0, false, 1, 0)]
+	public void TheWorstDefendersGoScouting(int knob, bool person, int warriors, int stay) {
 		AdvancedTuning.Override("WeakScouts=" + knob);
+		foreach (Player p in gameData.players.Where(p => p.isHuman)) {
+			p.isHuman = false;
+		}
+		them.isHuman = person;
 		City home = Found(us, Site());
 		foreach (MapUnit u in us.units.ToList()) {
 			u.RemoveFromPlay();
@@ -959,9 +965,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(Conquest.MayTurnOn(us, them));
 		Strengthen(them, 60);
 		gameData.turn = 100;
-		AdvancedTuning.Override("NearCredit=1");
-		Assert.False(Conquest.MayTurnOn(us, them));
-		AdvancedTuning.Override("NearCredit=0");
 		Assert.True(Conquest.MayTurnOn(us, them));
 		gameData.turn = 60;
 		Assert.False(Conquest.MayTurnOn(us, them));

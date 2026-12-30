@@ -202,8 +202,6 @@ namespace C7Engine.AI.Advanced {
 			// The ways to the enemy (see ConquestWays.cs), as of this turn and
 			// from these cities.
 			public readonly Dictionary<Gait, Ways> ways = new();
-			// The same from one of our cities alone.
-			public readonly Dictionary<(Gait, City), Ways> campWays = new();
 			public int waysTurn = -99;
 			// How far each of our cities is from the front (see WalkToFront).
 			public Dictionary<City, float> walks;
@@ -1111,17 +1109,15 @@ namespace C7Engine.AI.Advanced {
 			await Reinforce(s, us, pool);
 			while (s.stacks.Count < MaxStacks && pool.Count > 0) {
 				Move best = null;
-				List<City> camps = CampsOf(us, pool);
 				foreach (City city in open) {
 					foreach (Gait gait in new[] { Gait.Wheels, Gait.Foot, Gait.Fast }) {
-						foreach ((float march, City from) in StartsFor(s, us, gait, city, camps)) {
-							if (from == null || from.owner != us || march > MaxDistance) {
-								continue;
-							}
-							Move move = BestMove(s, us, city, from, gait, march, pool, Away(from));
-							if (move != null && (best == null || move.score > best.score)) {
-								best = move;
-							}
+						(float march, City from) = WaysOf(us, gait).To(city);
+						if (from == null || from.owner != us || march > MaxDistance) {
+							continue;
+						}
+						Move move = BestMove(s, us, city, from, gait, march, pool, Away(from));
+						if (move != null && (best == null || move.score > best.score)) {
+							best = move;
 						}
 					}
 				}
@@ -1177,10 +1173,10 @@ namespace C7Engine.AI.Advanced {
 			s.front.Clear();
 			foreach (IGrouping<int, MapUnit> land in pool.GroupBy(u => u.location.continent)) {
 				List<MapUnit> idle = land.ToList();
-				List<City> camps = CampsOf(us, idle);
 				Dictionary<City, float> scores = new();
 				Dictionary<City, Dictionary<MapUnit, float>> walks = new();
-				foreach ((City city, float march, City from) in open.Where(c => c.location.continent == land.Key).SelectMany(c => StartsFor(s, us, Gait.Foot, c, camps).Select(x => (c, x.march, x.from)))) {
+				foreach (City city in open.Where(c => c.location.continent == land.Key)) {
+					(float march, City from) = WaysOf(us, Gait.Foot).To(city);
 					if (from == null || from.owner != us || march > MaxDistance) {
 						continue;
 					}

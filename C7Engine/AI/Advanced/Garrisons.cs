@@ -129,9 +129,11 @@ namespace C7Engine.AI.Advanced {
 		// The soldiers beside this one in a city of ours that have nothing to do
 		// and defend it worse, no slower than this one: they go scouting before it
 		// does. (All six Hoplites the AI started with left the capital on the first
-		// turn, five of them scouting. Korea took it from two Warriors on turn 28.)
+		// turn, five of them scouting. Korea took it from two Warriors on turn 28.
+		// Among AIs that is rare and the rule brings nothing, but a person looks
+		// for it.)
 		internal static int WeakerBeside(MapUnit unit, Player player) {
-			if (!On(player) || AdvancedTuning.Get(player, ScoutsKnob) < .5 || unit.location?.cityAtTile?.owner != player || !IsReal(unit)) {
+			if (!On(player) || AdvancedTuning.Get(player, ScoutsKnob) < .5 && !EngineStorage.gameData.players.Exists(p => p.isHuman && !p.defeated) || unit.location?.cityAtTile?.owner != player || !IsReal(unit)) {
 				return 0;
 			}
 			return unit.location.unitsOnTile.Count(u => u != unit && u.owner == player && Empire.IsSoldier(u.unitType) && u.unitType.defense < unit.unitType.defense

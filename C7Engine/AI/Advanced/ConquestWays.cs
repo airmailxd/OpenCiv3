@@ -23,12 +23,11 @@ namespace C7Engine.AI.Advanced {
 
 			private readonly Dictionary<Tile, (float turns, City from)> found = new(ReferenceEqualityComparer.Instance);
 
-			// With a city, from that one only.
-			public Ways(Player us, Gait gait, City only = null) {
+			public Ways(Player us, Gait gait) {
 				UnitPrototype type = TypeFor(gait);
 				float moves = gait == Gait.Fast ? 2 : 1;
 				PriorityQueue<Tile, float> open = new();
-				foreach (City c in only == null ? us.cities : [only]) {
+				foreach (City c in us.cities) {
 					// A city in resistance is a poor place to gather.
 					float start = c.resisters > 0 ? 2 : 0;
 					found[c.location] = (start, c);
@@ -173,7 +172,6 @@ namespace C7Engine.AI.Advanced {
 			State s = states.GetOrCreateValue(us);
 			if (Turn - s.waysTurn >= WaysTurns || Turn < s.waysTurn || !s.waysFrom.SetEquals(us.cities)) {
 				s.ways.Clear();
-				s.campWays.Clear();
 				s.waysTurn = Turn;
 				s.waysFrom.Clear();
 				s.waysFrom.UnionWith(us.cities);
@@ -183,33 +181,6 @@ namespace C7Engine.AI.Advanced {
 			}
 			return ways;
 		}
-
-		public const string CampsKnob = "Camps";
-		// The most of our cities where soldiers stand that are looked at as
-		// places to set out from.
-		private const int MostCamps = 4;
-
-		// Where a stack against the city may gather: in our city nearest to it,
-		// or where many of our soldiers stand already. (Of the stacks called
-		// between turns 150 and 200 more than half had no one yet where they were
-		// to gather, and waited 2 turns before a march of 5; measured with
-		// tools/ai-ladder.)
-		private static IEnumerable<(float march, City from)> StartsFor(State s, Player us, Gait gait, City city, List<City> camps) {
-			(float march, City from) nearest = WaysOf(us, gait).To(city);
-			yield return nearest;
-			foreach (City camp in camps) {
-				if (camp != nearest.from && camp.location.continent == city.location.continent) {
-					if (!s.campWays.TryGetValue((gait, camp), out Ways ways)) {
-						s.campWays[(gait, camp)] = ways = new Ways(us, gait, only: camp);
-					}
-					yield return ways.To(city);
-				}
-			}
-		}
-
-		private static List<City> CampsOf(Player us, List<MapUnit> pool) => AdvancedTuning.Get(us, CampsKnob) < .5 ? []
-			: pool.Where(u => IsFighter(u) && u.location.cityAtTile?.owner == us).GroupBy(u => u.location.cityAtTile).Where(g => g.Count() >= Company)
-				.OrderByDescending(g => g.Count()).ThenBy(g => g.Key.id.ToString()).Take(MostCamps).Select(g => g.Key).ToList();
 
 		// The turns' walk beyond which it doesn't matter how far it is.
 		private const float FarOff = 40;
