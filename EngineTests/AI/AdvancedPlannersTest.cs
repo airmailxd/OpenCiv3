@@ -347,8 +347,14 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// A Republic charges two for each soldier beyond the few free ones, so
 	// those still to come count too: else its trade looks best, and the army
 	// soon makes us change again.
-	[Fact]
-	public void AGovernmentIsChosenForTheArmyToCome() {
+	// The industrial era has a setting of its own.
+	[Theory]
+	[InlineData("Feudalism", "UnitsAhead=1", true)]
+	[InlineData("Feudalism", "LateUnits=1", false)]
+	[InlineData("Steam Power", "UnitsAhead=1", false)]
+	[InlineData("Steam Power", "LateUnits=1", true)]
+	public void AGovernmentIsChosenForTheArmyToCome(string ofTheEra, string tuning, bool matters) {
+		us.eraCivilopediaName = gameData.techs.First(t => t.Name == ofTheEra).EraCivilopediaName;
 		City city = Found(us, Site(), 6);
 		Government republic = gameData.governments.First(g => g.name == "Republic"), monarchy = gameData.governments.First(g => g.name == "Monarchy");
 		while (us.units.Count(u => u.unitType.requiresSupport) < 6) {
@@ -360,8 +366,8 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			return GovernmentPlanner.Worth(us, gameData, republic) - GovernmentPlanner.Worth(us, gameData, monarchy);
 		}
 		float now = Edge();
-		AdvancedTuning.Override("UnitsAhead=1");
-		Assert.True(Edge() < now);
+		AdvancedTuning.Override(tuning);
+		Assert.Equal(matters, Edge() < now);
 	}
 
 	// Back in Despotism after an anarchy, we leave a government alone for a
@@ -2301,17 +2307,24 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	// We'd rather have half as many soldiers again as a neighbour before we attack
-	// it. But one that arms faster than we can will only get stronger: then an even
-	// fight has to do.
+	// it. But an even fight has to do if waiting won't bring us that: one that arms
+	// faster than we can only gets stronger, we may not have the pay for more
+	// soldiers, and some day we have waited long enough.
 	[Theory]
-	[InlineData(0, 100, 14, false)]
-	[InlineData(1, 100, 14, true)]
-	[InlineData(1, 100, 9, false)]
-	[InlineData(1, 390, 14, false)]
-	public async Task ItIsNowOrNeverWithANeighbourThatArmsFaster(int now, int before, int soldiers, bool attacked) {
+	[InlineData(0, 100, 14, 0, 9, false)]
+	[InlineData(1, 100, 14, 0, 9, true)]
+	[InlineData(1, 100, 9, 0, 9, false)]
+	[InlineData(1, 390, 14, 0, 9, false)]
+	[InlineData(1, 390, 14, 0, 0, true)]
+	[InlineData(1, 390, 14, 45, 9, true)]
+	[InlineData(0, 390, 14, 45, 9, false)]
+	[InlineData(1, 100, 14, 0, 9, false, false)]
+	public async Task ItIsNowOrNeverWhenWaitingIsInVain(int now, int before, int soldiers, int idle, int towns, bool attacked, bool armsRace = true) {
 		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
 		Found(us, home, 12);
 		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		FoundMore(towns);
+		Govern("Monarchy");
 		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
 		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
 			u.RemoveFromPlay();
@@ -2319,12 +2332,53 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Strengthen(us, soldiers);
 		Strengthen(them, 10);
 		gameData.turn = 200;
-		AdvancedTuning.Override($"NowOrNever={now},BuildUp=40,QualityEdge=0");
-		Conquest.Restore(us, gameData, new SaveConquest { armies = [new SaveArmies { turn = 190, strength = { [them.id.ToString()] = before } }] });
+		AdvancedTuning.Override($"NowOrNever={now},ArmsRace={(armsRace ? 100 : 0)},BuildUp=40,QualityEdge=0,Restless=0,WarArmyShare=0");
+		Conquest.Restore(us, gameData, new SaveConquest { idleLately = idle, armies = [new SaveArmies { turn = 190, strength = { [them.id.ToString()] = before } }] });
 		await Conquest.PlayTurn(us, gameData);
 		Assert.Equal(attacked, !Conquest.IsTooStrong(us, them));
 		// With one that doesn't, there is time to become the stronger one first.
 		Assert.Equal(attacked || before > 300, Conquest.IsVictim(us, them));
+	}
+
+	// With nobody left we are a match for, the army is built up all the same,
+	// against the one we'll have to face in the end.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(100, true)]
+	public async Task TheArmyIsBuiltUpAgainstTheLastStrongRival(int from, bool expected) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, 6);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Strengthen(them, 60);
+		gameData.turn = 250;
+		AdvancedTuning.Override("ArmsRace=" + from);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.False(Conquest.IsVictim(us, them));
+		Assert.Equal(expected, Conquest.IsNext(us, them));
+		Assert.Equal(expected ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace, Conquest.NeedsOf(Empire.Refresh(us)).urgency);
+	}
+
+	// The one of them that is at war with us comes first.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheStrongRivalAtWarWithUsComesFirst(bool second) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Found(us, home, 6);
+		foreach (Player p in new[] { them, third }) {
+			us.tileKnowledge.AddTilesToKnown(FoundAt(p, home, 5, 4).location);
+			Strengthen(p, 60);
+		}
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		gameData.turn = 250;
+		AdvancedTuning.Override("ArmsRace=100");
+		await Conquest.PlayTurn(us, gameData);
+		Player enemy = second ? third : them;
+		DeclareWar(enemy, us, false, gameData.turn);
+		++gameData.turn;
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsNext(us, enemy));
 	}
 
 	// A war in which the army gets to nobody any more makes room for the next

@@ -567,6 +567,9 @@ namespace C7Engine.AI.Advanced {
 		// Whether we'd rather a civ didn't learn the tech from us: one that
 		// arms its cities against us, while we may fight it.
 		private static bool KeepsFrom(GameData gameData, Player us, Player them, Tech tech) {
+			if (Spaceship.Keeps(us, gameData, tech)) {
+				return true;
+			}
 			if (!WarPlanner.MayFight(us, them)) {
 				return false;
 			}

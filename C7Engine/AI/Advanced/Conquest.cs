@@ -255,6 +255,9 @@ namespace C7Engine.AI.Advanced {
 
 		public static bool IsVictim(Player player, Player other) => other != null && On(player) && states.TryGetValue(player, out State s) && s.WarOn(other) != null;
 
+		// Whether a war for a victim's cities is on.
+		public static bool IsConquering(Player player) => On(player) && states.TryGetValue(player, out State s) && s.wars.Exists(w => w.atWar);
+
 		// The city most of the soldiers gather in, or null.
 		public static City StagingCity(Player player) => On(player) && states.TryGetValue(player, out State s) && s.pool.Count > 0
 			? s.rally.GetValueOrDefault((s.pool.GroupBy(u => u.location?.continent ?? -1).MaxBy(g => g.Count()).Key, false)) : null;
@@ -782,27 +785,45 @@ namespace C7Engine.AI.Advanced {
 		// sign nothing that would keep us from it: an army with nobody to
 		// attack for the twenty turns of an alliance is twenty turns lost.
 		private static void LookAhead(State s, Player us, GameData gameData, UnitPrototype attacker) {
-			Player before = s.next;
+			Player before = s.next, later = null;
 			s.next = null;
 			s.prey.Clear();
 			if (s.wars.Sum(w => InReach(s, us, w.enemy).Count()) > Math.Max(4, us.cities.Count / 5)) {
 				return;
 			}
-			float best = 0;
+			bool races = Races(us);
+			float best = 0, bestLater = 0;
 			foreach (Player p in gameData.players) {
-				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || !Ashore(s, us, p).Any() || OutOfReach(s, us, p, attacker)) {
+				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || !Ashore(s, us, p).Any()) {
+					continue;
+				}
+				bool soon = !OutOfReach(s, us, p, attacker);
+				if (!soon && !races) {
+					continue;
+				}
+				// One whose land we can't get to, because of whom else stands
+				// in the way, only if there is no other.
+				float score = CitiesToWin(s, us, p, attacker) + .0001f * UpperHand(us, p);
+				// We need the soldiers against one that attacks us anyway.
+				if (races && AtWar(us, p)) {
+					score *= 1.6f;
+				}
+				if (!soon) {
+					score *= p == before ? 1.3f : 1;
+					if (score > bestLater) {
+						(later, bestLater) = (p, score);
+					}
 					continue;
 				}
 				if (InReach(s, us, p).Any()) {
 					s.prey.Add(p);
 				}
-				// One whose land we can't get to, because of whom else stands
-				// in the way, only if there is no other.
-				float score = CitiesToWin(s, us, p, attacker) + .0001f * UpperHand(us, p);
 				if (score > best) {
 					(s.next, best) = (p, score);
 				}
 			}
+			// Else the one we have to become a match for in the end.
+			s.next ??= later;
 			if (s.next != null && s.next != before) {
 				log.Information("{Player} arms against {Other} next, army {Force:0.00}, {Turns:0} turns to arm", us, s.next, Force(us, s.next), TurnsToArm(s, us, s.next, attacker));
 			}

@@ -50,11 +50,16 @@ namespace C7Engine.AI.Advanced {
 		public const string CommerceWorthKnob = "CommerceWorth";
 
 		// What gold and beakers are worth in shields: more while we are after
-		// the first better government.
+		// the first better government, and while the spaceship waits for them.
 		public static float CommerceWorth(Player player) {
-			float worth = (float)AdvancedTuning.Get(player, CommerceWorthKnob), rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
-			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : worth;
+			float worth = UsualCommerceWorth(player), rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
+			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : Math.Max(worth, Spaceship.TradeWorth(player));
 		}
+
+		public static float UsualCommerceWorth(Player player) => (float)AdvancedTuning.Get(player, CommerceWorthKnob);
+
+		// How many more soldiers we could keep in a war.
+		public static int MoreSoldiers(Player player) => Math.Max(0, Plan.Affordable(Empire.Of(player), WarArmyShareKnob));
 
 		public const string LateHorizonKnob = "LateHorizon";
 		public const string ScienceWorthKnob = "ScienceWorth";
@@ -356,16 +361,20 @@ namespace C7Engine.AI.Advanced {
 					// Those on the move, or more than their city needs, fill gaps.
 					guardsWanted -= SpareGuards();
 				}
-				(int total, int free, int cost) = empire.Support;
-				int perUnit = Math.Max(1, player.government?.unitCost ?? 1);
-				double share = AdvancedTuning.Get(player, war.urgency >= WarPlanner.Urgency.Preparing ? WarArmyShareKnob : ArmyShareKnob);
-				int commerce = empire.cities.Sum(c => c.commerce);
-				soldiersAffordable = free + (int)(commerce * share / perUnit) - total;
-				freeUnits = free - total;
+				soldiersAffordable = Affordable(empire, war.urgency >= WarPlanner.Urgency.Preparing ? WarArmyShareKnob : ArmyShareKnob);
+				freeUnits = empire.Support.free - empire.Support.total;
 				// Attackers who stand in for guards aren't with the army.
 				int posted = gaps == null || AdvancedTuning.Get(player, PostedKnob) < .5 ? 0 : player.units.Count(u => Empire.IsAttacker(u.unitType) && Garrisons.HasPost(u));
 				attackersWanted = Math.Max(0, war.attackers - empire.attackers + posted);
 				siegeWanted = Math.Max(0, war.siege - empire.siege);
+			}
+
+			// How many more units we can keep if so much of our trade may go into
+			// their pay.
+			internal static int Affordable(Empire empire, string share) {
+				(int total, int free, int cost) = empire.Support;
+				int perUnit = Math.Max(1, empire.player.government?.unitCost ?? 1);
+				return free + (int)(empire.cities.Sum(c => c.commerce) * AdvancedTuning.Get(empire.player, share) / perUnit) - total;
 			}
 
 			// What keeping one more unit costs over the horizon, in shields. The
@@ -398,6 +407,7 @@ namespace C7Engine.AI.Advanced {
 						options[c] = c.city.ListProductionOptions(gameData).ToList();
 					}
 				}
+				AssignShip(options);
 				if (AtWork < LeastWorkers()) {
 					AssignWorkers(options, LeastWorkers() - AtWork);
 				}
@@ -438,6 +448,20 @@ namespace C7Engine.AI.Advanced {
 					onPlanned?.Invoke(c.city, string.Join(", ", rated.OrderByDescending(r => r.score).Take(4).Select(r => $"{r.option.name} {r.score:0.00}")));
 				}
 			}
+
+			// The spaceship comes before all else: it wins the game.
+			private void AssignShip(Dictionary<CityFacts, List<IProducible>> options) {
+				foreach ((CityFacts c, IProducible item, int turns) in Spaceship.Assign(empire, options)) {
+					if (item == c.city.itemBeingProduced || c.city.ChangeProduction(item)) {
+						options.Remove(c);
+						scores[c.city] = item is Building { IsSpaceshipPart: true } ? ShipScore : 0;
+						Took(c, item);
+						onPlanned?.Invoke(c.city, $"{item.name} for the ship, in {turns} turns");
+					}
+				}
+			}
+
+			private const float ShipScore = 99;
 
 			// Counts what a city builds against what is still wanted.
 			private void Took(CityFacts c, IProducible item) {
@@ -856,6 +880,10 @@ namespace C7Engine.AI.Advanced {
 			private float Worth(CityFacts c, Building b) {
 				if (b.isCenterOfEmpire || b.IsGreatWonder() || b.IsSpaceshipPart) {
 					return WonderWorth(c, b);
+				}
+				// (Every civ may build its ship from then on: see Spaceship.)
+				if (b.buildSpaceshipParts && Spaceship.On(player, gameData)) {
+					return 0;
 				}
 				// (Not for its culture alone in another city than the best for it.)
 				if (b.isForbiddenPalace && SecondCentre.On(player) && SecondCentreGain(c, b) <= 0) {

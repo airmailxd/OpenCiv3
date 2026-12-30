@@ -702,6 +702,8 @@ public static class Program {
 				row["guards"] = p.cities.SelectMany(c => c.location.unitsOnTile).Where(u => u.owner == p && u.CanDefendOnLand() && u.unitType.defense > 0)
 					.GroupBy(u => u.unitType.name).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => Round(g.Count() / (double)Math.Max(1, p.cities.Count)));
 				row["met"] = civs.Count(q => q != p && !q.defeated && p.playerRelationships.ContainsKey(q.id));
+				// The parts of its spaceship.
+				row["ship"] = SpaceRace.Progress(gameData, p).built;
 				row["known"] = string.Join(", ", gameData.techs.Where(t => p.knownTechs.Contains(t.id)).Select(t => t.Name));
 				row["buildings"] = p.cities.SelectMany(c => c.constructed_buildings).GroupBy(b => b.building.name).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count());
 				row["waste"] = p.cities.Sum(c => c.CurrentProductionYield().corrupt);

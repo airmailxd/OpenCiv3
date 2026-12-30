@@ -43,16 +43,17 @@ namespace C7Engine.AI.Advanced {
 
 		public const string NowKnob = "NowOrNever";
 
-		// The edge a war on them takes. If they arm as fast as we could, so that we
-		// won't have the usual one in time, it is now or never, and an even fight
-		// has to do. (On one of the ladder's maps 44 attackers stood by for fifty
-		// turns beside a neighbour whose army was three quarters of ours when
-		// they had nobody left to fight, and more than twice ours in the end. In
-		// about a fifth of the turns that such an army stood idle at home we were
-		// at least a match for someone there; seen with tools/ai-ladder.)
+		// The edge a war on them takes. If waiting won't bring the usual one, it is
+		// now or never, and an even fight has to do. (On one of the ladder's maps
+		// 44 attackers stood by for fifty turns beside a neighbour whose army was
+		// three quarters of ours when they had nobody left to fight, and more than
+		// twice ours in the end; on another 150 of them, as strong as the strongest
+		// rival's, cost 280 gold a turn and stood still for sixty turns. In about a
+		// fifth of the turns that such an army stood idle at home we were at least
+		// a match for someone there; seen with tools/ai-ladder.)
 		private static float EdgeOver(Player us, Player them) {
 			float edge = UsualEdge(us, them), now = (float)AdvancedTuning.Get(us, NowKnob);
-			if (now <= 0 || now >= edge) {
+			if (now <= 0 || now >= edge || !Races(us)) {
 				return edge;
 			}
 			State s = states.GetOrCreateValue(us);
@@ -61,9 +62,19 @@ namespace C7Engine.AI.Advanced {
 				s.late.Clear();
 			}
 			if (!s.late.TryGetValue(them, out bool late)) {
-				s.late[them] = late = TurnsToArm(s, us, them, Arms(us).attacker) > AdvancedTuning.Get(us, BuildUpKnob);
+				s.late[them] = late = WaitingIsVain(s, us, them, edge);
 			}
 			return late ? now : edge;
+		}
+
+		// Whether we won't have the edge over them in good time: they arm as fast
+		// as we could, we can't pay for the soldiers it takes, or half of the army
+		// has waited for it long enough already.
+		private static bool WaitingIsVain(State s, Player us, Player them, float edge) {
+			UnitPrototype attacker = Arms(us).attacker;
+			double most = AdvancedTuning.Get(us, BuildUpKnob);
+			return s.idleLately > most || TurnsToArm(s, us, them, attacker) > most
+				|| attacker != null && (edge * MightOf(us, them) - us.CalculateMilitaryStrength()) / StrengthOf(attacker) > BuildPlanner.MoreSoldiers(us);
 		}
 
 		// How much of the usual edge we need over this one: less, the better our
@@ -220,13 +231,28 @@ namespace C7Engine.AI.Advanced {
 
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
 
+		public const string ArmsRaceKnob = "ArmsRace";
+
+		// Whether we always have someone to arm against: with nobody we could be
+		// strong enough for soon, the one the most is to be had from in the end
+		// (see LookAhead), and beside the war at hand the one after it. Early on,
+		// buildings and settlers bring more. (Without it our army grew by a fifth
+		// in the fifty turns after turn 200 when no neighbour was weak enough,
+		// though our cities made as much as any rival's, and three in four of
+		// those games were lost. With it from turn 180 on we had an army a sixth
+		// bigger on turn 300, five more towns and a thirtieth more of the land;
+		// measured with tools/ai-ladder.)
+		private static bool Races(Player us) => AdvancedTuning.GetInt(us, ArmsRaceKnob) is int from and > 0 && Turn >= from;
+
 		// Whom the army is built up against: a victim or, with none, the one we
 		// mean to turn on once a treaty with it runs out or our last war with it
 		// is long enough ago. The army would shrink beside its army until then,
 		// and it would be too strong for us every time.
 		private static List<Player> Foes(State s, Player us) {
 			List<Player> foes = s.wars.Select(w => w.enemy).ToList();
-			if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && InReach(s, us, s.next).Any()) {
+			if (s.next != null && Races(us) && Within(us, s.next).Count > 0) {
+				foes.Add(s.next);
+			} else if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && InReach(s, us, s.next).Any()) {
 				foes.Add(s.next);
 			}
 			return foes;

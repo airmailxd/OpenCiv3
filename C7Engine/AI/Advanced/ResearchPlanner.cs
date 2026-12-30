@@ -71,6 +71,10 @@ namespace C7Engine.AI.Advanced {
 				log.Debug("{Player} researches {Tech} for its guards", player, stand.Name);
 				return stand;
 			}
+			if (Spaceship.Steps(player, gameData) is HashSet<Tech> toShip && NextStep(values, available, toShip) is Tech stage) {
+				log.Debug("{Player} researches {Tech} for its ship, {Count} to go", player, stage.Name, toShip.Count);
+				return stage;
+			}
 			Tech best = null;
 			HashSet<Tech> bestPath = null;
 			float bestRatio = 0;
@@ -111,6 +115,7 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 			}
+			HashSet<Tech> forShip = Spaceship.First(player, gameData);
 			foreach (Tech target in gameData.techs) {
 				if (player.knownTechs.Contains(target.id) || target.EraCivilopediaName == EraUtils.HIDDEN_CVLPD) {
 					continue;
@@ -121,7 +126,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				float worth = path.Sum(values.Of), cost = path.Sum(values.Cost);
 				// A long way off, much can change.
-				float ratio = worth / Math.Max(1, cost) * (float)Math.Pow(.97, path.Count - 1);
+				float ratio = worth / Math.Max(1, cost) * (float)Math.Pow(.97, path.Count - 1) * Spaceship.Detour(player, forShip, path);
 				if (ratio > bestRatio) {
 					(best, bestPath, bestRatio, last) = (target, path, ratio, null);
 				}
@@ -202,8 +207,13 @@ namespace C7Engine.AI.Advanced {
 					steps = toGift;
 				}
 			}
-			return available.Where(steps.Contains).OrderBy(t => values.Known(t) > 0).ThenByDescending(t => values.Of(t) / values.Cost(t)).FirstOrDefault();
+			return NextStep(values, available, steps);
 		}
+
+		// Of the steps open now, first those no one we know has: the others may be
+		// had by trade in the meantime.
+		private static Tech NextStep(Values values, List<Tech> available, HashSet<Tech> way) =>
+			available.Where(way.Contains).OrderBy(t => values.Known(t) > 0).ThenByDescending(t => values.Of(t) / values.Cost(t)).FirstOrDefault();
 
 		// How likely we must be to be the first to go straight for it.
 		private const float Beeline = .5f;
@@ -329,8 +339,13 @@ namespace C7Engine.AI.Advanced {
 			}
 
 			// What a tech is worth to buy: with it a share of the better
-			// government it leads to, while we are after one.
-			public float ToBuy(Tech t) => IsOnTheWay(t) ? Math.Max(Of(t), wayWorth * Cost(t)) : Of(t);
+			// government it leads to, while we are after one; and what it would
+			// cost us to learn, if the ship can't do without it.
+			public float ToBuy(Tech t) => IsOnTheWay(t) ? Math.Max(Of(t), wayWorth * Cost(t)) : IsForShip(t) ? Math.Max(Of(t), 1.2f * Cost(t)) : Of(t);
+
+			private bool IsForShip(Tech t) => (ship ??= Spaceship.Steps(player, gameData) ?? new()).Contains(t);
+
+			private HashSet<Tech> ship;
 
 			// Whether it leads to the better government we are after.
 			public bool IsOnTheWay(Tech t) {
@@ -445,7 +460,7 @@ namespace C7Engine.AI.Advanced {
 				// The rivals pay for what only we know: often each with a tech of
 				// its own.
 				int have = Known(t), lack = known.Count - have;
-				if (lack > 0 && !t.CannotBeTraded) {
+				if (lack > 0 && !t.CannotBeTraded && !Spaceship.Keeps(player, gameData, t)) {
 					total += Cost(t) * (have == 0 ? .14f * (float)AdvancedTuning.Get(player, ResaleKnob) : .05f) * Math.Min(4, lack);
 				}
 				return total;

@@ -1097,6 +1097,9 @@ namespace C7GameData {
 			if (C7Engine.AI.Advanced.Conquest.BindsUs(this, other, ourOffer, theirOffer)) {
 				return false;
 			}
+			if (ourOffer.techs.Exists(t => C7Engine.AI.Advanced.Spaceship.Keeps(this, gameData, t))) {
+				return false;
+			}
 			if (WillAcceptCommunicationFrom(other, gameData.turn) && C7Engine.AI.Civ3Talks.Answer(gameData, this, other, theirOffer, ourOffer) is bool answer) {
 				return answer;
 			}

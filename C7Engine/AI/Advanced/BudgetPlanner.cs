@@ -166,9 +166,11 @@ namespace C7Engine.AI.Advanced {
 			float least = LeastWorth(player, gameData);
 			List<(float value, int cost, bool planned, Action act)> options = new();
 			foreach (City city in player.cities) {
-				// From an empty box it costs double.
+				// From an empty box it costs double. (UNVERIFIED: whether Civ3 lets
+				// a part of the spaceship be bought. Its players write of building
+				// up shields for them beforehand, so we don't buy any.)
 				if (city.hurriedThisTurn || city.itemBeingProduced == null || city.shieldsStored == 0 || city.TurnsUntilProductionFinished() <= 1
-						|| city.itemBeingProduced.populationCost >= city.residents.Count) {
+						|| city.itemBeingProduced.populationCost >= city.residents.Count || city.itemBeingProduced is Building { IsSpaceshipPart: true }) {
 					continue;
 				}
 				int missing = player.ShieldCost(city.itemBeingProduced) - city.shieldsStored;

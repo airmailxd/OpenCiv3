@@ -20,6 +20,8 @@ namespace C7Engine.AI.Advanced {
 		public const string WearyKnob = "WearyCare";
 		public const string PlacedKnob = "GovernmentPlaces";
 		public const string AheadKnob = "UnitsAhead";
+		// The same from the industrial era on.
+		public const string LateAheadKnob = "LateUnits";
 
 		// The anarchy must pay for itself in so many turns.
 		private const int PaybackTurns = 45;
@@ -105,7 +107,7 @@ namespace C7Engine.AI.Advanced {
 
 		private static float Worth(Player player, GameData gameData, Government government, bool placed) {
 			Government current = player.government;
-			float worth = 0;
+			float worth = 0, gold = Math.Max(1, Spaceship.TradeWorth(player) / BuildPlanner.UsualCommerceWorth(player));
 			int lostFaces = 0;
 			try {
 				player.government = government;
@@ -116,7 +118,7 @@ namespace C7Engine.AI.Advanced {
 						// a specialist, and goes back to the fields under a
 						// government that lets more of it through.
 						(int made, int trade, int food, float specialists) = new CityModel(gameData, city).Makes(player.luxuryRate, player.scienceRate);
-						worth += made * 1.3f + trade + food * .8f + specialists + (government.hasTilePenalty ? 0 : city.residents.Count * RicherTiles);
+						worth += made * 1.3f + gold * (trade + specialists) + food * .8f + (government.hasTilePenalty ? 0 : city.residents.Count * RicherTiles);
 						continue;
 					}
 					CorruptableValue shields = new(city.location.ProductionYield(city).yield
@@ -132,7 +134,7 @@ namespace C7Engine.AI.Advanced {
 					int needed = Math.Max(0, city.residents.Count - 2 - city.GetLuxuries(gameData).Count);
 					lostFaces += Math.Max(0, needed - Math.Min(police, government.militaryPoliceLimit));
 				}
-				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, (float)AdvancedTuning.Get(player, AheadKnob));
+				worth -= gold * UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, (float)AdvancedTuning.Get(player, player.EraIndex() >= 2 ? LateAheadKnob : AheadKnob));
 			} finally {
 				player.government = current;
 				player.DoCorruptionCalculations(gameData);
