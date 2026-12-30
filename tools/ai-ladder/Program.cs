@@ -704,6 +704,9 @@ public static class Program {
 				row["rates"] = $"{p.scienceRate}/{p.luxuryRate}/{p.taxRate}";
 				row["upkeep"] = p.MaintenanceCosts();
 				row["support"] = p.defeated ? 0 : p.TotalUnitsAllowedUnitsAndSupportCost().Item3;
+				// How strong its army is, by which the AI picks its wars;
+				// "military" is only how many soldiers it has.
+				row["strength"] = (int)p.CalculateMilitaryStrength();
 				row["types"] = p.units.GroupBy(u => u.unitType.name).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count());
 				// The units that hold its cities, a city.
 				row["guards"] = p.cities.SelectMany(c => c.location.unitsOnTile).Where(u => u.owner == p && u.CanDefendOnLand() && u.unitType.defense > 0)

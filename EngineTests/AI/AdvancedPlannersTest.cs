@@ -1837,25 +1837,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
-	// Of a civ with most of its cities overseas only a part of its army is in the
-	// way of a war on our own landmass.
-	[Theory]
-	[InlineData("FarArmy=1", true)]
-	[InlineData("FarArmy=0.25", false)]
-	public void AnArmyOverseasCountsForLess(string far, bool tooStrong) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
-		Found(us, home, 6);
-		FoundAt(them, home, 5, 4);
-		for (int i = 0; i < 2; ++i) {
-			Found(them, gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities() && t.continent != home.continent), 4);
-		}
-		Strengthen(us, 12);
-		Strengthen(them, 10);
-		gameData.turn = 200;
-		AdvancedTuning.Override("BuildUp=0," + far);
-		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
-	}
-
 	// An army with nothing to attack wants less of an edge the longer it stands
 	// idle: it only gets older.
 	[Theory]

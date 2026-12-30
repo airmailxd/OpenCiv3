@@ -328,8 +328,6 @@ namespace C7Engine.AI.Advanced {
 				"Conquest: the least of that edge that will do, however long the army has had nothing to attack (see Restless)."),
 			new(Conquest.QualityEdgeKnob, 1, .5, 0, 2,
 				"Conquest: how much the edge a war takes depends on how much better our weapons are than what guards their towns; 0: not at all."),
-			new(Conquest.FarArmyKnob, 1, .25, 0, 1,
-				"Conquest: how much of the army of a civ with land overseas counts there in a war on our own landmass; 1: all of it."),
 			new(Conquest.AheadKnob, 1, 1, 0, 1,
 				"Conquest: 1: the army is built up against the next victim while a treaty still keeps us from it, and goes on when that takes longer than expected."),
 			new(Votes.Knob, 1, 1, 0, 1,

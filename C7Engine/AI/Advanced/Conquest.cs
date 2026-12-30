@@ -690,8 +690,8 @@ namespace C7Engine.AI.Advanced {
 				if (p == us || p.IsIndependent || p.defeated || p.cities.Count == 0 || s.WarOn(p) != null || !MayFight(us, p)
 						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until) || OutOfReach(s, us, p, attacker)) {
 					if (p != us && !p.IsIndependent && !p.defeated && s.WarOn(p) == null) {
-						log.Debug("{Player} passes over {Other}: {Why}", us, p, !MayFight(us, p) ? WhyNoFight(us, p) : OutOfReach(s, us, p, attacker) ? $"too strong (army {Force(us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)"
-							: $"left alone until {s.barredUntil.GetValueOrDefault(p)}");
+						log.Debug("{Player} passes over {Other}, {Count} cities in reach: {Why}", us, p, InReach(s, us, p).Count(), !MayFight(us, p) ? WhyNoFight(us, p)
+							: OutOfReach(s, us, p, attacker) ? $"too strong (army {Force(us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)" : $"left alone until {s.barredUntil.GetValueOrDefault(p)}");
 					}
 					continue;
 				}
@@ -727,13 +727,13 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// Whether it is no civ to pick a war with now.
-		private static bool TooStrong(Player us, Player them, bool abroad = false) => Force(us, them, abroad) < EdgeOver(us, them);
+		private static bool TooStrong(Player us, Player them) => Force(us, them) < EdgeOver(us, them);
 
 		// Whether we would rather have it on our side for now.
 		public static bool IsTooStrong(Player us, Player them) => On(us) && TooStrong(us, them);
 
 		// Our army beside theirs, as the military adviser reckons it.
-		private static float Force(Player us, Player them, bool abroad = false) => Math.Max(1, us.CalculateMilitaryStrength()) / Math.Max(1, MightOf(us, them, abroad));
+		private static float Force(Player us, Player them) => Math.Max(1, us.CalculateMilitaryStrength()) / Math.Max(1, MightOf(us, them));
 
 		// Whether our army is too weak beside theirs to begin a war, or go on
 		// with one. (With less than 1.3 times a victim's army we lost as many

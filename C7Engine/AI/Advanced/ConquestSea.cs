@@ -281,7 +281,7 @@ namespace C7Engine.AI.Advanced {
 			float attack = (float)fighters.Average(u => u.CombatBaseStrength(CombatRole.Attack));
 			int hp = Math.Max(1, (int)fighters.Average(u => u.CompositeHitPoints()));
 			foreach (Player p in EngineStorage.gameData.players) {
-				if (p == us || p.IsIndependent || p.defeated || !MayFight(us, p) || !(AtWar(us, p) || WarCampaign.CanDeclareWarOn(us, p) && !TooStrong(us, p, abroad: true))
+				if (p == us || p.IsIndependent || p.defeated || !MayFight(us, p) || !(AtWar(us, p) || WarCampaign.CanDeclareWarOn(us, p) && !TooStrong(us, p))
 						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until)) {
 					continue;
 				}
