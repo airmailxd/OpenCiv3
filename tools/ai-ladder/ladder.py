@@ -118,7 +118,7 @@ def play(args, seeds, dice=0):
 				file = folder / f"{kind}-{label}.jsonl"
 				file.unlink(missing_ok=True)
 				command += [f"--{kind}", str(file)]
-		for name in ("tuning", "share", "map", "world", "civs", "turns", "water", "field"):
+		for name in ("tuning", "share", "map", "world", "civs", "turns", "water", "field", "seat"):
 			value = getattr(args, name)
 			if value is not None:
 				command += [f"--{name}", str(value)]
@@ -303,7 +303,7 @@ def main():
 		s.add_argument("--saves")
 		s.add_argument("--no-state", action="store_true")
 		s.add_argument("--quiet", action="store_true")
-		for option in ("tuning", "share", "map", "world", "civs", "turns", "water", "field"):
+		for option in ("tuning", "share", "map", "world", "civs", "turns", "water", "field", "seat"):
 			s.add_argument("--" + option)
 	args = parser.parse_args()
 	if args.command == "snapshot":

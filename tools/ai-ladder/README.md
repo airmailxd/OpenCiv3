@@ -48,7 +48,9 @@ powershell -ExecutionPolicy Bypass -File tools/advanced-ai-training/run-throttle
   still counts as a failure. The result without any replacement is printed too.
 
 `ladder.py run NAME --advanced LEVEL --standard LEVEL ...` plays any other
-match, and `ladder.py show DIR/NAME ...` prints summaries again.
+match, and `ladder.py show DIR/NAME ...` prints summaries again. To compare with,
+`--seat Standard` has a Standard AI play the Advanced AI's civ on the same maps,
+and `--field Advanced` makes all its rivals Advanced AIs.
 
 ## The games
 

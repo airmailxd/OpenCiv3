@@ -78,6 +78,8 @@ namespace AiLadder;
 //   --compare T:FILE   how each city's citizens would work at turn T by the
 //                      older rules and by CitizenPlanner
 //   --field NAME       Standard (default) or Advanced: who the rivals are
+//   --seat NAME        Advanced (default) or Standard: who plays the civ the
+//                      results are about (Standard: to compare with)
 //   --log FILE         the engine's log
 //   --log-only A,B     only what these classes log
 public static class Program {
@@ -178,7 +180,7 @@ public static class Program {
 					AiSaveState.Restore(p, gameData, saved.ai);
 				}
 				if (!loaded) {
-					p.aiType = p == advanced || Option("field") == "Advanced" ? AiType.Advanced : AiType.Standard;
+					p.aiType = Option(p == advanced ? "seat" : "field", p == advanced ? "Advanced" : "Standard") == "Advanced" ? AiType.Advanced : AiType.Standard;
 				}
 				captured[p] = lost[p] = kills[p] = unitsLost[p] = wars[p] = 0;
 			}
