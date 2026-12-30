@@ -1265,6 +1265,71 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
+	// An army with nothing to attack wants less of an edge the longer it stands
+	// idle: it only gets older.
+	[Theory]
+	[InlineData("Restless=0.04", false)]
+	[InlineData("Restless=0", true)]
+	public async Task AnIdleArmyBeginsAWarWithLessOfAnEdge(string restless, bool tooStrong) {
+		Found(us, Site(), 6);
+		Found(them, Site(), 6);
+		Strengthen(us, 13);
+		Strengthen(them, 10);
+		gameData.turn = 120;
+		AdvancedTuning.Override(restless);
+		Assert.True(Conquest.IsTooStrong(us, them));
+		for (int turn = 0; turn < 12; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them) && !AtWar(us, them));
+	}
+
+	// Whoever attacks a civ with a protection pact fights its partner too.
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, true)]
+	public void ACivsProtectorCountsWithIt(bool pact, bool tooStrong) {
+		Found(us, Site(), 6);
+		Found(them, Site(), 6);
+		Found(third, Site(), 6);
+		Strengthen(us, 20);
+		Strengthen(them, 10);
+		Strengthen(third, 10);
+		gameData.turn = 120;
+		if (pact) {
+			Pacts.SignMutualProtectionPact(gameData, them, third);
+		}
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
+	}
+
+	// Of two rivals as near and as weak, the one with more cities elsewhere is
+	// attacked: what it loses to us it can't win the game with.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheBiggestRivalIsTheOneToConquer(bool second) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Found(us, home, 6);
+		Player[] rivals = [them, third];
+		foreach (Player p in rivals) {
+			us.tileKnowledge.AddTilesToKnown(FoundAt(p, home, 5, 4).location);
+			DeclareWar(us, p, false, gameData.turn);
+		}
+		Player big = rivals[second ? 1 : 0];
+		for (int i = 0; i < 4; ++i) {
+			Found(big, Site(t => t.DistanceTo(home) > 25), 10);
+		}
+		foreach (MapUnit u in them.units.Concat(third.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(home, "Longbowman", 12);
+		gameData.turn = 100;
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal([!second, second], rivals.Select(p => Conquest.IsVictim(us, p)));
+	}
+
 	// The better our weapons are against what guards their towns, the less of an
 	// edge in numbers a war takes, and the more the worse they are.
 	[Theory]
@@ -1437,6 +1502,39 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(Conquest.WorthForArmies(Empire.Refresh(us), Empire.Of(us)[best], army) > 0);
 	}
 
+	// The Forbidden Palace is for one city alone: the one where it saves all of
+	// ours the most, far from the Palace and among others, or one near that
+	// which has it standing much sooner.
+	[Fact]
+	public void TheForbiddenPalaceGoesWhereItSavesMost() {
+		Building palace = Building("Forbidden Palace");
+		Tile home = gameData.map.tiles.Last(t => IsOpenLand(t) && t.IsAllowCities() && t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		City capital = Found(us, home, 6);
+		List<City> near = [FoundAt(us, home, 3, 4), FoundAt(us, home, 5, 4)];
+		List<City> far = new();
+		for (int i = 0; i < 5; ++i) {
+			far.Add(Found(us, Site(t => t.DistanceTo(home) > 20), 4));
+		}
+		Assert.True(capital.IsCapital());
+		foreach (City c in us.cities) {
+			c.CalculateCorruption(gameData);
+		}
+
+		float[] Worths(List<City> cities) {
+			Empire empire = Empire.Refresh(us);
+			BuildPlanner.Plan plan = new(empire);
+			return cities.Select(c => plan.WorthOf(empire[c], palace)).ToArray();
+		}
+		Assert.All(Worths(near), w => Assert.Equal(0, w));
+		Assert.Single(Worths(far), w => w > 0);
+		City best = far[Array.FindIndex(Worths(far), w => w > 0)];
+
+		// Another that has most of the shields already is as good a place.
+		City quick = far.Where(c => c != best).MinBy(c => c.location.DistanceTo(best.location));
+		quick.SetStoredShields(150);
+		Assert.Equal(quick, SecondCentre.Best(Empire.Refresh(us), palace, 1).Value.city.city);
+	}
+
 	// Gold finishes the army that the Academy's town is at, and taxes are raised
 	// until there is enough of it.
 	[Theory]
@@ -1458,6 +1556,28 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(0, Conquest.ArmyTaxes(us));
 		BudgetPlanner.Spend(us, gameData);
 		Assert.Equal(expected, ours.hurriedThisTurn);
+	}
+
+	// Gold that would only pile up buys what brings less for it, but not while
+	// science could use it or while there is little more than we keep.
+	[Theory]
+	[InlineData(0.3, 1000, true, true)]
+	[InlineData(2.5, 1000, true, false)]
+	[InlineData(0.3, 1000, false, false)]
+	[InlineData(0.3, 40, true, false)]
+	public void IdleGoldIsSpent(double least, int gold, bool allScience, bool spent) {
+		gameData.turn = 100;
+		Govern("Republic");
+		City ours = Found(us, Site(), 5);
+		AdvancedTuning.Override("IdleGold=" + least.ToString(System.Globalization.CultureInfo.InvariantCulture));
+		BuildPlanner.PlayTurn(us);
+		ours.SetStoredShields(5);
+		us.gold = gold;
+		us.luxuryRate = 0;
+		us.scienceRate = allScience ? us.maxRate : us.maxRate - 3;
+		us.taxRate = 10 - us.scienceRate;
+		BudgetPlanner.Spend(us, gameData);
+		Assert.Equal(spent, ours.hurriedThisTurn);
 	}
 
 	////////////////////////////////////////////////////////////////////////
@@ -2028,6 +2148,48 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(buys == 2, TradeReport.CapitalResources(gameData, us).ContainsKey(iron));
 		// It ends for both sides, so we owe them nothing.
 		Assert.False(Broker.Owes(us, them));
+	}
+
+	// Railroads join our towns before they are laid where they bring a little
+	// more, by the shortest way: from then on the whole army is at any of them
+	// the turn it is wanted there.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(15, true)]
+	public void RailroadsJoinOurTowns(int net, bool joined) {
+		TerrainImprovement Improvement(string key) => gameData.terrainImprovements.First(ti => ti.key == key);
+		Terraform railroad = gameData.Terraforms.First(t => t.Improvement?.key == Tile.TileOverlays.RAILROAD);
+		Tile home = Site(t => t.GetTilesWithinRankDistance(7).Count(IsOpenLand) > 120);
+		City first = Found(us, home, 5), second = FoundAt(us, home, 6, 5);
+		foreach (Tile t in home.GetTilesWithinRankDistance(9).Where(t => t != Tile.NONE && t.IsLand() && !t.HasCity())) {
+			t.overlays.Add(Improvement(Tile.TileOverlays.ROAD));
+			t.Resource = Resource.NONE;
+		}
+		us.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+		List<Tile> beside = home.neighbors.Values.Where(t => t.IsLand() && !t.HasCity()).ToList();
+		for (int i = 0; i < railroad.RequiredResources.Count; ++i) {
+			beside[i].Resource = railroad.RequiredResources[i];
+		}
+		gameData.InvalidateCachedTradeNetwork();
+		AdvancedTuning.Override("RailNet=" + net);
+
+		bool Joined() {
+			HashSet<Tile> reached = [home];
+			Queue<Tile> open = new([home]);
+			while (open.TryDequeue(out Tile t)) {
+				foreach (Tile n in t.neighbors.Values.Where(n => n != Tile.NONE && (n.HasRailroad() || n == second.location) && reached.Add(n))) {
+					open.Enqueue(n);
+				}
+			}
+			return reached.Contains(second.location);
+		}
+		MapUnit worker = gameData.SpawnUnit(us, Unit("Worker"), home);
+		for (int laid = 0; laid < 7 && !Joined(); ++gameData.turn) {
+			(Tile tile, Terraform job, _) = WorkerPlanner.Choose(worker, us, [], null).Value;
+			tile.overlays.Add(job.Improvement);
+			laid += job == railroad ? 1 : 0;
+		}
+		Assert.Equal(joined, Joined());
 	}
 
 	// Without a road to their capital there is no trade, so our workers lay one,

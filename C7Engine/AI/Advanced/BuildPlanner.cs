@@ -862,6 +862,10 @@ namespace C7Engine.AI.Advanced {
 				if (b.isCenterOfEmpire || b.IsGreatWonder() || b.IsSpaceshipPart) {
 					return WonderWorth(c, b);
 				}
+				// (Not for its culture alone in another city than the best for it.)
+				if (b.isForbiddenPalace && SecondCentre.On(player) && SecondCentreGain(c, b) <= 0) {
+					return 0;
+				}
 				float gain = 0;
 				CommerceBreakdown commerce = c.city.CurrentCommerceYieldRaw(respectCivilDisorder: false);
 				float science = (player.scienceRate / 10f + .55f) / 2, taxes = (player.taxRate / 10f + .35f) / 2;
