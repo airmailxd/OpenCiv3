@@ -215,6 +215,16 @@ namespace C7Engine.AI.Advanced {
 			return yes;
 		}
 
+		private readonly Dictionary<Player, bool> landers = new();
+
+		// Whether a civ has ships that carry soldiers, or could build them.
+		public bool HasTransports(Player rival) {
+			if (!landers.TryGetValue(rival, out bool yes)) {
+				landers[rival] = yes = SeaRoutes.BuildableTransport(rival) != null || rival.units.Exists(SeaRoutes.IsTransport);
+			}
+			return yes;
+		}
+
 		private readonly Dictionary<Player, float> might = new();
 
 		// How strong a civ's army is beside ours.
@@ -371,11 +381,21 @@ namespace C7Engine.AI.Advanced {
 		public int EnemiesNear => enemiesNear ??= CountEnemiesNear();
 
 		private int CountEnemiesNear() {
-			banditsNear = gathered = 0;
+			banditsNear = gathered = landing = 0;
 			int found = 0;
+			bool port = city.location.NeighborsOcean();
 			foreach (Tile t in city.location.GetTilesWithinRankDistance(LeanGarrison.EnemyNearRadius)) {
 				if (t != Tile.NONE && t.unitsOnTile.Count > 0 && AIFogOfWar.SeesUnitsOn(empire.player, t)) {
 					foreach (MapUnit u in t.unitsOnTile) {
+						if (port && u.owner.isHuman && SeaRoutes.IsTransport(u) && u.IsSeenBy(empire.player)) {
+							int aboard = (u.unitType.capacity + 1) / 2;
+							if (AIThreat.IsHostile(empire.player, u.owner)) {
+								landing += aboard;
+							} else if (MayGather(u.owner)) {
+								// (One ship that passes by in peace is no fleet.)
+								gathered += Math.Min(2, aboard);
+							}
+						}
 						if (!u.IsLandUnit() || u.IsLoaded()) {
 							continue;
 						}
@@ -402,11 +422,34 @@ namespace C7Engine.AI.Advanced {
 		private int gathered;
 		private bool MayGather(Player other) => other.isHuman && other != empire.player && !empire.IsTied(other) && !empire.gameData.AreInLockedPeace(other, empire.player);
 
+		// The soldiers a person at war with us may have aboard ships off the
+		// town's coast. (What they carry can't be seen: half of what they could.)
+		private int landing;
+
 		private int banditsNear;
 		// Of those, the barbarians, who take gold but no cities, and the
 		// others.
 		public int BanditsNear => EnemiesNear > 0 ? banditsNear : 0;
-		public int SoldiersNear => EnemiesNear - BanditsNear + (gathered >= AnArmy ? gathered : 0);
+		public int SoldiersNear => EnemiesNear - BanditsNear + landing + (gathered >= AnArmy ? gathered : 0);
+
+		// How far from their ports a person's ships are likely to land an army.
+		private const int LandingDistance = 20;
+		private float? shoreDanger;
+		// The danger that a person lands an army by the town (see
+		// Garrisons.Danger): less while there is peace. The AIs seldom land one,
+		// and a guard for every port isn't worth its cost against them.
+		public float ShoreDanger => shoreDanger ??= FindShoreDanger();
+
+		private float FindShoreDanger() {
+			float most = 0;
+			foreach (Player p in empire.Rivals.Where(p => p.isHuman && city.location.NeighborsOcean() && empire.HasTransports(p))) {
+				float danger = PlayerRelationship.AtWar(empire.player, p) ? .3f : MayGather(p) ? .1f : 0;
+				if (danger > most && p.cities.Exists(c => c.location.NeighborsOcean() && c.location.DistanceTo(city.location) <= LandingDistance && AIFogOfWar.KnowsTile(empire.player, c.location))) {
+					most = danger;
+				}
+			}
+			return most;
+		}
 
 		private (int enemy, int rival, int person, int stranger, float might)? distances;
 		// How far the nearest city is of a civ at war with us, of any other civ,

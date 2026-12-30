@@ -612,6 +612,62 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, Garrisons.IsExposed(us, ours));
 	}
 
+	// A person may also come by sea: our ports near theirs have a proper guard,
+	// and an up-to-date one once we are at war.
+	[Theory]
+	[InlineData(false, true, true, false, false)]
+	[InlineData(true, false, true, false, false)]
+	[InlineData(true, true, false, false, true)]
+	[InlineData(true, true, true, true, true)]
+	public void PortsNearAPersonsAreHeld(bool person, bool ships, bool war, bool exposed, bool guarded) {
+		bool IsPort(Tile t) => IsOpenLand(t) && t.IsAllowCities() && t.NeighborsOcean();
+		List<Tile> ports = gameData.map.tiles.Where(IsPort).ToList();
+		(Tile a, Tile b) = ports.Select(t => (t, ports.Find(o => o.continent != t.continent && o.DistanceTo(t) <= 15))).First(p => p.Item2 != null);
+		City ours = Found(us, a, 3), theirs = Found(them, b, 3);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		us.tileKnowledge.AddTilesToKnown(b);
+		Station(a, "Warrior", 1);
+		gameData.turn = 100;
+		Tech tech = Unit("Galley").requiredTech;
+		them.knownTechs.Remove(tech.id);
+		if (ships) {
+			them.knownTechs.Add(tech.id);
+		}
+		them.isHuman = person;
+		if (war) {
+			DeclareWar(us, them, false, gameData.turn);
+		}
+		Empire.Refresh(us);
+		Assert.Equal(exposed, Garrisons.IsExposed(us, ours));
+		Assert.Equal(guarded, Garrisons.Assign(us).gaps.Exists(g => g.tile == a && g.least == 2));
+	}
+
+	// Its ships off our coast are taken to be half full of soldiers, and two of
+	// them for an army even in peace.
+	[Theory]
+	[InlineData(true, 1, true, 3)]
+	[InlineData(true, 2, true, 6)]
+	[InlineData(true, 1, false, 0)]
+	[InlineData(true, 2, false, 4)]
+	[InlineData(false, 2, true, 0)]
+	public void APersonsFleetCountsAsAnArmy(bool person, int ships, bool war, int soldiers) {
+		Tile site = gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities() && t.NeighborsOcean());
+		City ours = Found(us, site, 3);
+		Tile sea = site.neighbors.Values.First(t => t != Tile.NONE && t.IsWater() && !t.isFreshWater);
+		for (int i = 0; i < ships; ++i) {
+			gameData.SpawnUnit(them, Unit("Transport"), sea);
+		}
+		us.tileKnowledge.AddTilesToKnown(sea);
+		gameData.turn = 100;
+		them.isHuman = person;
+		if (war) {
+			DeclareWar(us, them, false, gameData.turn);
+		}
+		Assert.Equal(soldiers, Empire.Refresh(us)[ours].SoldiersNear);
+	}
+
 	// Of the soldiers we start with the worst defenders go scouting, however
 	// they are listed, and good ones stay for the capital: a person may come
 	// for it early.

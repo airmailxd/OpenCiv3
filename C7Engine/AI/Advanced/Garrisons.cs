@@ -421,11 +421,11 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// The chance that an army comes for the city before long. (A person may
-		// come at any time.)
+		// come at any time, and by sea.)
 		private static float Danger(CityFacts c) => c.SoldiersNear > 0 ? .9f
 			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach || c.PersonDistance <= CloseBy + 1 ? .3f
-			: c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob)
-			: c.RivalDistance <= CloseBy + 1 ? .1f : .04f;
+			: Math.Max(c.ShoreDanger, c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob)
+			: c.RivalDistance <= CloseBy + 1 ? .1f : .04f);
 
 		// The turn from which neighbours at peace with us, that no alliance or
 		// pact binds, may come for a city near theirs. (Of the towns we founded
