@@ -203,13 +203,16 @@ namespace C7Engine.AI.Advanced {
 
 		// A badly hurt army that still has moves left doesn't spend the night
 		// where someone could finish it off: it goes to a city where nobody can
-		// come, or else to one that others hold.
+		// come, or else to one that others hold. One that is still being filled
+		// stays, unless its town may well fall: once it has left, nobody can join
+		// it any more.
 		private static async Task SpareArmies(State s, Player us) {
 			if (!WithArmies(us)) {
 				return;
 			}
 			Danger danger = Danger.Renew(us);
-			foreach (MapUnit army in us.units.Where(u => u.IsArmy() && u.PassengerCount() > 0 && !u.IsLoaded() && u.movementPoints.canMove && u.location != null && Health(u) < SpentShare && danger.Threatens(u.location)).ToList()) {
+			foreach (MapUnit army in us.units.Where(u => u.IsArmy() && u.PassengerCount() > 0 && !u.IsLoaded() && u.movementPoints.canMove && u.location != null && Health(u) < SpentShare && danger.Threatens(u.location)
+					&& !(IsFilling(s, u) && TownFalls(us, u.location) < RiskyTown)).ToList()) {
 				Dictionary<Tile, (float used, Tile before)> found = ReachToday(us, army);
 				int Holds(Tile t) => !danger.Threatens(t) ? 9 : t.unitsOnTile.Count(u => u != army && u.owner == us && !u.IsLoaded() && u.CanDefendOnLand());
 				Tile best = found.Keys.Where(t => t.cityAtTile?.owner == us).OrderByDescending(Holds).ThenByDescending(t => t.cityAtTile.constructed_buildings.Exists(b => b.building.providesVeteranGroundUnits))

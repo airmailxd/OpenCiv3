@@ -2296,6 +2296,42 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(us, theirs.owner);
 	}
 
+	// Not even with its first soldier hurt and an enemy near, unless the town may
+	// well fall. (Armies were taken to a safer town on the day they were formed,
+	// and had a single soldier for the rest of the game.)
+	[Theory]
+	[InlineData(1, true)]
+	[InlineData(14, false)]
+	public async Task AHurtArmyIsFilledBeforeItLeaves(int enemies, bool stays) {
+		(City ours, City theirs) = AtWarNear(6, 4, "Infantry", 4);
+		SeeAllAbout(ours);
+		City behind = SecondTown(ours, theirs, 3);
+		gameData.SpawnUnit(us, Unit("Infantry"), behind.location);
+		FoundMore(2);
+		Station(ours.location, "Cavalry", 1);
+		ours.location.unitsOnTile.First(u => u.unitType.name == "Cavalry").hitPointsRemaining = 1;
+		Station(ours.location, "Leader", 1);
+		// The others are two days away.
+		bool IsFree(Tile t) => t.IsLand() && !t.IsImpassable() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.continent == ours.location.continent;
+		Station(ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) is 5 or 6 && IsFree(t) && t.DistanceTo(theirs.location) > 6), "Cavalry", 2);
+		Tile near = ours.location.GetTilesWithinRankDistance(2).First(t => t.DistanceTo(ours.location) == 2 && IsFree(t) && t.DistanceTo(behind.location) > 2);
+		for (int i = 0; i < enemies; ++i) {
+			gameData.SpawnUnit(them, Unit(enemies > 1 ? "Tank" : "Cavalry"), near);
+		}
+		us.tileKnowledge.RecomputeActiveTiles();
+		await Conquest.PlayTurn(us, gameData);
+		MapUnit army = Assert.Single(us.units, u => u.IsArmy());
+		Assert.Equal(stays, army.location == ours.location);
+		Assert.Equal(1, army.PassengerCount());
+		if (stays) {
+			for (int turn = 0; turn < 3; ++turn) {
+				NextTurn();
+				await Conquest.PlayTurn(us, gameData);
+			}
+			Assert.Equal(3, army.PassengerCount());
+		}
+	}
+
 	// Nor is one made where there is nobody to fill it.
 	[Fact]
 	public async Task ALeaderWaitsForSoldiers() {
