@@ -22,11 +22,7 @@ namespace C7Engine.AI.Advanced {
 	// UNVERIFIED: the numbers here are the AI's judgement, tuned in games,
 	// not Civ3's rules.
 	internal static partial class Conquest {
-		public const string GunCareKnob = "GunCare";
-		public const string WorkerCoverKnob = "WorkerCover";
 		public const string GunParkKnob = "GunPark";
-
-		private static bool MindsGuns(Player us) => AdvancedTuning.Get(us, GunCareKnob) >= .5;
 
 		// The siege engines in the open that one defender will do for.
 		private const int GunsACover = 6;
@@ -118,7 +114,7 @@ namespace C7Engine.AI.Advanced {
 
 		// Takes those beyond that number to the nearest town that has room.
 		private static async Task ParkGuns(State s, Player us) {
-			if (!MindsGuns(us) || GunsASoldier(us) <= 0) {
+			if (GunsASoldier(us) <= 0) {
 				return;
 			}
 			HashSet<MapUnit> busy = s.stacks.SelectMany(k => k.units).Concat(s.convoys.SelectMany(c => c.units)).ToHashSet();
@@ -380,7 +376,7 @@ namespace C7Engine.AI.Advanced {
 		// Whether siege engines can stay there tonight, so many more than there
 		// are: a defender goes there first if one is near.
 		private static async Task<bool> SafeForGuns(State s, Player us, MapUnit gun, Tile t) {
-			if (!MindsGuns(us) || IsSafe(s, us, t)) {
+			if (IsSafe(s, us, t)) {
 				return true;
 			}
 			int more = gun.location == t ? 0 : 1;
@@ -435,9 +431,6 @@ namespace C7Engine.AI.Advanced {
 		// else sends soldiers to stand by them tonight, if that is worth the
 		// risk to them; also to those in a town that may fall.
 		private static async Task CoverGuns(State s, Player us) {
-			if (!MindsGuns(us)) {
-				return;
-			}
 			foreach (MapUnit u in us.units.Where(u => IsPrize(u) && u.location?.cityAtTile == null && u.movementPoints.canMove).ToList()) {
 				// (Those with a stack in the field stay with it.)
 				if (s.stacks.Exists(k => k.phase != Phase.Muster && k.at == u.location && k.units.Contains(u)) || ParkOf(s, us, u) is not City home) {
@@ -470,7 +463,7 @@ namespace C7Engine.AI.Advanced {
 		// (Of some 30 workers taken from us in 80 turns two thirds had no one by
 		// them, measured with tools/ai-ladder.)
 		public static async Task CoverWorkers(Player us) {
-			if (!On(us) || AdvancedTuning.Get(us, WorkerCoverKnob) < .5 || !IsInAnyWar(us, EngineStorage.gameData.players)) {
+			if (!On(us) || !IsInAnyWar(us, EngineStorage.gameData.players)) {
 				return;
 			}
 			State s = states.GetOrCreateValue(us);

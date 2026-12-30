@@ -18,7 +18,6 @@ namespace C7Engine.AI.Advanced {
 		public const string Switch = "planned-government";
 		public const string WorthKnob = "GovernmentWorth";
 		public const string WearyKnob = "WearyCare";
-		public const string PlacedKnob = "GovernmentPlaces";
 		public const string AheadKnob = "UnitsAhead";
 		public const string CalmKnob = "CalmRule";
 
@@ -97,55 +96,35 @@ namespace C7Engine.AI.Advanced {
 			if (government.transitionType || player.cities.Count == 0) {
 				return 0;
 			}
-			if (AdvancedTuning.Get(player, PlacedKnob) < .5) {
-				return Worth(player, gameData, government, false);
-			}
 			Tried t = tried.GetOrCreateValue(player);
 			if (gameData.turn < t.turn || gameData.turn - t.turn >= TryAgainTurns || t.under != player.government || Math.Abs(player.cities.Count - t.cities) > player.cities.Count / 10) {
 				(t.turn, t.cities, t.under) = (gameData.turn, player.cities.Count, player.government);
 				t.worth.Clear();
 			}
 			if (!t.worth.TryGetValue(government, out float worth)) {
-				t.worth[government] = worth = Worth(player, gameData, government, true);
+				t.worth[government] = worth = TryOn(player, gameData, government);
 			}
 			return worth;
 		}
 
-		private static float Worth(Player player, GameData gameData, Government government, bool placed) {
+		private static float TryOn(Player player, GameData gameData, Government government) {
 			Government current = player.government;
 			float worth = 0;
-			int lostFaces = 0;
 			try {
 				player.government = government;
 				player.DoCorruptionCalculations(gameData);
 				foreach (City city in player.cities) {
-					if (placed) {
-						// Where corruption takes nearly all, whoever can be fed is
-						// a specialist, and goes back to the fields under a
-						// government that lets more of it through.
-						(int made, int trade, int food, float specialists) = new CityModel(gameData, city).Makes(player.luxuryRate, player.scienceRate);
-						worth += made * 1.3f + trade + specialists + food * .8f + (government.hasTilePenalty ? 0 : city.residents.Count * RicherTiles);
-						continue;
-					}
-					CorruptableValue shields = new(city.location.ProductionYield(city).yield
-						+ city.WorkingResidents().Sum(r => r.tileWorked.ProductionYield(city).yield), city.corruption, city.corruptionCapTenths);
-					CorruptableValue commerce = new(city.TotalCommerce(), city.corruption, city.corruptionCapTenths);
-					worth += shields.useful * 1.3f + commerce.useful + city.CurrentFoodYield() * .8f;
-					if (!government.hasTilePenalty) {
-						worth += city.residents.Count * RicherTiles;
-					}
-					// Soldiers that keep order under one government and not
-					// under another.
-					int police = city.location.unitsOnTile.Count(u => u.owner == player && u.IsLandUnit() && u.unitType.attack > 0);
-					int needed = Math.Max(0, city.residents.Count - 2 - city.GetLuxuries(gameData).Count);
-					lostFaces += Math.Max(0, needed - Math.Min(police, government.militaryPoliceLimit));
+					// Where corruption takes nearly all, whoever can be fed is a
+					// specialist, and goes back to the fields under a government
+					// that lets more of it through.
+					(int made, int trade, int food, float specialists) = new CityModel(gameData, city).Makes(player.luxuryRate, player.scienceRate);
+					worth += made * 1.3f + trade + specialists + food * .8f + (government.hasTilePenalty ? 0 : city.residents.Count * RicherTiles);
 				}
 				worth -= UpkeepWeight * GovernmentAI.UnitSupportCost(player, government, (float)AdvancedTuning.Get(player, AheadKnob));
 			} finally {
 				player.government = current;
 				player.DoCorruptionCalculations(gameData);
 			}
-			worth -= lostFaces * .8f;
 			// Weariness: a tenth of everything for a low one, in a war.
 			bool warlike = WarPlanner.IsPlanningWar(player);
 			worth *= 1 - government.warWeariness * (warlike ? .1f : .03f) * (float)AdvancedTuning.Get(player, WearyKnob);

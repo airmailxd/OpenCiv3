@@ -25,12 +25,10 @@ namespace C7Engine.AI.Advanced {
 	internal static partial class Garrisons {
 		private static readonly ILogger log = Log.ForContext(typeof(Garrisons));
 
-		public const string Switch = "planned-guards";
 		public const string FrontKnob = "FrontDistance";
 		public const string AgeKnob = "GuardAge";
 		public const string KeepKnob = "KeepGuards";
 		public const string RelieveKnob = "RelieveAttackers";
-		public const string SecondStandInKnob = "SecondStandIn";
 		public const string LoneWaitKnob = "LoneWait";
 		public const string MostKnob = "MostGuards";
 		public const string SurplusKnob = "LetGoSurplus";
@@ -41,7 +39,7 @@ namespace C7Engine.AI.Advanced {
 		public const string KeepUpKnob = "KeepUp";
 		public const string FreeGuardsKnob = "FreeGuards";
 
-		public static bool On(Player player) => BuildPlanner.On(player) && AiExperiments.Has(player, Switch);
+		public static bool On(Player player) => BuildPlanner.On(player);
 
 		// A place short of a guard: the least defence that will do, what one
 		// is worth there, in shields, and what the attacker cost that it would
@@ -186,7 +184,6 @@ namespace C7Engine.AI.Advanced {
 			// given to it on turn 96 the AI kept 5 as second guards or beside a
 			// Warrior for the next 30 turns; measured with tools/ai-ladder.)
 			bool spared = AdvancedTuning.Get(player, FreeKnob) >= .5 && Conquest.Victim(player) != null;
-			bool seconds = !spared && AdvancedTuning.Get(player, SecondStandInKnob) >= .5;
 			// The army's defenders that no stack has called.
 			List<MapUnit> resting = relieve ? Conquest.IdleEscorts(player) : [];
 			// Those that are welcome as long as they cost no pay.
@@ -203,7 +200,7 @@ namespace C7Engine.AI.Advanced {
 					.ThenByDescending(u => u.CompositeHitPoints()).ThenBy(u => u.id.ToString()).ToList();
 				int have = 0, standIns = 0;
 				// Attackers have better to do than to stand in for a second.
-				int mostStandIns = seconds || c.SoldiersNear > 0 ? wanted : 1;
+				int mostStandIns = !spared || c.SoldiersNear > 0 ? wanted : 1;
 				List<int> attackers = new();
 				foreach (MapUnit u in here) {
 					bool counts = !StandsIn(u) && u.unitType.defense >= least;

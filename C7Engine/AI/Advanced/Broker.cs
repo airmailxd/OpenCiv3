@@ -594,8 +594,6 @@ namespace C7Engine.AI.Advanced {
 				&& (gift == null || !gift.Prerequisites.Contains(t))).ToList();
 		}
 
-		public const string CreditKnob = "Credit";
-		public const string RuleCreditKnob = "RuleCredit";
 		// The most of what we could take in, with no science, that goes to
 		// pay for techs over time.
 		private const float MostCredit = .4f;
@@ -627,7 +625,7 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		private static int CreditOf(Player us) {
-			if (AdvancedTuning.Get(us, CreditKnob) < .5 || us.government.transitionType) {
+			if (us.government.transitionType) {
 				return 0;
 			}
 			(int science, int tax) = (us.scienceRate, us.taxRate);
@@ -689,7 +687,7 @@ namespace C7Engine.AI.Advanced {
 			int purse = Math.Max(0, us.gold - BudgetPlanner.KeepFor(us, gameData));
 			// On the way to the first better government what we take in goes to
 			// science.
-			bool thrifty = AdvancedTuning.Get(us, RuleCreditKnob) >= .5 && ResearchPlanner.RacesToRule(us);
+			bool thrifty = ResearchPlanner.RacesToRule(us);
 			foreach (Tech ask in wanted.OrderByDescending(t => values.ToBuy(t) / values.Cost(t))) {
 				int price = gameData.TechCostFor(ask, us);
 				TradeOffer weWant = new() { techs = { ask } };
@@ -845,7 +843,7 @@ namespace C7Engine.AI.Advanced {
 				int price = gameData.TechCostFor(tech, them);
 				int turns = TradeOffer.DealDuration(gameData);
 				int gold = Math.Min(Math.Max(0, them.gold), price);
-				int perTurn = TradingReputationBroken(us, them, gameData.players) && AdvancedTuning.Get(us, CreditKnob) < .5 ? 0 : Math.Min((price - gold) / turns, TradeOffer.MostAiGoldPerTurn(them));
+				int perTurn = Math.Min((price - gold) / turns, TradeOffer.MostAiGoldPerTurn(them));
 				if (gold + perTurn * turns < Math.Max(LeastPrice, price * LeastShare)) {
 					continue;
 				}

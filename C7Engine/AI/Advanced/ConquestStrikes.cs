@@ -21,7 +21,6 @@ namespace C7Engine.AI.Advanced {
 	// UNVERIFIED: the numbers here are the AI's judgement, tuned in games,
 	// not Civ3's rules.
 	internal static partial class Conquest {
-		public const string StrikesKnob = "Strikes";
 		public const string StrikeOddsKnob = "StrikeOdds";
 		public const string HuntKnob = "Hunt";
 		public const string AfootKnob = "HuntAfoot";
@@ -120,9 +119,6 @@ namespace C7Engine.AI.Advanced {
 		private const int FirstStrikes = 2;
 
 		private static async Task StrikeOut(State s, Player us) {
-			if (AdvancedTuning.Get(us, StrikesKnob) < .5) {
-				return;
-			}
 			for (int round = 0; round < StrikeRounds; ++round) {
 				List<MapUnit> free = Strikers(s, us), guns = Gunners(s, us);
 				if (free.Count < 2 && !(WithArmies(us) && free.Exists(u => u.IsArmy()))) {

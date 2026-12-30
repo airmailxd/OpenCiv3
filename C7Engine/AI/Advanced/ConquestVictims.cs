@@ -157,7 +157,6 @@ namespace C7Engine.AI.Advanced {
 			return strengths.Count == 0 || attacker == null ? UsualQuality : Math.Clamp(attacker.attack * UsualBonus / Math.Max(.5f, strengths.Average()), .3f, 3);
 		}
 
-		public const string ProtectorsKnob = "MindProtectors";
 		// The share of a protector's army that counts when it has no city on
 		// our land.
 		private const float FarProtector = .25f;
@@ -167,7 +166,7 @@ namespace C7Engine.AI.Advanced {
 		// much of each counts. (In one game a war on a neighbour brought in a
 		// second one the same turn, and cost us eighteen cities in ten.)
 		private static IEnumerable<(Player player, float share)> Protectors(Player us, Player them) {
-			if (AtWar(us, them) || AdvancedTuning.Get(us, ProtectorsKnob) < .5) {
+			if (AtWar(us, them)) {
 				yield break;
 			}
 			GameData gameData = EngineStorage.gameData;
@@ -343,7 +342,6 @@ namespace C7Engine.AI.Advanced {
 		// What the usual city is worth, in citizens (see WorthOf).
 		private const float CitizensACity = 9;
 
-		public const string HomeKnob = "HomeFirst";
 		// What a city on another landmass counts for beside one at home, while
 		// rivals still have cities there.
 		private const float AwayWeight = .4f;
@@ -355,7 +353,7 @@ namespace C7Engine.AI.Advanced {
 			if (s.homeTurn != Turn) {
 				s.homeTurn = Turn;
 				int home = us.cities.Count == 0 ? -1 : us.cities.GroupBy(c => c.location.continent).OrderByDescending(g => g.Sum(c => c.residents.Count + 3)).ThenBy(g => g.Key).First().Key;
-				s.homeToClear = AdvancedTuning.Get(us, HomeKnob) >= .5 && EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && p.cities.Exists(c => c.location.continent == home)) ? home : -1;
+				s.homeToClear = EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && p.cities.Exists(c => c.location.continent == home)) ? home : -1;
 			}
 			return s.homeToClear < 0 || city.location.continent == s.homeToClear ? 1 : AwayWeight;
 		}

@@ -87,9 +87,6 @@ namespace C7Engine.AI.Advanced {
 		// And what it costs to begin the war there rather than at a city.
 		private const float WarningTurns = 3;
 
-		public const string PassFoesKnob = "PassFoes";
-		private static bool PassesFoes(Player us) => AdvancedTuning.Get(us, PassFoesKnob) >= .5;
-
 		// The way for a stack to one of the tiles, by the turns there and what
 		// is added for each tile. It goes through enemies in the open, to be
 		// fought, but around strangers, and rather over hills and through
@@ -128,7 +125,7 @@ namespace C7Engine.AI.Advanced {
 						if (n.unitsOnTile[0].owner.IsAtPeaceWith(us)) {
 							// Those we are about to attack can be fought, but then
 							// they are warned.
-							if (n.unitsOnTile[0].owner != foe || !PassesFoes(us)) {
+							if (n.unitsOnTile[0].owner != foe) {
 								continue;
 							}
 							then += WarningTurns;
@@ -157,7 +154,7 @@ namespace C7Engine.AI.Advanced {
 		private static TilePath WayTo(Player us, Stack k, MapUnit lead) {
 			Dictionary<Tile, float> goals = new(ReferenceEqualityComparer.Instance);
 			foreach (Tile t in k.target.location.neighbors.Values) {
-				if (t != Tile.NONE && t.IsLand() && !t.HasCity() && !t.unitsOnTile.Exists(u => u.owner != us && u.owner.IsAtPeaceWith(us) && (u.owner != k.enemy || !PassesFoes(us)))) {
+				if (t != Tile.NONE && t.IsLand() && !t.HasCity() && !t.unitsOnTile.Exists(u => u.owner != us && u.owner.IsAtPeaceWith(us) && u.owner != k.enemy)) {
 					goals[t] = 1.5f - Math.Min(1.5f, (float)t.overlayTerrainType.defenseBonus.amount * 2) + (CombatAI.CrossesRiver(t, k.target.location) ? 1.5f : 0);
 				}
 			}

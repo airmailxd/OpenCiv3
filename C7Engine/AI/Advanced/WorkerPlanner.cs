@@ -34,23 +34,21 @@ namespace C7Engine.AI.Advanced {
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& BuildPlanner.On(player) && !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
 
-		public const string CareKnob = "WorkerCare";
-
 		// Whether an enemy could catch a worker of ours there next turn, by
 		// the roads it may use, or out of a city we can't look into (AIThreat
 		// counts neither). Some 30 workers a game used to be taken, most of
 		// them on our own land, and each is a citizen lost (measured with
 		// tools/ai-ladder).
-		public static bool IsUnsafe(Player player, Tile tile) => On(player) && AdvancedTuning.Get(player, CareKnob) >= .5
+		public static bool IsUnsafe(Player player, Tile tile) => On(player)
 			&& Conquest.Danger.ForWorkers(player).Threatens(tile) && !AIThreat.IsDefended(player, tile);
 
 		// The way to somewhere safer that it can get to today, if anyone could
 		// catch the worker where it is.
-		public static TilePath Shelter(Player player, MapUnit unit) => On(player) && AdvancedTuning.Get(player, CareKnob) >= .5 && unit.workerAutomation == null ? Conquest.ShelterFor(player, unit) : null;
+		public static TilePath Shelter(Player player, MapUnit unit) => On(player) && unit.workerAutomation == null ? Conquest.ShelterFor(player, unit) : null;
 
 		// Whether the worker would end its turn there, going along the path.
 		public static bool EndsUnsafe(Player player, MapUnit unit, TilePath path) {
-			if (path == null || !On(player) || AdvancedTuning.Get(player, CareKnob) < .5) {
+			if (path == null || !On(player)) {
 				return false;
 			}
 			MovementPoints left = unit.movementPoints;

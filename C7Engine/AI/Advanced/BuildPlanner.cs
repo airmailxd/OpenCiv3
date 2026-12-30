@@ -38,12 +38,10 @@ namespace C7Engine.AI.Advanced {
 		public const string NearBuildsKnob = "NearBuilds";
 		public const string BarracksKnob = "BarracksWorth";
 		public const string FreeingKnob = "FreeingWorth";
-		public const string PostedKnob = "PostedApart";
 		public const string CultureWorthKnob = "CultureWorth";
 		public const string LandPlentyKnob = "LandPlenty";
 		public const string LandWorthKnob = "LandWorth";
 		public const string LandEarlyKnob = "LandEarly";
-		public const string GranariesKnob = "Granaries";
 		public const string SpareShieldKnob = "SpareShield";
 
 		public const string CommerceWorthKnob = "CommerceWorth";
@@ -160,11 +158,6 @@ namespace C7Engine.AI.Advanced {
 		public const string PayCareKnob = "PayCare";
 		public const string SettlerTurnsKnob = "SettlerTurns";
 
-		// The defenders a city wants. Neighbours at peace seldom strike first
-		// with more than a unit or two, and a city only bandits come to needs
-		// no more than its first guard.
-		public static int GuardsFor(CityFacts c) => c.EnemyNear ? Math.Clamp(1 + (c.EnemiesNear + 1) / 2, 2, 4) : 1;
-
 		internal sealed class Plan {
 			public readonly Empire empire;
 			private readonly Player player;
@@ -183,7 +176,6 @@ namespace C7Engine.AI.Advanced {
 
 			// Still wanted, less what the cities planned so far build.
 			private int workersWanted;
-			private int guardsWanted;
 			private int attackersWanted, siegeWanted, escortsWanted;
 			private int soldiersAffordable;
 			private int shipsWanted;
@@ -206,8 +198,8 @@ namespace C7Engine.AI.Advanced {
 			private readonly HashSet<Building> begun = new();
 			// The boats to look for other civs that no city planned so far builds.
 			private int boatsMissing;
-			// The places short of a guard, if guards are planned (see
-			// Garrisons), less those the cities planned so far build.
+			// The places short of a guard (see Garrisons), less those the cities
+			// planned so far build.
 			private readonly List<Garrisons.Gap> gaps;
 			// The cities planned so far that build one, and what.
 			public readonly Dictionary<City, UnitPrototype> makingGuards = new();
@@ -227,7 +219,7 @@ namespace C7Engine.AI.Advanced {
 				war = WarPlanner.NeedsOf(empire);
 				workersNeeded = WorkersWanted();
 				workersWanted = workersNeeded - AtWork;
-				gaps = Garrisons.On(player) ? FindGaps() : null;
+				gaps = FindGaps();
 				CountSoldiers();
 				armyCities = ArmyCities();
 				shipsWanted = Conquest.ShipsWanted(player);
@@ -358,18 +350,10 @@ namespace C7Engine.AI.Advanced {
 			}
 
 			private void CountSoldiers() {
-				if (gaps == null) {
-					foreach (CityFacts c in empire.cities) {
-						guardsWanted += Math.Max(0, GuardsFor(c) - GuardsOf(c));
-					}
-					guardsWanted += war.escorts;
-					// Those on the move, or more than their city needs, fill gaps.
-					guardsWanted -= SpareGuards();
-				}
 				soldiersAffordable = Affordable(empire, war.urgency >= WarPlanner.Urgency.Preparing ? WarArmyShareKnob : ArmyShareKnob);
 				freeUnits = empire.Support.free - empire.Support.total;
 				// Attackers who stand in for guards aren't with the army.
-				int posted = gaps == null || AdvancedTuning.Get(player, PostedKnob) < .5 ? 0 : player.units.Count(u => Empire.IsAttacker(u.unitType) && Garrisons.HasPost(u));
+				int posted = player.units.Count(u => Empire.IsAttacker(u.unitType) && Garrisons.HasPost(u));
 				attackersWanted = Math.Max(0, war.attackers - empire.attackers + posted);
 				siegeWanted = Math.Max(0, war.siege - empire.siege);
 			}
@@ -388,19 +372,6 @@ namespace C7Engine.AI.Advanced {
 
 			// How much of that a worker or a ship must be worth on top.
 			private float PayForUnit() => (float)AdvancedTuning.Get(player, PayCareKnob) * KeepingCost();
-
-			private int SpareGuards() {
-				int spare = 0;
-				foreach (MapUnit u in player.units) {
-					if (Empire.IsDefender(u.unitType) && u.location?.cityAtTile?.owner != player && u.currentAI is not ExplorerAI && u.currentAI is not WarCampaign.MemberAI) {
-						++spare;
-					}
-				}
-				foreach (CityFacts c in empire.cities) {
-					spare += Math.Max(0, c.RealGuards - Math.Max(GuardsFor(c), player.government.militaryPoliceLimit));
-				}
-				return spare;
-			}
 
 			////////////////////////////////////////////////////////////////
 			// All cities together
@@ -494,8 +465,7 @@ namespace C7Engine.AI.Advanced {
 					} else if (Empire.IsAttacker(unit)) {
 						--attackersWanted;
 					} else {
-						--guardsWanted;
-						if (gaps != null && GuardWorth(c, unit, out Garrisons.Gap gap) > 0) {
+						if (GuardWorth(c, unit, out Garrisons.Gap gap) > 0) {
 							gaps.Remove(gap);
 							makingGuards[c.city] = unit;
 						} else {
@@ -564,7 +534,7 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						// First things first.
-						if (gaps != null && c.SoldiersNear > 0 && gaps.Exists(g => g.tile == c.city.location)) {
+						if (c.SoldiersNear > 0 && gaps.Exists(g => g.tile == c.city.location)) {
 							continue;
 						}
 						// The army's cities are left to it once land runs short.
@@ -708,7 +678,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				for (int i = 0; i < rated.Count; ++i) {
 					(IProducible option, float score) = rated[i];
-					if (option is Building b && (Foresees() ? b.doublesCityGrowthRate && !c.Has(x => x.doublesCityGrowthRate) && new Settling(this, c, settler).WantsNow(b) : GranaryFirst(c, b))) {
+					if (option is Building { doublesCityGrowthRate: true } b && Foresees() && !c.Has(x => x.doublesCityGrowthRate) && new Settling(this, c, settler).WantsNow(b)) {
 						rated[i] = (option, 60);
 					} else if (option == settler) {
 						rated[i] = (option, best >= FillerRating ? 4 : 50);
@@ -720,26 +690,7 @@ namespace C7Engine.AI.Advanced {
 
 			private const float FillerRating = .5f;
 
-			// Whether a granary should come before the city's next settlers:
-			// it grows well, and there is land enough for the settlers it will
-			// then make in half the time.
-			private bool GranaryFirst(CityFacts c, Building b) {
-				if (!b.doublesCityGrowthRate || c.Has(x => x.doublesCityGrowthRate) || c.food < 3 || c.shields < 2 || empire.turn > 90) {
-					return false;
-				}
-				int box = c.city.FoodNeededToGrow();
-				// Settlers over the next SettlingTurns, with it and without.
-				float each = Math.Max(2f * box / c.food, 30f / c.shields), eachThen = Math.Max(1f * box / c.food, 30f / c.shields);
-				int cost = Math.Max(0, player.ShieldCost(b) - c.city.shieldsStored);
-				float delay = cost / (float)c.shields;
-				float now = SettlingTurns / each, then = Math.Max(0, SettlingTurns - delay * .6f) / eachThen;
-				int sites = empire.turn < 60 ? 8 : empire.SitesOn(c.city.location.continent).Count(s => s.worth >= MinSiteWorth);
-				return delay <= 25 && sites >= 4 && then > now + .7f;
-			}
-
-			private const float SettlingTurns = 45;
-
-			private bool Foresees() => AdvancedTuning.Get(player, GranariesKnob) >= .5 && empire.turn <= LastForesight;
+			private bool Foresees() => empire.turn <= LastForesight;
 			// The turn after which land is too short for this to matter.
 			internal const int LastForesight = 120;
 
@@ -953,9 +904,7 @@ namespace C7Engine.AI.Advanced {
 					gain += BarracksGain(c);
 				}
 				if (b.providesWalls) {
-					gain += c.size > player.rules.MaximumLevel1CitySize ? 0
-						: gaps != null ? Garrisons.WallsWorth(c) / horizon
-						: empire.atWar && c.EnemyNear ? 1.5f : 0;
+					gain += c.size > player.rules.MaximumLevel1CitySize ? 0 : Garrisons.WallsWorth(c) / horizon;
 				}
 				if (b.culturePerTurn > 0) {
 					gain += CultureGain(c, b);
@@ -1246,15 +1195,9 @@ namespace C7Engine.AI.Advanced {
 					if (!Empire.IsSoldier(u)) {
 						return (worth, 0);
 					}
-					int guards = plan.GuardsOf(c), wanted = GuardsFor(c);
-					// The city's own guard: the cheapest unit will do where
-					// only bandits come.
-					if (plan.gaps != null) {
-						worth = Math.Max(worth, u == defender || u == police ? plan.GuardWorth(c, u, out _) : 0);
-					} else if (guards == 0 && (u == defender || u == police && !empire.atWar)) {
-						worth = Math.Max(worth, c.EnemyNear ? 400 : 90);
-					} else if (guards < wanted && u == defender && (plan.guardsWanted > 0 || c.EnemyNear)) {
-						worth = Math.Max(worth, c.EnemyNear ? 250 : 45);
+					// The cheapest unit will do for a guard where only bandits come.
+					if (u == defender || u == police) {
+						worth = Math.Max(worth, plan.GuardWorth(c, u, out _));
 					}
 					// Soldiers keep order, up to the government's limit.
 					bool free = plan.soldiersAffordable > 0;
@@ -1263,7 +1206,7 @@ namespace C7Engine.AI.Advanced {
 						worth = Math.Max(worth, plan.ContentWorth(c, 1) * plan.horizon - plan.KeepingCost());
 					}
 					// The first soldiers find the land and its huts.
-					if (u == police && empire.turn < 50 && empire.cities.Count < 4 && Explorers(player) + guards < 3 + empire.cities.Count) {
+					if (u == police && empire.turn < 50 && empire.cities.Count < 4 && Explorers(player) + plan.GuardsOf(c) < 3 + empire.cities.Count) {
 						worth = Math.Max(worth, 60);
 					}
 					float army = 0;

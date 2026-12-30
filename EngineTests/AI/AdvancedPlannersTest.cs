@@ -97,7 +97,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.DoesNotContain(Conquest.Switch, AdvancedTuning.BehavioursOn(us));
 		Assert.DoesNotContain(BuildPlanner.Switch, AdvancedTuning.BehavioursOn(us));
 		// The others stay on.
-		Assert.Equal(all - 10, AdvancedTuning.BehavioursOn(us).Count());
+		Assert.Equal(all - 9, AdvancedTuning.BehavioursOn(us).Count());
 	}
 
 	////////////////////////////////////////////////////////////////////////

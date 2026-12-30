@@ -15,7 +15,6 @@ namespace C7Engine.AI.Advanced {
 
 		public const string Switch = "planned-budget";
 		public const string SpendKnob = "SpendLeast";
-		public const string UpgradeKnob = "UpgradeWorth";
 		public const string ExactKnob = "ExactResearch";
 		public const string RulePurseKnob = "RulePurse";
 		public const string IdleKnob = "IdleGold";
@@ -185,14 +184,13 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			float army = ArmyWorth(player);
-			bool byStrength = AdvancedTuning.Get(player, UpgradeKnob) >= .5;
 			Empire empire = Empire.Of(player);
 			foreach (MapUnit unit in player.units) {
 				if (unit.GetAvailableUpgrade() is not UnitPrototype better || Conquest.KeepsAsHerald(unit) || !Conquest.StaysSoldier(unit.unitType, better)) {
 					continue;
 				}
 				int cost = unit.UpgradeCost(better);
-				float shields = byStrength ? BetterBy(empire, unit.unitType, better) : better.shieldCost - unit.unitType.shieldCost;
+				float shields = BetterBy(empire, unit.unitType, better);
 				float worth = !Empire.IsSoldier(better) ? .3f
 					: Empire.IsAttacker(better) || Empire.IsSiege(better) || unit.currentAI is WarCampaign.MemberAI ? army
 					: Garrisons.HasPost(unit) && Garrisons.IsExposed(player, unit.location.cityAtTile) ? army / 2 : .3f;

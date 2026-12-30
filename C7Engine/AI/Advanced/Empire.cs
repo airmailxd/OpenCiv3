@@ -326,18 +326,12 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// The best defence of a unit our bigger cities can build now.
-		public int OurBestDefence => (bestGuard ??= FindBestGuard()).defence;
+		public int OurBestDefence => ourBestDefence ??= FindOurBestDefence();
 
-		// And what it costs, in shields.
-		public int GuardCost => (bestGuard ??= FindBestGuard()).cost;
+		private int? ourBestDefence;
 
-		private (int defence, int cost)? bestGuard;
-
-		private (int, int) FindBestGuard() {
-			UnitPrototype best = cities.OrderByDescending(c => c.shields).ThenBy(c => c.city.id.ToString()).Take(3).SelectMany(c => c.city.ListProductionOptions(gameData))
-				.OfType<UnitPrototype>().Where(u => IsDefender(u) && u.populationCost == 0).OrderByDescending(u => u.defense).ThenBy(u => u.shieldCost).ThenBy(u => u.name).FirstOrDefault();
-			return best == null ? (1, 10) : (best.defense, player.ShieldCost(best));
-		}
+		private int FindOurBestDefence() => cities.OrderByDescending(c => c.shields).ThenBy(c => c.city.id.ToString()).Take(3).SelectMany(c => c.city.ListProductionOptions(gameData))
+			.OfType<UnitPrototype>().Where(u => IsDefender(u) && u.populationCost == 0).Select(u => u.defense).DefaultIfEmpty(1).Max();
 
 		// The chance that a unit of this strength and so many hit points
 		// kills one of that strength before dying: each round takes a point

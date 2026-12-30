@@ -52,22 +52,17 @@ namespace C7Engine.AI.Advanced {
 		public const string AmpleKnob = "Ample";
 		public const string CitiesAWarKnob = "CitiesAWar";
 		public const string PoiseKnob = "Poise";
-		public const string IdleJoinKnob = "IdleJoin";
 		public const string AllOutKnob = "AllOut";
 		public const string HoldKnob = "HoldOdds";
 		public const string GiveUpKnob = "GiveUpTurns";
 		public const string NearPreyKnob = "NearPrey";
 		public const string EarlyArmyKnob = "EarlyArmy";
-		public const string FrontKnob = "Front";
-		public const string WallsKnob = "MindStrangers";
 		public const string WalkOnKnob = "WalkOn";
-		public const string BoldKnob = "BoldMoves";
 		public const string FewCitiesKnob = "FewCities";
 		public const string SecondGuardKnob = "SecondGuard";
 		public const string ReadyHealthKnob = "ReadyHealth";
 		public const string GunShareKnob = "GunShare";
 		public const string GunlessKnob = "Gunless";
-		public const string BuyPeaceKnob = "BuyPeace";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
@@ -911,13 +906,11 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
-		public const string EscortsFirstKnob = "EscortsFirst";
-
 		// The defenders the army still lacks to cover it in the field, and the
 		// least defence they should have. They come before a second guard for
 		// a city no enemy is near (see Garrisons).
 		public static (int missing, int least) EscortsMissing(Player us) {
-			if (!On(us) || !states.TryGetValue(us, out State s) || s.wars.Count == 0 || AdvancedTuning.Get(us, EscortsFirstKnob) < .5) {
+			if (!On(us) || !states.TryGetValue(us, out State s) || s.wars.Count == 0) {
 				return (0, 0);
 			}
 			(int soldiers, int spare) = EscortsOver(s, us);
@@ -1078,7 +1071,6 @@ namespace C7Engine.AI.Advanced {
 
 			public Reach(Player us, Tile to, bool wheels = false, float most = MaxMusterTurns) {
 				UnitPrototype type = Ways.TypeFor(wheels ? Gait.Wheels : Gait.Foot);
-				bool strangers = AdvancedTuning.Get(us, WallsKnob) >= .5;
 				PriorityQueue<Tile, float> open = new();
 				turns[to] = 0;
 				open.Enqueue(to, 0);
@@ -1091,7 +1083,7 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						float then = at + Math.Min(1, TilePath.GetMovementCost(us, n, dir.Reversed(), t, type));
-						if (strangers && n.unitsOnTile.Count > 0 && n.unitsOnTile[0].owner != us && AIFogOfWar.SeesUnitsOn(us, n)) {
+						if (n.unitsOnTile.Count > 0 && n.unitsOnTile[0].owner != us && AIFogOfWar.SeesUnitsOn(us, n)) {
 							// Strangers stand in the way; enemies can be fought.
 							if (n.unitsOnTile[0].owner.IsAtPeaceWith(us)) {
 								continue;
@@ -1134,8 +1126,7 @@ namespace C7Engine.AI.Advanced {
 			Dictionary<MapUnit, float> Away(City from) {
 				if (!away.TryGetValue(from, out Dictionary<MapUnit, float> turns)) {
 					Reach walk = new(us, from.location), roll = new(us, from.location, wheels: true);
-					bool careful = MindsGuns(us);
-					away[from] = turns = pool.ToDictionary(u => u, u => careful && IsGun(u) ? SafeWaysTo(s, us, from.location, u.unitType).Within(MaxMusterTurns).TurnsOf(u)
+					away[from] = turns = pool.ToDictionary(u => u, u => IsGun(u) ? SafeWaysTo(s, us, from.location, u.unitType).Within(MaxMusterTurns).TurnsOf(u)
 						: (u.unitType.isWheeled ? roll : walk).TurnsOf(u));
 				}
 				return turns;
@@ -1169,10 +1160,8 @@ namespace C7Engine.AI.Advanced {
 					k.enemy, best.odds, best.defenders);
 				await Play(s, k, us);
 			}
-			if (AdvancedTuning.Get(us, IdleJoinKnob) >= .5) {
-				foreach (Stack k in s.stacks.Where(k => k.phase == Phase.Muster && k.at.cityAtTile?.owner == us).OrderBy(k => k.due).ToList()) {
-					JoinIdle(s, us, k, pool, Away(k.at.cityAtTile));
-				}
+			foreach (Stack k in s.stacks.Where(k => k.phase == Phase.Muster && k.at.cityAtTile?.owner == us).OrderBy(k => k.due).ToList()) {
+				JoinIdle(s, us, k, pool, Away(k.at.cityAtTile));
 			}
 			if (WantsGolden(us) && pool.Exists(IsHerald)) {
 				foreach (Stack k in s.stacks.Where(k => k.phase == Phase.Muster && k.at.cityAtTile?.owner == us).OrderBy(k => k.due).ToList()) {
@@ -1199,10 +1188,6 @@ namespace C7Engine.AI.Advanced {
 		// enough for one, but spread over the country, and stayed so for ten
 		// turns and more; measured with tools/ai-ladder.)
 		private static void FindFronts(State s, Player us, List<City> open, List<MapUnit> pool) {
-			if (AdvancedTuning.Get(us, FrontKnob) < .5) {
-				s.front.Clear();
-				return;
-			}
 			Dictionary<int, City> before = new(s.front);
 			s.front.Clear();
 			foreach (IGrouping<int, MapUnit> land in pool.GroupBy(u => u.location.continent)) {
@@ -1419,7 +1404,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			List<MapUnit> escorts = ready.Where(IsEscort).Take(1 + (int)Math.Round(force.Count * EscortShare(us))).ToList();
 			// (Siege engines don't go without.)
-			if (guns.Count > GunsACover * escorts.Count && MindsGuns(us)) {
+			if (guns.Count > GunsACover * escorts.Count) {
 				return null;
 			}
 			force.AddRange(escorts);
@@ -1481,7 +1466,7 @@ namespace C7Engine.AI.Advanced {
 			stays = null;
 			LeaveGuards(us, k.units, k.at.cityAtTile);
 			List<MapUnit> here = Body(k, us);
-			if (MindsGuns(us) && here.Exists(IsGun) && !here.Exists(IsEscort)) {
+			if (here.Exists(IsGun) && !here.Exists(IsEscort)) {
 				here.RemoveAll(IsGun);
 			}
 			List<Defender> garrison = GarrisonOf(s, us, k.target);
@@ -1522,9 +1507,8 @@ namespace C7Engine.AI.Advanced {
 			bool walkOn = AdvancedTuning.Get(us, WalkOnKnob) >= .5;
 			Danger danger = Danger.Of(us);
 			Dictionary<Tile, int> together = s.pool.Where(u => u.location != null).GroupBy(u => u.location).ToDictionary(g => g.Key, g => g.Count());
-			bool careful = MindsGuns(us);
 			s.stuck.Clear();
-			foreach (MapUnit u in careful ? s.pool.OrderByDescending(IsGun).ToList() : s.pool.ToList()) {
+			foreach (MapUnit u in s.pool.OrderByDescending(IsGun).ToList()) {
 				if (!PlayerAI.IsStillOurs(u, us) || s.watch.Contains(u)) {
 					continue;
 				}
@@ -1543,14 +1527,14 @@ namespace C7Engine.AI.Advanced {
 				}
 				if (IsRearming(s, u)) {
 					to = s.rearming[u].town.location;
-				} else if (careful && IsGun(u) && to == rally && to != null && to != u.location && GunsAt(us, to) >= RoomForGuns(s, us, to)) {
+				} else if (IsGun(u) && to == rally && to != null && to != u.location && GunsAt(us, to) >= RoomForGuns(s, us, to)) {
 					// It follows once there are soldiers enough for it (see ParkGuns).
 					to = home ? null : ParkOf(s, us, u)?.location;
 				}
 				if (to != null && to != u.location) {
 					Tile from = u.location;
 					await Go(us, u, to, together.GetValueOrDefault(u.location) >= Company);
-					if (careful && IsGun(u) && PlayerAI.IsStillOurs(u, us) && u.location == from) {
+					if (IsGun(u) && PlayerAI.IsStillOurs(u, us) && u.location == from) {
 						await Accompany(s, us, from, to);
 					}
 				}
@@ -1929,7 +1913,7 @@ namespace C7Engine.AI.Advanced {
 			if (ours) {
 				bool gunsStay = k.units.Exists(u => IsGun(u) && u.location == k.at && !u.movementPoints.canMove);
 				// Without a proper defender by them, the best of the others stays.
-				MapUnit stays = !gunsStay || !MindsGuns(us) || k.units.Exists(u => IsEscort(u) && u.location == k.at) ? null
+				MapUnit stays = !gunsStay || k.units.Exists(u => IsEscort(u) && u.location == k.at) ? null
 					: k.units.Where(u => PlayerAI.IsStillOurs(u, us) && u.location == k.at && u.CanDefendOnLand()).OrderByDescending(u => u.unitType.defense * Health(u)).ThenBy(u => u.id.ToString()).FirstOrDefault();
 				foreach (MapUnit u in k.units.ToList()) {
 					if (PlayerAI.IsStillOurs(u, us) && u.location != city && IsNext(u.location, city) && u.movementPoints.canMove && !(gunsStay && IsEscort(u)) && u != stays) {
@@ -2128,22 +2112,19 @@ namespace C7Engine.AI.Advanced {
 		private static Dictionary<string, int> stays;
 
 		private static async Task<string> GoOnce(Player us, MapUnit u, Tile destination, bool company) {
-			if (MindsGuns(us)) {
-				if (IsGun(u)) {
-					return await GoSafely(states.GetOrCreateValue(us), us, u, destination);
-				}
-				if (StaysWithGuns(states.GetOrCreateValue(us), us, u)) {
-					return "stays with siege engines";
-				}
+			if (IsGun(u)) {
+				return await GoSafely(states.GetOrCreateValue(us), us, u, destination);
+			}
+			if (StaysWithGuns(states.GetOrCreateValue(us), us, u)) {
+				return "stays with siege engines";
 			}
 			Danger danger = Danger.Of(us);
 			TilePath path = WayFor(us, u, destination);
-			bool bold = AdvancedTuning.Get(us, BoldKnob) >= .5;
 			// (Near the front an enemy can reach nearly every tile. While
 			// soldiers left a city only for a tile where nobody could, some 65
 			// called to one march never got out of a town; seen with
 			// tools/ai-ladder.)
-			if (bold && !company && path != null && u.location.cityAtTile?.owner == us && StopOf(us, u, path) is Tile stop && stop.cityAtTile?.owner != us && danger.Catches(u, stop, (float)AdvancedTuning.Get(us, NightRiskKnob))) {
+			if (!company && path != null && u.location.cityAtTile?.owner == us && StopOf(us, u, path) is Tile stop && stop.cityAtTile?.owner != us && danger.Catches(u, stop, (float)AdvancedTuning.Get(us, NightRiskKnob))) {
 				return "danger";
 			}
 			while (path != null && path.PathLength() > 0 && u.movementPoints.canMove && PlayerAI.IsStillOurs(u, us)) {
@@ -2156,9 +2137,6 @@ namespace C7Engine.AI.Advanced {
 				}
 				if (!u.CanEnter(next)) {
 					return "can't enter";
-				}
-				if (!bold && u.location.cityAtTile?.owner == us && next.cityAtTile?.owner != us && danger.Catches(u, next)) {
-					return company ? "danger, in company" : "danger";
 				}
 				path.Next();
 				Tile before = u.location;
@@ -2332,10 +2310,9 @@ namespace C7Engine.AI.Advanced {
 		// tools/ai-ladder).
 		private const int PeaceWorth = 400;
 
-		// Makes peace with everyone else we are at war with, on equal terms if
-		// they'll have it, or for a little gold. With BuyPeace we ask as soon as
-		// they will talk, as a human would, and pay what they ask: in gold, techs
-		// or gold per turn.
+		// Makes peace with everyone else we are at war with, as soon as they will
+		// talk, as a human would, and pays what they ask: in gold, techs or gold
+		// per turn.
 		public static void SeekPeace(Player us, GameData gameData) {
 			if (!On(us)) {
 				return;
@@ -2346,31 +2323,10 @@ namespace C7Engine.AI.Advanced {
 				CountCities(now, us);
 				ReviewWars(now, us, gameData);
 			}
-			bool buys = AdvancedTuning.Get(us, BuyPeaceKnob) >= .5;
 			foreach (Player them in gameData.players.ToList()) {
-				if (them == us || them.isHuman || them.IsIndependent || them.defeated || !AtWar(us, them) || gameData.AreInLockedWar(us, them) || RefusesPeace(us, them)
-						|| !them.WillAcceptCommunicationFrom(us, gameData.turn)) {
-					continue;
-				}
-				if (buys) {
+				if (them != us && !them.isHuman && !them.IsIndependent && !them.defeated && AtWar(us, them) && !gameData.AreInLockedWar(us, them) && !RefusesPeace(us, them)
+						&& them.WillAcceptCommunicationFrom(us, gameData.turn)) {
 					BuyPeace(us, them, gameData);
-					continue;
-				}
-				if (states.TryGetValue(us, out State s) && s.stacks.Exists(k => k.enemy == them && k.phase is Phase.March or Phase.Siege)
-						|| PeaceAI.AlliedAgainst(us, them) || !us.WillAcceptCommunicationFrom(them, gameData.turn)) {
-					continue;
-				}
-				TradeOffer weWant = new() { partOfPeaceTreaty = true };
-				foreach (int gold in new[] { 0, us.gold / 10, us.gold / 4, us.gold / 2 }.Distinct()) {
-					TradeOffer weGive = new() { partOfPeaceTreaty = true };
-					if (gold > 0) {
-						weGive.gold = gold;
-					}
-					if (TradeOffer.ProblemWithDeal(gameData, us, them, weGive, weWant) == null && them.WouldAcceptDealFrom(gameData, us, weGive, weWant)) {
-						log.Information("{Player} makes peace with {Other} for {Gold} gold", us, them, gold);
-						us.ExecuteDeal(gameData, them, weWant, weGive);
-						break;
-					}
 				}
 			}
 		}
@@ -2393,7 +2349,7 @@ namespace C7Engine.AI.Advanced {
 		// would when it comes to that. (For want of 120 gold the ladder's AI once
 		// lost its last nine cities.)
 		public static (int asked, int fund) PeaceFund(Player us, GameData gameData) {
-			if (!On(us) || AdvancedTuning.Get(us, BuyPeaceKnob) < .5 || us.cities.Count == 0) {
+			if (!On(us) || us.cities.Count == 0) {
 				return (0, 0);
 			}
 			State s = states.GetOrCreateValue(us);
