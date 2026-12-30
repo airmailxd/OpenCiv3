@@ -2588,6 +2588,29 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.All(loaded.units.Where(u => u.unitType.name == "Cavalry"), u => Assert.False(u.IsLoaded() || u.location.continent == home));
 	}
 
+	// A ship on its way to the port where its convoy gathers may run into a
+	// submarine nobody saw: the soldiers wait for another.
+	[Fact]
+	public async Task AConvoyWaitsWhenItsOnlyShipIsLost() {
+		(MapUnit first, City port, City goal) = ALongWayByCoast();
+		Dictionary<Tile, int> steps = SeaRoutes.SailingDistances(first);
+		first.RemoveFromPlay();
+		MapUnit ship = gameData.SpawnUnit(us, Unit("Transport"), steps.Keys.First(t => t.IsWater() && steps[t] == 2));
+		// (It can't win.)
+		Unit("Submarine").defense = 100000;
+		foreach (Tile t in ship.location.neighbors.Values.Where(t => t != Tile.NONE && t.IsWater() && !t.isFreshWater)) {
+			gameData.SpawnUnit(them, Unit("Submarine"), t);
+		}
+		Station(port.location, "Cavalry", 1);
+		MapUnit soldier = us.units.First(u => u.unitType.name == "Cavalry");
+		SaveConvoy convoy = new() { target = goal.id, port = port.id, water = new TileLocation(goal.location), returning = true, since = gameData.turn, ships = [ship.id], units = [soldier.id] };
+		Conquest.Restore(us, gameData, new SaveConquest { convoys = [convoy] });
+		await Conquest.PlayTurn(us, gameData);
+		Assert.DoesNotContain(ship, us.units);
+		Assert.Equal(port.location, soldier.location);
+		Assert.Single(Conquest.Save(us).convoys, c => c.units.Contains(soldier.id) && !c.sailing);
+	}
+
 	// Soldiers at sea whose convoy nobody remembers (a game saved before convoys
 	// were) are brought to a port of ours.
 	[Fact]

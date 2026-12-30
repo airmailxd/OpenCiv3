@@ -553,7 +553,9 @@ namespace C7Engine.AI.Advanced {
 				await Go(us, u, port);
 			}
 			c.units.RemoveAll(u => !PlayerAI.IsStillOurs(u, us));
+			// (One may have run into a submarine.)
 			c.ships.RemoveAll(u => !PlayerAI.IsStillOurs(u, us));
+			room = c.ships.Sum(x => x.Capacity());
 			bool all = room >= c.units.Count && c.units.TrueForAll(u => u.location == port) && c.ships.TrueForAll(x => x.location == port);
 			if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
 				log.Debug("{Player} convoy to {City} in {Port} since {Since}: {Here} of {Count} units there, {ShipsHere} of {Ships} ships with room for {Room}; {Missing} {Type} wanted; away {Away}", us, c.target.name, c.port.name, c.since,
@@ -603,7 +605,7 @@ namespace C7Engine.AI.Advanced {
 				c.units.RemoveAll(stay.Contains);
 				s.pool.AddRange(stay);
 			}
-			if (c.units.Count(u => c.returning || IsFighter(u)) < (c.landing == null ? 1 : LeastLanding * 2 / 3) || (c.landing != null && Odds(c.units, GarrisonOf(s, us, c.target)) < 1.2f * Margin(us))) {
+			if (c.ships.Count == 0 || c.units.Count(u => c.returning || IsFighter(u)) < (c.landing == null ? 1 : LeastLanding * 2 / 3) || (c.landing != null && Odds(c.units, GarrisonOf(s, us, c.target)) < 1.2f * Margin(us))) {
 				log.Information("{Player} calls off the voyage to {City}", us, c.target.name);
 				Disperse(s, c);
 				return;

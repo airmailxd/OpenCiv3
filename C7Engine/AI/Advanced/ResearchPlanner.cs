@@ -366,11 +366,12 @@ namespace C7Engine.AI.Advanced {
 
 			// Whether we have the resources a unit needs, or can't know yet.
 			private bool CanSupply(UnitPrototype u) {
+				City seat = player.cities.Find(c => c.IsCapital()) ?? player.cities.FirstOrDefault();
 				foreach (Resource r in u.requiredResources) {
-					if (!player.KnowsAboutResource(r)) {
+					if (!player.KnowsAboutResource(r) || seat == null) {
 						continue;
 					}
-					if (!empire.gameData.GetTradeNetwork().GetResourcesAvailableToCity(player, player.cities.Find(c => c.IsCapital()) ?? player.cities[0]).ContainsKey(r)) {
+					if (!empire.gameData.GetTradeNetwork().GetResourcesAvailableToCity(player, seat).ContainsKey(r)) {
 						return false;
 					}
 				}
