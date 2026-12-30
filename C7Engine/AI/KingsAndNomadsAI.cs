@@ -55,7 +55,11 @@ namespace C7Engine.AI {
 		// Whether the game is Kings & Nomads, by its rules: settlers only from
 		// conquered cities, and fallen civs' cities going independent.
 		public static bool IsActive(GameData gameData) {
-			return gameData?.rules != null && gameData.rules.SettlersOnlyInConqueredCities && gameData.rules.FallenCitiesGoIndependent;
+			return IsActive(gameData?.rules);
+		}
+
+		public static bool IsActive(Rules rules) {
+			return rules != null && rules.SettlersOnlyInConqueredCities && rules.FallenCitiesGoIndependent;
 		}
 
 		// Whether the player's AI plays by this file.

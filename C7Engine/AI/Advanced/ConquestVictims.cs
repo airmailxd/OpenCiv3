@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using C7Engine.AI.UnitAI;
+using C7GameData;
+using static C7GameData.PlayerRelationship;
+
+namespace C7Engine.AI.Advanced {
+	// Whom to fight, by the armies. What a war brings depends on how strong our
+	// army is beside theirs and on how many cities they have to take, and
+	// hardly on how big or how advanced either country is. (Of 1,263 wars the
+	// Advanced AI began on turns 80 to 230 against AIs of Demigod and Deity,
+	// those begun with an army 1.6 times as strong as theirs or more brought
+	// nine cities within forty turns before turn 150 and fifteen after it, and
+	// those begun with one no stronger than theirs five and eight. With an army
+	// less than .4 times as strong as a neighbour's we fell further behind it at
+	// war than at peace. Measured with tools/ai-ladder.)
+	internal static partial class Conquest {
+		public const string ArmyEdgeKnob = "ArmyEdge";
+		public const string BuildUpKnob = "BuildUp";
+		public const string RunawayKnob = "Runaway";
+		public const string AheadKnob = "ArmAhead";
+
+		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * Restless(us);
+
+		public const string RestlessKnob = "Restless";
+		// The least of the usual edge that will do, however long the army has
+		// stood idle.
+		public const string LeastRestlessKnob = "LeastRestless";
+
+		// How much of the usual edge will do for an army with nothing to attack:
+		// it costs its upkeep and gets old while it waits for better odds. (From
+		// turn 200 on, a third of our attackers stood idle beside a last
+		// neighbour a little too strong for us, and by turn 230 it had better
+		// weapons; measured with tools/ai-ladder on Demigod.)
+		private static float Restless(Player us) {
+			float less = (float)AdvancedTuning.Get(us, RestlessKnob);
+			return less <= 0 ? 1 : Math.Max((float)AdvancedTuning.Get(us, LeastRestlessKnob), 1 - less * states.GetOrCreateValue(us).idleLately);
+		}
+
+		public const string QualityEdgeKnob = "QualityEdge";
+		// What our best attacker usually has over their towns' defenders.
+		private const float UsualQuality = 1.5f;
+
+		// How many times as strong as theirs our army must be to begin a war on
+		// them. (To strike at a stronger one late in the game because our cities
+		// make as much as its do cost us games: eight points of the successes over
+		// 376 of them, give or take four; measured with tools/ai-ladder.)
+		private static float EdgeOver(Player us, Player them) => ArmyEdge(us) * ForQuality(states.GetOrCreateValue(us), us, them);
+
+		// How much of the usual edge we need over this one: less, the better our
+		// weapons are against what guards its towns. (Wars begun with attackers
+		// twice as strong as the defenders brought half as many towns again as
+		// those of as many soldiers with little more than their strength; measured
+		// with tools/ai-ladder.)
+		private static float ForQuality(State s, Player us, Player them) {
+			float care = (float)AdvancedTuning.Get(us, QualityEdgeKnob);
+			if (care <= 0) {
+				return 1;
+			}
+			if (s.qualityTurn != Turn) {
+				s.qualityTurn = Turn;
+				s.quality.Clear();
+			}
+			if (!s.quality.TryGetValue(them, out float quality)) {
+				s.quality[them] = quality = QualityAgainst(s, us, InReach(s, us, them).OrderBy(x => x.distance).Select(x => x.city), Arms(us).attacker);
+			}
+			return Math.Clamp(MathF.Pow(UsualQuality / quality, care), .6f, 1.4f);
+		}
+
+		// How many times as strong our attackers are as those who guard the
+		// nearest of the cities.
+		private static float QualityAgainst(State s, Player us, IEnumerable<City> near, UnitPrototype attacker) {
+			List<float> strengths = near.Take(6).Select(c => GarrisonOf(s, us, c)).Where(g => g.Count > 0).Select(g => g.Average(d => d.strength)).ToList();
+			return strengths.Count == 0 || attacker == null ? UsualQuality : Math.Clamp(attacker.attack * UsualBonus / Math.Max(.5f, strengths.Average()), .3f, 3);
+		}
+
+		// The share of a protector's army that counts when it has no city on
+		// our land.
+		private const float FarProtector = .25f;
+
+		// The civs that would declare war on us the moment we attacked this one,
+		// under a mutual protection pact with it (see Pacts.HonourPacts), and how
+		// much of each counts. (In one game a war on a neighbour brought in a
+		// second one the same turn, and cost us eighteen cities in ten.)
+		private static IEnumerable<(Player player, float share)> Protectors(Player us, Player them) {
+			if (AtWar(us, them)) {
+				yield break;
+			}
+			GameData gameData = EngineStorage.gameData;
+			foreach (Player p in gameData.players) {
+				if (p != us && p != them && !p.IsIndependent && !p.defeated && p.cities.Count > 0 && Pacts.HasDeal(them, p, DealSubType.MutualProtectionPact)
+						&& PlayerRelationship.TryGetRelationship(p, us, out _) && !AtWar(us, p) && !gameData.AreInLockedPeace(p, us)) {
+					yield return (p, Within(us, p).Count > 0 ? 1 : FarProtector);
+				}
+			}
+		}
+
+		// How strong an army we would meet in a war with them, all of it that is
+		// overseas too: to count that for less brought nothing.
+		private static float MightOf(Player us, Player them) => them.CalculateMilitaryStrength()
+			+ Protectors(us, them).Sum(p => p.share * p.player.CalculateMilitaryStrength());
+
+		private static float CitizensOf(Player us, Player them) => them.cities.Sum(c => c.residents.Count) + Protectors(us, them).Sum(p => p.share * p.player.cities.Sum(c => c.residents.Count));
+
+		// The share of our cities' shields that go into soldiers when an army is
+		// built up in earnest.
+		private const float BuildUpShare = .6f;
+		// The turns over which it is watched how fast a rival's army grows.
+		private const int WatchTurns = 15;
+
+		// The histograph shows everyone how strong each army is.
+		private static void WatchArmies(State s, Player us) {
+			if (s.armies.Count > 0 && s.armies[^1].turn == Turn) {
+				return;
+			}
+			s.armies.Add((Turn, EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).ToDictionary(p => p, p => p.CalculateMilitaryStrength())));
+			s.armies.RemoveAll(a => Turn - a.turn > WatchTurns || a.turn > Turn);
+		}
+
+		// How much stronger a rival's army is likely to get each turn. (Armies
+		// grow in bursts: of what one gained a turn over the last ten to thirty,
+		// about two fifths went on over the next twenty; measured with
+		// tools/ai-ladder.)
+		private static float Arming(State s, Player us, Player them) {
+			(int turn, Dictionary<Player, float> strength) = s.armies.Find(a => a.strength.ContainsKey(them));
+			return strength == null || turn == Turn ? 0 : (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
+		}
+
+		// The turns until our army could have the edge over theirs that a war
+		// takes, if our cities made soldiers and theirs went on as they do; 0 if it
+		// has it already.
+		private static float TurnsToArm(State s, Player us, Player them, UnitPrototype attacker) {
+			float edge = EdgeOver(us, them), missing = edge * MightOf(us, them) - us.CalculateMilitaryStrength();
+			if (missing <= 0) {
+				return 0;
+			}
+			if (attacker == null) {
+				return float.PositiveInfinity;
+			}
+			float shields = Empire.Of(us).cities.Sum(c => c.shields) * BuildUpShare;
+			float gain = shields * StrengthOf(attacker) / Math.Max(1, us.ShieldCost(attacker)) - edge * Math.Max(0, Arming(s, us, them));
+			return gain <= 0 ? float.PositiveInfinity : missing / gain;
+		}
+
+		// As Player.CalculateMilitaryStrength counts it.
+		private static float StrengthOf(UnitPrototype u) => (3 + u.hpBonus) * (3 * u.attack + 2 * u.defense) + u.bombard;
+
+		// The turns we would arm for against them. (What we have begun we don't
+		// drop as soon as it takes a little longer.)
+		private static double Patience(State s, Player us, Player them) => AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1);
+
+		// Whether it is no civ to pick a war with, even once we have armed for it.
+		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) => TurnsToArm(s, us, them, attacker) > Patience(s, us, them) && TooStrong(us, them);
+
+		// The turn from which a debt to a neighbour may still be owed when a war
+		// with it comes.
+		private const int DebtsTellFrom = 75;
+
+		// Whether we may want to attack it within the twenty turns a deal lasts.
+		// (One too strong for us now may not be by then: a debt of a few gold a
+		// turn to the only neighbour in reach kept us from arming against it for
+		// twenty turns, again and again.)
+		public static bool MayTurnOn(Player us, Player them) => On(us)
+			&& (IsVictim(us, them) || IsNext(us, them)
+				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom) && InReach(states.GetOrCreateValue(us), us, them).Any());
+
+		// Whether we sign nothing that would keep us from attacking them: with
+		// those we fight, or mean to fight next. An ally is safe from us for twenty
+		// turns, and so is one we owe goods. (On one of the ladder's maps the last
+		// rival at home was hired five times in a row against a civ overseas,
+		// while up to two hundred of our soldiers had nobody to attack.)
+		public static bool KeepsFree(Player us, Player them) => IsVictim(us, them) || IsNext(us, them);
+
+		// Whether a deal would leave us owing goods or gold by the turn to a civ
+		// we may attack before it is paid: we don't get out of a debt by going to
+		// war (see Broker.Owes).
+		public static bool BindsUs(Player us, Player them, TradeOffer weGive, TradeOffer weGet) => weGive.GivesOverTime() && !weGet.GivesOverTime()
+			&& !weGive.partOfPeaceTreaty && !weGet.partOfPeaceTreaty && (KeepsFree(us, them) || !Empire.IsPerson(them) && MayTurnOn(us, them));
+
+		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
+
+		// Whom the army is built up against: a victim or, with none, the one we
+		// mean to turn on once a treaty with it runs out or our last war with it
+		// is long enough ago. The army would shrink beside its army until then,
+		// and it would be too strong for us every time.
+		private static List<Player> Foes(State s, Player us) {
+			List<Player> foes = s.wars.Select(w => w.enemy).ToList();
+			if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && InReach(s, us, s.next).Any()) {
+				foes.Add(s.next);
+			}
+			return foes;
+		}
+
+		// The cities a war with them would bring us within forty turns, fitted
+		// to the wars measured; and more for one with the biggest of our rivals:
+		// what it loses to us it can't win the game with (measured likewise: a
+		// tenth of the land more for the biggest rival costs us about half as
+		// much as a tenth less for us).
+		private static float CitiesToWin(State s, Player us, Player them, UnitPrototype attacker) {
+			List<(City city, float distance)> near = InReach(s, us, them).OrderBy(x => x.distance).ToList();
+			if (near.Count == 0 || attacker == null) {
+				return 0;
+			}
+			float edge = EdgeOver(us, them), turns = TooStrong(us, them) ? TurnsToArm(s, us, them, attacker) : 0;
+			float force = Math.Max(Force(us, them), turns > 0 ? edge : 0);
+			float quality = QualityAgainst(s, us, near.Select(x => x.city), attacker);
+			float cities = 5.5f * MathF.Log(Math.Clamp(force, .2f, 5)) + 5 * MathF.Log(near.Count + 1) + 2 * MathF.Log(quality) - 11;
+			cities = Math.Clamp(cities, .25f, near.Count) + near.Sum(x => PrizesOf(us, x.city)) / CitizensACity;
+			float biggest = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).Max(SizeOf), size = SizeOf(them) / Math.Max(1, biggest);
+			return cities * (1 + (float)AdvancedTuning.Get(us, RunawayKnob) * size * size) * Nearness(us, near) * near.Average(x => HomeWeight(us, x.city)) * MathF.Pow(.97f, Math.Min(turns, 100));
+		}
+
+		// What the usual city is worth, in citizens (see WorthOf).
+		private const float CitizensACity = 9;
+
+		// What a city on another landmass counts for beside one at home, while
+		// rivals still have cities there.
+		private const float AwayWeight = .4f;
+
+		// The home continent comes first: what we take overseas while a rival
+		// sits behind us divides the army.
+		private static float HomeWeight(Player us, City city) {
+			State s = states.GetOrCreateValue(us);
+			if (s.homeTurn != Turn) {
+				s.homeTurn = Turn;
+				int home = us.cities.Count == 0 ? -1 : us.cities.GroupBy(c => c.location.continent).OrderByDescending(g => g.Sum(c => c.residents.Count + 3)).ThenBy(g => g.Key).First().Key;
+				s.homeToClear = EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && p.cities.Exists(c => c.location.continent == home)) ? home : -1;
+			}
+			return s.homeToClear < 0 || city.location.continent == s.homeToClear ? 1 : AwayWeight;
+		}
+
+		// How much of what a war could bring is left with the way there, by the
+		// nearest city.
+		private static float Nearness(Player us, List<(City city, float distance)> near) => 1 / (1 + near[0].distance / (float)AdvancedTuning.Get(us, NearPreyKnob));
+
+		// What a defender's place adds to its strength, about: dug in, in a
+		// city or behind walls.
+		private const float UsualBonus = 1.6f;
+
+		private static float SizeOf(Player p) => p.cities.Sum(c => c.residents.Count + 3);
+	}
+}

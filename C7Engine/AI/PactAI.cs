@@ -31,6 +31,10 @@ namespace C7Engine.AI {
 		public static bool WouldAccept(GameData gameData, Player us, Player them, TradeOffer theirOffer, TradeOffer ourOffer,
 				int theirValue, int ourValue) {
 			int price = ourValue;
+			// The Advanced AI signs nothing with a civ it means to conquer.
+			if (Advanced.Conquest.KeepsFree(us, them) && (TradeOffer.AllianceTarget(theirOffer, ourOffer) != null || TradeOffer.IncludesMutualProtectionPact(theirOffer, ourOffer))) {
+				return false;
+			}
 			if (TradeOffer.IncludesMutualProtectionPact(theirOffer, ourOffer)) {
 				AttitudeLevel? level = Attitudes.Level(gameData, us, them);
 				if (level is not (AttitudeLevel.Gracious or AttitudeLevel.Polite) || IsInAnyWar(them, gameData.players)) {

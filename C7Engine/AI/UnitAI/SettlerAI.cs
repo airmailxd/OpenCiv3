@@ -32,17 +32,27 @@ namespace C7Engine {
 				settlerAiData.destination = firstSite;
 				ChooseRoute(unit, player, settlerAiData);
 				log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to found the first city inland at {firstSite}");
-			} else if (player.cities.Count == 0 && CanFoundCityHere(unit, player)) {
+			} else if (player.cities.Count == 0 && AI.Advanced.FirstCity.Site(player, unit.location) is Tile better && better != unit.location
+					&& !player.units.Exists(u => u != unit && u.currentAI is SettlerAI)) {
+				// The Advanced AI's first settler may walk to a much better
+				// place close by.
+				settlerAiData.destination = better;
+				ChooseRoute(unit, player, settlerAiData);
+				log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to found the first city at {better}");
+			} else if (player.cities.Count == 0 && CanFoundCityHere(unit, player)
+					&& !(player.IsAdvancedAi && player.units.Exists(u => u != unit && u.currentAI is SettlerAI { data.destination: Tile to } && to != Tile.NONE && to.DistanceTo(unit.location) <= 2))) {
 				//If it's the starting settler, have it settle in place.  Otherwise, use an AI to find a location.
 				settlerAiData.destination = unit.location;
 				log.Information("No cities yet!  Set AI for unit to settler AI with destination of " + settlerAiData.destination);
 			} else if (Civ3TransportAI.TakesSettlers(player)) {
 				PlanAsCiv3(unit, player, settlerAiData);
 			} else {
-				settlerAiData.destination = SettlerLocationAI.FindSettlerLocation(unit.location, player);
+				bool routed = AI.Advanced.Voyages.On(player);
+				settlerAiData.destination = routed ? AI.Advanced.Voyages.ChooseSite(unit, player, settlerAiData) : SettlerLocationAI.FindSettlerLocation(unit.location, player);
 				// As in FindNewDestination, under Rising Tide.
 				if (settlerAiData.destination == Tile.NONE && TideAI.IsOn()) {
 					settlerAiData.destination = SettlerLocationAI.FindSettlerLocation(unit.location, player, tideWaves: TideAI.MinKeptSiteWaves);
+					routed = false;
 				}
 				if (settlerAiData.destination == Tile.NONE) {
 					//This is possible if all tiles within 4 tiles of a city are either not land, or already claimed
@@ -50,8 +60,13 @@ namespace C7Engine {
 					//but right now we'll just spike the football to stop the clock and avoid building immediately next to another city.
 					settlerAiData.goal = SettlerAIData.SettlerGoal.JOIN_CITY;
 					log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to JOIN_CITY due to lack of locations to settle");
+					if (player.IsAdvancedAi) {
+						AI.Advanced.Empire.NowhereToSettle(player, unit.location);
+					}
 				} else {
-					ChooseRoute(unit, player, settlerAiData);
+					if (!routed) {
+						ChooseRoute(unit, player, settlerAiData);
+					}
 					log.Information($"Set AI for unit {unit.id} of {unit.owner.civilization.name} to BUILD_CITY with destination of " + settlerAiData.destination);
 				}
 
@@ -160,8 +175,9 @@ namespace C7Engine {
 
 		// Walks to the destination, or goes by sea when that is quicker by
 		// SeaRoutes.TurnsSavedToSail turns or more, or the only way there.
-		// (An AI heuristic, not a Civ3 rule.)
-		internal static void ChooseRoute(MapUnit unit, Player player, SettlerAIData data) {
+		// (An AI heuristic, not a Civ3 rule.) Returns about how many turns that
+		// takes, int.MaxValue if there is no way.
+		internal static int ChooseRoute(MapUnit unit, Player player, SettlerAIData data) {
 			data.port = null;
 			data.ferry = null;
 			data.landing = null;
@@ -176,18 +192,19 @@ namespace C7Engine {
 
 			// Sailing can't save enough turns on a short walk.
 			if (walkTurns <= SeaRoutes.TurnsSavedToSail) {
-				return;
+				return walkTurns;
 			}
 			int maxTurns = walkTurns == int.MaxValue ? int.MaxValue : walkTurns - SeaRoutes.TurnsSavedToSail + 1;
 			SeaRoutes.Voyage voyage = SeaRoutes.PlanVoyage(unit, data.destination, maxTurns);
 			if (voyage == null) {
-				return;
+				return walkTurns;
 			}
 			data.port = voyage.port;
 			data.landing = voyage.landing;
 			data.pathToDestination = voyage.port.location == unit.location ? null : algorithm.PathFrom(unit.location, voyage.port.location, unit);
 			log.Information("Settler {Unit} will sail from {Port} to land at {Landing}, about {Turns} turns rather than {WalkTurns}",
 				unit.id, voyage.port, voyage.landing, voyage.turns, walkTurns == int.MaxValue ? "never" : walkTurns);
+			return voyage.turns;
 		}
 
 		public SettlerAI(SettlerAIData d) {
@@ -274,6 +291,10 @@ namespace C7Engine {
 					}
 					if (WaitForEscort(unit, player) is C7GameData.UnitAI.MoveResult waits) {
 						return waits;
+					}
+					if (C7Engine.AI.Advanced.Garrisons.WaitsForEscort(unit, player, data)) {
+						unit.movementPoints.onConsumeAll();
+						return C7GameData.UnitAI.Result.InProgress;
 					}
 					if (data.port != null) {
 						return GoToPort(unit, player);
@@ -478,7 +499,7 @@ namespace C7Engine {
 						|| !u.CanDefendOnLand() || !DevelopmentAI.IsMilitaryLandUnit(u.unitType)
 						|| !(u.currentAI == null || u.currentAI is C7Engine.AI.UnitAI.DefenderAI || u.currentAI is ExplorerAI
 							|| (u.currentAI is C7Engine.AI.UnitAI.Civ3WarAI && StockWarPlotting.IsDefensive(u)))
-						|| u.location.continent != unit.location.continent) {
+						|| u.location.continent != unit.location.continent || C7Engine.AI.Advanced.Garrisons.HasPost(u) || C7Engine.AI.Advanced.LandExplorers.Has(u)) {
 					continue;
 				}
 				int distance = u.location.DistanceTo(unit.location);
@@ -699,8 +720,8 @@ namespace C7Engine {
 		// those caps even where a city could grow further, to keep this
 		// simple; that never joins a city Civ3 would refuse.
 		public static bool HasRoomToJoin(City city, int population, Player player) {
-			return city.residents.Count + population <= player.rules.GrowthLimitWithoutAqueduct
-				&& city.FoodGrowthPerTurn() >= 0;
+			int cap = C7Engine.AI.Advanced.BuildPlanner.On(player) ? C7Engine.AI.Advanced.CityFacts.SizeCap(city, player.rules) : player.rules.GrowthLimitWithoutAqueduct;
+			return city.residents.Count + population <= cap && city.FoodGrowthPerTurn() >= 0;
 		}
 
 		private static int PopulationOf(MapUnit unit) {
@@ -749,22 +770,30 @@ namespace C7Engine {
 				return C7GameData.UnitAI.Result.InProgress;
 			}
 
-			Tile newDestination = SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations);
+			bool routed = AI.Advanced.Voyages.On(player);
+			Tile newDestination = routed ? AI.Advanced.Voyages.ChooseSite(unit, player, data) : SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations);
 			// Under Rising Tide, with no site that lasts as long as we'd
 			// like, one that lasts a little less: five citizens for some
 			// turns are better than a settler waiting for the sea (see
 			// TideAI).
 			if (newDestination == Tile.NONE && TideAI.IsOn()) {
 				newDestination = SettlerLocationAI.FindSettlerLocation(unit.location, player, data.unreachableDestinations, tideWaves: TideAI.MinKeptSiteWaves);
+				routed = false;
 			}
 			if (newDestination == Tile.NONE) {
 				data.goal = SettlerAIData.SettlerGoal.JOIN_CITY;
 				data.port = null;
 				data.landing = null;
 				log.Information($"Settler {unit.id} has no reachable destination left, joining a city instead");
+				if (player.IsAdvancedAi) {
+					AI.Advanced.Empire.NoWayTo(player, data.unreachableDestinations);
+					AI.Advanced.Empire.NowhereToSettle(player, unit.location);
+				}
 			} else {
 				data.destination = newDestination;
-				ChooseRoute(unit, player, data);
+				if (!routed) {
+					ChooseRoute(unit, player, data);
+				}
 				log.Information($"Settler {unit.id} retargeting from an unreachable tile to {newDestination}");
 			}
 

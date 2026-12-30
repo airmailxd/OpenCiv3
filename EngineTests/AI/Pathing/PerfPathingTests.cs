@@ -71,8 +71,9 @@ public sealed class PerfPathingTests : MapBase {
 	}
 
 	// Plain Dijkstra over UnitWalker's edges with the same passability rules
-	// as the pathfinder. Returns the cost to the destination, or null.
-	private static double? ReferenceCost(Tile start, Tile destination, MapUnit unit) {
+	// as the pathfinder. Returns the cost to the destination, or null. `extra`
+	// is what a step onto a tile costs on top.
+	private static double? ReferenceCost(Tile start, Tile destination, MapUnit unit, Func<Tile, double> extra = null) {
 		UnitWalker walker = new(unit);
 		bool landStrip = unit.IsWaterUnit() && (unit.owner.HasExploredTile(destination) || !unit.owner.isHuman);
 		Dictionary<Tile, double> best = new() { [start] = 0 };
@@ -98,7 +99,7 @@ public sealed class PerfPathingTests : MapBase {
 				if (!passable) {
 					continue;
 				}
-				double nc = c + e.distanceToCurrent;
+				double nc = c + e.distanceToCurrent + (extra?.Invoke(n) ?? 0);
 				if (!best.TryGetValue(n, out double old) || nc < old) {
 					best[n] = nc;
 					open.Enqueue(n, nc);
@@ -109,14 +110,14 @@ public sealed class PerfPathingTests : MapBase {
 	}
 
 	// Sums the edge costs along a path, checking that each step is legal.
-	private static double PathCost(Tile start, TilePath path, MapUnit unit) {
+	private static double PathCost(Tile start, TilePath path, MapUnit unit, Func<Tile, double> extra = null) {
 		UnitWalker walker = new(unit);
 		double total = 0;
 		Tile current = start;
 		foreach (Tile next in path.path) {
 			Edge<Tile> edge = walker.getEdges(current).FirstOrDefault(e => e.current == next);
 			Assert.NotNull(edge);
-			total += edge.distanceToCurrent;
+			total += edge.distanceToCurrent + (extra?.Invoke(next) ?? 0);
 			current = next;
 		}
 		Assert.Equal(path.destination, current);
@@ -167,6 +168,38 @@ public sealed class PerfPathingTests : MapBase {
 	public void LandPathsMatchReferenceWithRailroads(int seed, int movement) {
 		GameMap map = MakeMap(seed, 40, 40, waterChance: 0.15, roadChance: 0.3, railChance: 0.2, riverChance: 0.1);
 		CompareOnMap(map, land: true, movement, isHuman: false, seed, pairs: 60);
+	}
+
+	// As a settler looks for its way: steps outside its owner's territory, and
+	// where enemies could get to it, cost more (see SettlerAI.PlanSafeRoute).
+	[Theory]
+	[InlineData(13, 1, 0, false)]
+	[InlineData(14, 2, .2, false)]
+	[InlineData(15, 1, .2, true)]
+	public void PathsWithExtraCostsMatchReference(int seed, int movement, double railChance, bool isHuman) {
+		GameMap map = MakeMap(seed, 40, 40, waterChance: 0.15, roadChance: 0.3, railChance, riverChance: 0.1);
+		Random rng = new(seed);
+		HashSet<Tile> ours = map.tiles.Where(_ => rng.NextDouble() < .5).ToHashSet();
+		Dictionary<Tile, float> dangers = map.tiles.Where(_ => rng.NextDouble() < .3).ToDictionary(t => t, _ => rng.Next(3) == 0 ? 30f : 4f);
+		List<Tile> land = map.tiles.Where(t => t.IsLand()).ToList();
+		int reachable = 0;
+		for (int i = 0; i < 60; ++i) {
+			Tile start = land[rng.Next(land.Count)], destination = land[rng.Next(land.Count)];
+			MapUnit unit = MakeUnit(land: true, movement, start, isHuman);
+			map.tiles.ForEach(t => t.territoryOf = ours.Contains(t) ? unit.owner : null);
+			double Extra(Tile t) => (ours.Contains(t) ? 0 : 2) + dangers.GetValueOrDefault(t);
+
+			double? expected = ReferenceCost(start, destination, unit, Extra);
+			TilePath path = new AStarAlgorithm(unit) { OutsideTerritoryCost = 2, StepPenalty = t => dangers.GetValueOrDefault(t) }.PathFrom(start, destination, unit);
+
+			if (expected == null || start == destination) {
+				Assert.Empty(path.path);
+				continue;
+			}
+			++reachable;
+			Assert.Equal(expected.Value, PathCost(start, path, unit, Extra), 3);
+		}
+		Assert.True(reachable > 20);
 	}
 
 	[Theory]
@@ -249,6 +282,56 @@ public sealed class PerfPathingTests : MapBase {
 				Assert.Equal(expectedCost, PathCost(start, path, unit), 5);
 			}
 		}
+	}
+
+	// The paths of a person's ships, and an Advanced AI's, go by what their
+	// owner has explored. The candidates are then answered by two searches at
+	// most, which must come out as one search for each would.
+	[Theory]
+	[InlineData(43, true)]
+	[InlineData(44, false)]
+	[InlineData(45, false)]
+	public void ShipsByTheExploredMapFindWhatOneSearchEachWould(int seed, bool isHuman) {
+		GameMap map = MakeMap(seed, 40, 40, waterChance: 0.5, roadChance: 0.2, railChance: 0, riverChance: 0.1);
+		Random rng = new(seed);
+		List<Tile> water = map.tiles.Where(t => t.IsWater()).ToList();
+		int found = 0, later = 0, none = 0;
+		for (int i = 0; i < 120; ++i) {
+			Tile start = water[rng.Next(water.Count)];
+			MapUnit ship = MakeUnit(false, 3, start, isHuman);
+			ship.owner.aiType = AiType.Advanced;
+			Assert.True(ship.owner.PathsByExploredMap);
+			// Around the ship most is known, so that some shores can't be reached.
+			foreach (Tile t in map.tiles.Where(t => rng.NextDouble() < (i % 3 == 0 ? .6 : .97))) {
+				ship.owner.tileKnowledge.knownTiles.Add(t);
+			}
+			List<Tile> candidates = Enumerable.Range(0, 25).Select(_ => map.tiles[rng.Next(map.tiles.Count)]).ToList();
+			if (i % 10 == 9) {
+				candidates.Insert(3, start);
+			}
+
+			int expected = -1;
+			TilePath way = null;
+			for (int j = 0; j < candidates.Count && expected < 0; ++j) {
+				way = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(start, candidates[j], ship);
+				expected = candidates[j] == start || way.PathLength() > 0 ? j : -1;
+			}
+
+			int index = PathingAlgorithmChooser.GetAlgorithm(ship).FindFirstReachable(start, candidates, ship, out TilePath path);
+			Assert.Equal(expected, index);
+			Assert.Equal(expected, PathingAlgorithmChooser.GetAlgorithm(ship).FindFirstReachableIndex(start, candidates, ship));
+			if (index < 0) {
+				++none;
+				Assert.Null(path);
+				continue;
+			}
+			++found;
+			later += index > 1 ? 1 : 0;
+			Assert.Equal(way.destination, path.destination);
+			Assert.Equal(way.path, path.path);
+		}
+		// All kinds of cases came up.
+		Assert.True(found > 5 && later > 5 && none > 5, $"{found} found, {later} of them after some that weren't, {none} not");
 	}
 
 	[Fact]

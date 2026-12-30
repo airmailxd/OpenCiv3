@@ -168,7 +168,7 @@ namespace C7Engine {
 				: 0;
 		}
 
-		private static IEnumerable<Player> Voters(GameData gameData) {
+		internal static IEnumerable<Player> Voters(GameData gameData) {
 			return gameData.players.Where(p => !p.IsIndependent && !p.defeated && p.isIncludedInGame);
 		}
 
@@ -464,7 +464,16 @@ namespace C7Engine {
 		// it likes equally, it votes for the smaller one (by citizens), so as
 		// not to hand the world to the strongest civ; further ties go to the
 		// candidate listed first. No randomness is involved.
+		//
+		// The Advanced AI, which plays to win, keeps back a vote that would elect
+		// a rival (see C7Engine.AI.Advanced.Votes).
 		public static Player AIVote(GameData gameData, Player voter, params Player[] candidates) {
+			Player favourite = Favourite(gameData, voter, candidates);
+			return AI.Advanced.Votes.WontElect(gameData, voter, favourite, candidates) ? null : favourite;
+		}
+
+		// The candidate the AI likes best, if well enough to vote for it.
+		internal static Player Favourite(GameData gameData, Player voter, Player[] candidates) {
 			if (candidates.Contains(voter)) {
 				return voter;
 			}

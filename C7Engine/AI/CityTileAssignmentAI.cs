@@ -88,6 +88,10 @@ namespace C7Engine.AI {
 				Civ3Citizens.Manage(gameData, city, everyone: manageMoods);
 				return;
 			}
+			if (Advanced.CitizenPlanner.On(city.owner)) {
+				Advanced.CitizenPlanner.PlaceNewcomer(gameData, newResident);
+				return;
+			}
 
 			int foodYield = context?.CurrentFoodYield() ?? city.CurrentFoodYield();
 

@@ -299,7 +299,7 @@ namespace C7Engine.AI {
 		public static bool WouldAcceptPeace(GameData gameData, Player us, Player them, TradeOffer theirOffer, TradeOffer ourOffer,
 				int theirValue, int ourValue) {
 			// Total war: no peace until the victim is dead.
-			if (TotalWar.RefusesPeace(us, them)) {
+			if (TotalWar.RefusesPeace(us, them) || Advanced.Conquest.RefusesPeace(us, them)) {
 				return false;
 			}
 			if (Civ3War.On(us)) {
@@ -375,7 +375,7 @@ namespace C7Engine.AI {
 		// or null if we wouldn't propose one: losing, we offer techs and
 		// (losing badly) a city; dominating, we demand a city.
 		public static (TradeOffer weGive, TradeOffer weWant)? BuildPeaceOffer(GameData gameData, Player us, Player them) {
-			if (TotalWar.RefusesPeace(us, them)) {
+			if (TotalWar.RefusesPeace(us, them) || Advanced.Conquest.RefusesPeace(us, them)) {
 				return null;
 			}
 			WarOutlook outlook = PeaceOutlook(gameData, us, them);

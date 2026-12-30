@@ -53,9 +53,16 @@ War and diplomacy changes also need the all-civs (`C7_TRIAL_ALL=1`) trial agains
 
 ### Built
 - **Fair play.** Advanced AIs:
-  - get Regent's AI bonuses (none) whatever the difficulty (`GameData.AiBonusDifficulty`);
+  - get part of the bonuses of the level below the game's (`AiBonuses`): nothing on growth or research, half of its cheaper shields and free units, all of its start units, and never a handicap (owner, 2026-12-27; before, Regent's whatever the level). What the Standard AI gets, and what of it the Advanced AI does, is in `ai-bonuses.md`;
   - get no AI house rules;
   - always play with the fog of war (`AIFogOfWar.EnabledFor`).
+- **Its own planners (since 2026-12-28, `C7Engine/AI/Advanced/`).** The Advanced AI plans for itself what the older AI code did for it. Games with accelerated production, Kings & Nomads and Rising Tide keep the older code. The head of each file says what it does and why, `AdvancedPlannersTest` tests them, and every part can be switched off in `AdvancedTuning`.
+  - **Cities:** `BuildPlanner` plans them all together, once a turn. A build has to pay for itself within 35 turns, so there are hardly any Colosseums or Cathedrals, and Temples only where borders or unrest make them worth it. `CitizenPlanner`, `WorkerPlanner` and `Joiners` place the citizens, plan the tiles, and let spare workers join towns.
+  - **The empire:** `ResearchPlanner`, `Broker` (techs, luxuries, resources, alliances, peace), `GovernmentPlanner` and `BudgetPlanner`.
+  - **Guards:** `Garrisons` gives each town the guards it needs, planned for all of them together. While an army that is a match for ours stands at our towns, taxes go up, gold goes into guards and citizens are drafted (`GarrisonsAlarm`).
+  - **War:** `Conquest` takes on one neighbour after another: the one that promises the most towns, once our army is about 1.6 times as strong as its own. Stacks of attackers, siege engines and defenders take its towns one by one. `ConquestSea` carries the army to islands, and home again.
+  - **Other ways to win:** where the land can't all be taken it builds the spaceship (`Spaceship`). `Votes` keeps a rival from winning the United Nations' vote.
+  - **Rules that hold only with a person in the game** (`Empire.AmongPeople`, `Empire.IsPerson`): few siege engines in towns near the border, no soldier lured out by a cheap bait, and guards that keep up with that person's weapons. The option `--person N` of `tools/ai-ladder` has a rival taken for a person, to try them out.
 - **Strategic plan (`StrategicPlan`, saved with the AI's state).**
   - Fields:
     - a focus of 0–100 for each of Civ3's build-often/never categories;
@@ -102,6 +109,24 @@ War and diplomacy changes also need the all-civs (`C7_TRIAL_ALL=1`) trial agains
   - score +87 ± 37;
   - cities +1.4 ± 0.6;
   - first place 13 points more often (about 23% of games vs 10%).
+- **The owner's ladder (2026-12-27 to 30, `tools/ai-ladder`).** One Advanced AI, with half of its own level's cheaper shields and free units, against seven Standard AIs on a Standard map; half of the maps are Pangaeas, half Continents. A success is a game won or, on Continents, the whole home continent conquered. A step is passed with 75%. A map that is lost three times out of three is too hard, and another takes its place.
+
+  | Step | Exam, 20 maps | The final version, on new maps | The same without replacing maps |
+  |---|---|---|---|
+  | Monarch against Chieftain | 20 (20 won) | 20 of 20 (20 won) | the same |
+  | Monarch against Regent | 20 (20 won) | 20 of 20 (20 won) | the same |
+  | Monarch against Monarch | 20 (20 won) | 20 of 20 (20 won) | the same |
+  | Monarch against Emperor | 17 (17 won) | 19 of 20 (18 won) | 18 (17 won) |
+  | Emperor against Demigod | 17 (14 won) | 50 of 60 (45 won) | 47 (43 won) |
+  | Demigod against Deity | 20 (18 won) | 32 of 40 (28 won) | 28 (25 won) |
+
+  Before, the Advanced AI won 2 of 12 games at Monarch against Monarch, and a Standard AI in its place wins 1 of the same 12. On Tiny, Small, Large and Huge maps and on Archipelagos, four games each, it succeeded in all 20 (19 won). Most wins are by Domination, on average between turns 255 and 295; on the last two steps three in ten are by the spaceship. The weakest spot is Continents against Deity (20 of 30, without replacing maps).
+- **Tried without gain (December 2026).** Each of these was played against the version without it, most of them on 48 maps, and brought nothing that could be told from chance (two runs of 48 maps differ by up to 6 successes by themselves), or did harm. Listed so that nobody has to try them again.
+  - **War:** attacking with a lead of 1.3 instead of 1.6; an early war with a smaller lead; several wars at once; wearing a stronger neighbour down; uniting the others against the leader; protection pacts for safety; wars far away; choosing victims by distance, or the weakest first; a bigger army at peace; arming longer than 50 turns before a war; attackers hired by the risk; fast groups by themselves; Bombers against cities; fewer siege engines; bigger margins before a town is stormed; shorter musters; idle soldiers sent after the stack.
+  - **Defence:** guards that keep up with an AI neighbour's weapons (with a person's they do), spare guards, and guards before everything else; walls near a stronger neighbour at peace; borrowing from strong neighbours so that they keep the peace; culture as a shield.
+  - **The economy:** buildings rated by production alone; buildings planned over more than 35 turns; more weight on gold; still fewer workers; Temples and other rules for contentment; steering the first settlers or Temples to Iron and Horses; settlers from the nearest town only; letting old Warriors go; roads and harbors for trade alone.
+  - **Research and trade:** straight for Cavalry; Code of Laws before Philosophy; buying techs with idle gold; stealing techs; selling luxuries.
+  - **The end of the game:** the United Nations as a way to win; an economy turned over to the spaceship.
 
 ### Training ladder (`tools/advanced-ai-training/train.py`)
 - Advanced (no bonuses) plays Standard AIs at Regent, Monarch, Emperor, Demigod, then Deity.

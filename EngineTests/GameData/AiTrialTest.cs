@@ -64,8 +64,8 @@ namespace EngineTests.GameData;
 //                         one), the engine class that declared it, the attacks and city captures between the
 //                         two while it lasted, and when it ended
 //   C7_TRIAL_ADVANCED     1 for the trial civs to play as the Advanced AI
-//                         (no difficulty bonuses, no house rules, the fog of
-//                         war; see C7Engine.AI.Advanced.AdvancedAI)
+//                         (smaller bonuses, no house rules, the fog of war;
+//                         see C7Engine.AI.Advanced.AdvancedAI)
 //   C7_TRIAL_MODEL        1 for Advanced civs to have Claude review their
 //                         policy every 50 turns (needs ANTHROPIC_API_KEY;
 //                         each call is billed); C7_TRIAL_MODEL_NAME picks

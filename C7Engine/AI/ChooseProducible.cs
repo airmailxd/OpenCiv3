@@ -163,7 +163,10 @@ namespace C7Engine {
 			float bestScore = int.MinValue;
 			var allScored = ScoredOptions(city, player);
 			foreach ((IProducible option, float score) in allScored) {
-				if (score > bestScore) {
+				// (The first of them whatever its score: a city that makes nothing
+				// can't be saved. Wealth is all there is for some cities of
+				// fallen civs in Kings & Nomads.)
+				if (best == null || score > bestScore) {
 					bestScore = score;
 					best = option;
 				}
@@ -191,6 +194,9 @@ namespace C7Engine {
 
 			if (Civ3Style.On(player)) {
 				return Civ3Production.ScoreAll(new(stats, city, player, options), options);
+			}
+			if (BuildPlanner.On(player)) {
+				return BuildPlanner.Rate(city, player, options);
 			}
 
 			bool debugLogging = log.IsEnabled(LogEventLevel.Debug);

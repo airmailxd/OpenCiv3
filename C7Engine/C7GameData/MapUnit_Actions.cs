@@ -1087,6 +1087,8 @@ public partial class MapUnit {
 			defensiveBombardHitChance,
 			attackerEligibleToRetreat ? attacker.RetreatChance(defender, isAttacking: true) : 0,
 			defenderHasRetreat ? defender.RetreatChance(attacker, isAttacking: false) : 0);
+		C7Engine.AI.AiExperiments.onFight?.Invoke(attacker, defender,
+			new(attackerStrength, defenderStrength, attackerStartingHitPoints, defenderStartingHitPoints, defensiveBombardHitChance, attackerWinChance));
 
 		// Do combat rounds
 		while (true) {
@@ -1165,10 +1167,7 @@ public partial class MapUnit {
 				alive.owner.hasVictoriousArmy = true;
 
 
-			// A unique unit beating another civ (not barbarians) starts a golden age.
-			if (survivingMember.unitType.startsGoldenAge && !dead.owner.IsIndependent) {
-				alive.owner.StartGoldenAge(EngineStorage.gameData, $"Our {survivingMember.unitType.name} has won a great victory.");
-			}
+			survivingMember.StartGoldenAgeBeating(dead);
 			await PauseOnCombatResult(dead, alive);
 			// Pause on the last frame, so the dead unit doesn't stand up again
 			// before it's removed.

@@ -29,10 +29,11 @@ namespace C7Engine.AI {
 				strategicPlan = player.strategicPlan,
 				advancedPolicy = player.advancedPolicy,
 				gamePhase = player.gamePhase,
+				conquest = Advanced.Conquest.Save(player),
 			};
 			bool empty = state.warCampaign == null && state.nextCampaignTurn == null && state.plotsWarOn == null && state.dealRequestTurns == null
 				&& state.passageRequestTurns == null && state.lastDisbandedTurn == null && state.marketPricePerShield == null
-				&& state.strategicPlan == null && state.advancedPolicy == null && state.gamePhase == null;
+				&& state.strategicPlan == null && state.advancedPolicy == null && state.gamePhase == null && state.conquest == null;
 			return empty ? null : state;
 		}
 
@@ -48,6 +49,7 @@ namespace C7Engine.AI {
 			player.strategicPlan = state?.strategicPlan;
 			player.advancedPolicy = state?.advancedPolicy;
 			player.gamePhase = state?.gamePhase;
+			Advanced.Conquest.Restore(player, gameData, state?.conquest);
 		}
 
 		private static Dictionary<string, int> ByIdString(Dictionary<ID, int> turns) {

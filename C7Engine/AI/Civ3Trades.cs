@@ -93,6 +93,32 @@ namespace C7Engine.AI {
 			return TradeReport.ResourceDeals(gameData, giver, DealDetails.Outbound).Any(d => d.partner == receiver);
 		}
 
+		// Whether we'd take an Advanced AI's offer of a resource, or of a gold
+		// per turn if it sends us some already, for one of ours: what we'd
+		// settle with a Standard AI. Null if the deal isn't one of these.
+		internal static bool? WouldSwap(GameData gameData, Player us, Player them, TradeOffer theirOffer, TradeOffer ourOffer) {
+			if (!Trades(us) || ourOffer.resources?.Count != 1 || theirOffer.resources?.Count > 1) {
+				return null;
+			}
+			TradeOffer ourRest = ourOffer.Copy(), theirRest = theirOffer.Copy();
+			ourRest.resources.Clear();
+			theirRest.resources.Clear();
+			theirRest.goldPerTurn = 0;
+			if (!ourRest.IsEmpty() || !theirRest.IsEmpty() || !Lacks(gameData, us, them, ourOffer.resources[0])) {
+				return null;
+			}
+			if (theirOffer.resources.Count == 1) {
+				return Lacks(gameData, them, us, theirOffer.resources[0]) ? true : null;
+			}
+			return theirOffer.goldPerTurn > 0 && TradeReport.ResourceDeals(gameData, them, DealDetails.Outbound).Any(d => d.partner == us) ? true : null;
+		}
+
+		private static bool Lacks(GameData gameData, Player giver, Player receiver, string resource) {
+			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, receiver);
+			return Wanted(gameData, giver, receiver, has).Any(r => r.Key == resource
+				&& (r.Category == ResourceCategory.LUXURY || StrategicValue(gameData, receiver, r) > 0));
+		}
+
 		private static Resource MostWanted(GameData gameData, Player giver, Player receiver) {
 			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, receiver);
 			return Wanted(gameData, giver, receiver, has)

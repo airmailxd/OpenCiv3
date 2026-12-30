@@ -609,12 +609,15 @@ namespace C7GameData {
 			return GetAvailableResources(gameData).Keys.ToHashSet();
 		}
 
-		public int FoodNeededToGrow() {
+		public int FoodNeededToGrow() => FoodNeededToGrow(residents.Count);
+
+		// The food it would need at another size.
+		internal int FoodNeededToGrow(int size) {
 			Rules rules = owner.rules;
 			int food;
-			if (residents.Count <= rules.MaximumLevel1CitySize) {
+			if (size <= rules.MaximumLevel1CitySize) {
 				food = rules.FoodNeededToGrowForLevel1Cities;
-			} else if (residents.Count <= rules.MaximumLevel2CitySize) {
+			} else if (size <= rules.MaximumLevel2CitySize) {
 				food = rules.FoodNeededToGrowForLevel2Cities;
 			} else {
 				food = rules.FoodNeededToGrowForLevel3Cities;
@@ -625,11 +628,9 @@ namespace C7GameData {
 			// shields, research) ... player cost factor is always 10", so on
 			// Emperor (8) an AI city's food box is 8/10 the size
 			// (https://forums.civfanatics.com/threads/ai-difficulty-level-bonuses.37490/).
-			// See Player.ShieldCost and GameData.TechCostFor.
-			Difficulty difficulty = EngineStorage.gameData?.AiBonusDifficulty(owner);
-			if (!owner.isHuman && difficulty != null && difficulty.AiCostFactor > 0) {
-				food = Math.Max(1, food * difficulty.AiCostFactor / difficulty.HumanCostFactor);
-			}
+			// See Player.ShieldCost and GameData.TechCostFor. An Advanced AI's
+			// cities grow as a human's do (see AiBonuses).
+			food = AiBonuses.FoodToGrow(EngineStorage.gameData, owner, food);
 			// A house rule may make the AI's growth cheaper still (see
 			// AiHouseRules).
 			float houseFactor = AiHouseRules.CostFactor(owner);
@@ -2717,10 +2718,14 @@ namespace C7GameData {
 		}
 
 		// See https://forums.civfanatics.com/threads/everything-about-corruption-c3c-edition.76619/
-		internal float CalculateDistanceCorruption(GameData gameData, int numAntiCorruptionBuildings) {
+		// another: a city that would be one more centre of the empire.
+		internal float CalculateDistanceCorruption(GameData gameData, int numAntiCorruptionBuildings, City another = null) {
 			float maxD = (location.map.numTilesWide + location.map.numTilesTall) / 4;
 
 			float distanceToPalace = owner.citiesWithCorruptionWonders.Min(x => location.RankDistanceTo(x.location));
+			if (another != null) {
+				distanceToPalace = Math.Min(distanceToPalace, location.RankDistanceTo(another.location));
+			}
 			if (owner.government.corruptionType == Government.CorruptionType.Communal) {
 				distanceToPalace = maxD / 4;
 			}
@@ -3051,42 +3056,10 @@ namespace C7GameData {
 			return Math.Min(unhappy, residents.Count);
 		}
 
-		// This function does the heavy lifting of happiness calculations,
-		// combining the various bonuses and penalties that affect citizen moods.
-		//
-		// Some references:
-		//  - https://forums.civfanatics.com/threads/how-is-happiness-calculated.74966/
-		//  - https://codehappy.net/apolyton/threads/83368-1.htm
-		//
-		public Mood RecalculateCitizenMoods(GameData gameData) {
-			IdleResisters(gameData);
-			CityResident.Mood content = CityResident.Mood.Content;
-			CityResident.Mood unhappy = CityResident.Mood.Unhappy;
-			InitializeMoodsForDifficulty(owner.isHuman ? gameData.gameDifficulty : gameData.AiRulesDifficulty(), gameData.rules);
-
-			// The faces are applied in turn, as in justanick's worked example
-			// of a Republic at war
-			// (https://forums.civfanatics.com/threads/mechanics-of-happy-content-faces.701169/
-			// #2, which the thread's starter confirmed in game): "You start at
-			// 4 content and 8 unhappy citizens" (the born moods), the
-			// buildings' and wonders' content faces make unhappy citizens
-			// content, then "4 content faces and 6 unhappy faces turn it into
-			// 2 content and 10 unhappy citizens" (war weariness makes content
-			// citizens unhappy), and only then do the happy faces of luxuries
-			// work, on content citizens first. So war weariness and the other
-			// unhappy faces don't cancel happy faces one for one: an unhappy
-			// face makes a content citizen unhappy, and it takes two happy
-			// faces to make that citizen happy again (see
-			// ConsumeContentToHappyMoves).
-			//
-			// UNVERIFIED: where martial law and entertainers fall in this
-			// order. Martial law is counted with the content faces and
-			// entertainers with the happy faces, as the Civilopedia
-			// (GCON_Happy_Faces) lists them: "Military police content faces",
-			// "Entertainers happy faces". The other unhappy faces below (the
-			// whip, propaganda, the draft, "mother country" protests) are
-			// applied with war weariness, like it an unhappiness reason of
-			// the city's citizens (labels.txt, CITIZEN_UNHAPPY_REASONS).
+		// The faces the city's citizens get from everything but its commerce
+		// and specialists: content (negative: a building's unhappy faces),
+		// unhappy and happy ones.
+		internal (int content, int unhappy, int happy) FacesBesidesCommerce(GameData gameData) {
 			int contentFaces = 0;
 			int unhappyFaces = 0;
 			int happyFaces = 0;
@@ -3144,16 +3117,6 @@ namespace C7GameData {
 			// instead (see City.UpdateResistance).
 			contentFaces += Math.Min(owner.government.militaryPoliceLimit, landDefenders);
 
-			// Luxury spending moves content faces to happy faces, one face for
-			// every luxury (see the civfanatics thread above: "one luxury
-			// happiness point affects one citizen").
-			//
-			// Don't respect civil disorder during this calculation, because if
-			// we are currently in civil disorder our commerce is all corrupt,
-			// but we still need to be able to calculate whether a certain
-			// luxury slider value would get us out of civil disorder.
-			happyFaces += CurrentCommerceYield(respectCivilDisorder: false).happiness;
-
 			// As do luxury resources, which can be boosted by marketplaces.
 			int effectiveLux = CountedLuxuries(GetLuxuries(gameData).Keys.Count);
 			bool increasesLuxuryTrade = false;
@@ -3167,6 +3130,56 @@ namespace C7GameData {
 				effectiveLux = (int)(Math.Floor(effectiveLux / 2f) * Math.Ceiling(effectiveLux / 2f) + Math.Ceiling(effectiveLux / 2f));
 			}
 			happyFaces += effectiveLux;
+			return (contentFaces, unhappyFaces, happyFaces);
+		}
+
+		// This function does the heavy lifting of happiness calculations,
+		// combining the various bonuses and penalties that affect citizen moods.
+		//
+		// Some references:
+		//  - https://forums.civfanatics.com/threads/how-is-happiness-calculated.74966/
+		//  - https://codehappy.net/apolyton/threads/83368-1.htm
+		//
+		public Mood RecalculateCitizenMoods(GameData gameData) {
+			IdleResisters(gameData);
+			CityResident.Mood content = CityResident.Mood.Content;
+			CityResident.Mood unhappy = CityResident.Mood.Unhappy;
+			InitializeMoodsForDifficulty(owner.isHuman ? gameData.gameDifficulty : gameData.AiRulesDifficulty(), gameData.rules);
+
+			// The faces are applied in turn, as in justanick's worked example
+			// of a Republic at war
+			// (https://forums.civfanatics.com/threads/mechanics-of-happy-content-faces.701169/
+			// #2, which the thread's starter confirmed in game): "You start at
+			// 4 content and 8 unhappy citizens" (the born moods), the
+			// buildings' and wonders' content faces make unhappy citizens
+			// content, then "4 content faces and 6 unhappy faces turn it into
+			// 2 content and 10 unhappy citizens" (war weariness makes content
+			// citizens unhappy), and only then do the happy faces of luxuries
+			// work, on content citizens first. So war weariness and the other
+			// unhappy faces don't cancel happy faces one for one: an unhappy
+			// face makes a content citizen unhappy, and it takes two happy
+			// faces to make that citizen happy again (see
+			// ConsumeContentToHappyMoves).
+			//
+			// UNVERIFIED: where martial law and entertainers fall in this
+			// order. Martial law is counted with the content faces and
+			// entertainers with the happy faces, as the Civilopedia
+			// (GCON_Happy_Faces) lists them: "Military police content faces",
+			// "Entertainers happy faces". The other unhappy faces below (the
+			// whip, propaganda, the draft, "mother country" protests) are
+			// applied with war weariness, like it an unhappiness reason of
+			// the city's citizens (labels.txt, CITIZEN_UNHAPPY_REASONS).
+			(int contentFaces, int unhappyFaces, int happyFaces) = FacesBesidesCommerce(gameData);
+
+			// Luxury spending moves content faces to happy faces, one face for
+			// every luxury (see the civfanatics thread above: "one luxury
+			// happiness point affects one citizen").
+			//
+			// Don't respect civil disorder during this calculation, because if
+			// we are currently in civil disorder our commerce is all corrupt,
+			// but we still need to be able to calculate whether a certain
+			// luxury slider value would get us out of civil disorder.
+			happyFaces += CurrentCommerceYield(respectCivilDisorder: false).happiness;
 
 			// Content faces (negative: a building's unhappy faces) first,
 			// then the unhappy faces, which can only turn content citizens

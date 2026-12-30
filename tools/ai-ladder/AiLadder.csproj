@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plays headless games of one Advanced AI civ against a field of Standard AIs, to their end. See README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>annotations</Nullable>
+    <!-- Many run side by side, each on a core. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- A game is over before profile-guided recompilation pays (14% slower with it). -->
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\C7Engine\C7Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\EngineTests\Utils\EngineWaits.cs" Link="EngineWaits.cs" />
+  </ItemGroup>
+</Project>

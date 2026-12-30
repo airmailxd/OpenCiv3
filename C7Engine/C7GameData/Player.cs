@@ -830,11 +830,10 @@ namespace C7GameData {
 		// must be unowned, ours, or a right of passage partner's: a road
 		// from a partner's land into a third civ's is no faster.
 		public static bool CanMoveFreely(Player player, Tile sourceTile, Tile targetTile) {
-			if (!player.HasExploredTile(targetTile))
-				return true;
-
-			return MayUseRoadsOn(player, sourceTile.OwningPlayer())
-				&& MayUseRoadsOn(player, targetTile.OwningPlayer());
+			// (What we haven't explored is taken to be open; looked up last, as
+			// path searches ask this for every step.)
+			return MayUseRoadsOn(player, sourceTile.OwningPlayer()) && MayUseRoadsOn(player, targetTile.OwningPlayer())
+				|| !player.HasExploredTile(targetTile);
 		}
 
 		private static bool MayUseRoadsOn(Player player, Player tileOwner) {
@@ -1089,12 +1088,27 @@ namespace C7GameData {
 			if (TradeOffer.ProblemWithDeal(gameData, other, this, theirOffer, ourOffer) != null) {
 				return false;
 			}
+			// Not even as a gift, while the Great Library may be ours: it is no
+			// use to one who knows Education.
+			if (theirOffer.techs.Exists(t => C7Engine.AI.Advanced.Conquest.HoldsOff(this, t))) {
+				return false;
+			}
+			if (C7Engine.AI.Advanced.Conquest.BindsUs(this, other, ourOffer, theirOffer)) {
+				return false;
+			}
+			if (ourOffer.techs.Exists(t => C7Engine.AI.Advanced.Spaceship.Keeps(this, gameData, t))) {
+				return false;
+			}
+			if (WillAcceptCommunicationFrom(other, gameData.turn) && C7Engine.AI.Civ3Talks.Answer(gameData, this, other, theirOffer, ourOffer) is bool answer) {
+				return answer;
+			}
 			// A civ that broke a deal it paid for over time isn't trusted to
 			// pay over time again (see PlayerRelationship.TradingReputationBroken).
 			// Civ3's AI doesn't hold that against a peace treaty, nor add its
 			// markup to one (0x442cd0).
 			bool civ3Peace = (theirOffer.partOfPeaceTreaty || ourOffer.partOfPeaceTreaty) && C7Engine.AI.Civ3War.On(this);
-			if (!civ3Peace && (theirOffer.GivesOverTime() || TradeOffer.IncludesAllianceOrPact(theirOffer, ourOffer))
+			if (!civ3Peace && !C7Engine.AI.Civ3Talks.IsAmongAis(this, other)
+				&& (theirOffer.GivesOverTime() || TradeOffer.IncludesAllianceOrPact(theirOffer, ourOffer))
 				&& TradingReputationBroken(this, other, gameData.players)) {
 				return false;
 			}
@@ -1557,7 +1571,8 @@ namespace C7GameData {
 		//
 		// This is the empire-wide information factored out of the rank corruption
 		// calculations so it can be reused for anarchy calculations.
-		public int GetAdjustedOptimalCityNumber(GameData gameData) {
+		// morePalaces: as it would be with so many more Forbidden Palaces.
+		public int GetAdjustedOptimalCityNumber(GameData gameData, int morePalaces = 0) {
 			int mapOptimalCityNumber = gameData.map.optimalNumberOfCities;
 			// The difficulty level's percentage applies to humans; the AI uses
 			// Regent's, as it plays by Regent's rules (see
@@ -1590,7 +1605,7 @@ namespace C7GameData {
 			// The Secret Police HQ carries the BIQ's Forbidden Palace flag, so
 			// it counts here like a Forbidden Palace, under Communism (see
 			// Building.WorksAsForbiddenPalaceFor).
-			int numCorruptionReducingSmallWondersInEmpire = 0;
+			int numCorruptionReducingSmallWondersInEmpire = morePalaces;
 			foreach (City c in cities) {
 				// We use constructed_buildings here because great wonders can't
 				// supply small wonders like forbidden palaces, so we can avoid
@@ -1839,6 +1854,11 @@ namespace C7GameData {
 		public void HandleCityUpdates(GameData gameData) {
 			// A copy, since a city may starve to nothing on the way.
 			foreach (City c in cities.ToList()) {
+				// (With a King in it, that takes all the others along.)
+				if (!cities.Contains(c)) {
+					continue;
+				}
+
 				// Barbarian cities (only a scenario can give barbarians one)
 				// build nothing and gain no culture: in Debug mode "The
 				// Barbarian city was not able to build anything (no buildings
@@ -1996,6 +2016,36 @@ namespace C7GameData {
 			return !gameData.players.Any(p => p != this && !p.IsIndependent && p.knownTechs.Contains(tech.id));
 		}
 
+		// The civs whose techs the Great Library teaches us. Contact must run
+		// both ways: the C3X mod, sharing the library among hotseat humans, notes
+		// "we must mark that "this" has contacted the AIs and vice-versa otherwise
+		// the techs won't be granted" (patch_Leader_update_great_library_unlocks,
+		// https://github.com/maxpetul/C3X/blob/master/injected_code.c).
+		private List<Player> LibraryContacts(GameData gameData) => gameData.players.Where(p => p != this
+			&& !p.IsIndependent
+			&& !p.defeated
+			&& playerRelationships.ContainsKey(p.id)
+			&& p.playerRelationships.ContainsKey(id)).ToList();
+
+		private static bool IsTaughtByLibrary(Tech tech, ICollection<ID> known, List<Player> contacts) => !known.Contains(tech.id)
+			&& GetEraIndex(tech.EraCivilopediaName) >= 0
+			&& tech.Prerequisites.All(t => known.Contains(t.id))
+			&& contacts.Count(p => p.knownTechs.Contains(tech.id)) >= 2;
+
+		// The techs the Great Library would teach us at once if it were ours.
+		internal List<Tech> TechsTwoCivsKnow(GameData gameData) {
+			List<Tech> taught = new();
+			HashSet<ID> known = new(knownTechs);
+			List<Player> contacts = LibraryContacts(gameData);
+			foreach (Tech tech in gameData.techs) {
+				if (IsTaughtByLibrary(tech, known, contacts)) {
+					taught.Add(tech);
+					known.Add(tech.id);
+				}
+			}
+			return taught;
+		}
+
 		// The Great Library: each turn, while it is active, its owner learns
 		// every tech known by at least two other civs it has contact with.
 		//
@@ -2036,24 +2086,13 @@ namespace C7GameData {
 				return learned;
 			}
 
-			// Contact must run both ways: the C3X mod, sharing the library
-			// among hotseat humans, notes "we must mark that "this" has
-			// contacted the AIs and vice-versa otherwise the techs won't be
-			// granted" (patch_Leader_update_great_library_unlocks,
-			// https://github.com/maxpetul/C3X/blob/master/injected_code.c).
-			List<Player> contacts = gameData.players.Where(p => p != this
-				&& !p.IsIndependent
-				&& !p.defeated
-				&& playerRelationships.ContainsKey(p.id)
-				&& p.playerRelationships.ContainsKey(id)).ToList();
+			List<Player> contacts = LibraryContacts(gameData);
 			if (contacts.Count < 2) {
 				return learned;
 			}
 
 			foreach (Tech gained in gameData.techs.ToList()) {
-				if (knownTechs.Contains(gained.id) || GetEraIndex(gained.EraCivilopediaName) < 0
-						|| !gained.Prerequisites.All(t => knownTechs.Contains(t.id))
-						|| contacts.Count(p => p.knownTechs.Contains(gained.id)) < 2) {
+				if (!IsTaughtByLibrary(gained, knownTechs, contacts)) {
 					continue;
 				}
 				log.Information("{Player} learns {Tech} from the Great Library", this, gained.Name);
@@ -2321,16 +2360,13 @@ namespace C7GameData {
 		public (int, int, int) TotalUnitsAllowedUnitsAndSupportCostRaw() {
 			int freeUnits = 0;
 
-			Difficulty difficulty = EngineStorage.gameData.AiBonusDifficulty(this);
-			if (!isHuman) {
-				freeUnits += difficulty.AdditionalFreeUnitSupport;
-			}
+			freeUnits += AiBonuses.FreeUnits(EngineStorage.gameData, this, cities.Count);
 			// A house rule may support more of the AI's units (see AiHouseRules).
 			int extraPerCity = AiHouseRules.ExtraFreeUnitsPerCity(this);
 
 			foreach (City city in cities) {
 				if (!isHuman) {
-					freeUnits += difficulty.UnitSupportBonusForEachSettlement + extraPerCity;
+					freeUnits += extraPerCity;
 				}
 
 				if (city.residents.Count <= rules.MaximumLevel1CitySize) {
@@ -3291,10 +3327,10 @@ namespace C7GameData {
 			City city = cities.Find(c => c.capital) ?? cities[0];
 			Difficulty bonuses = gD.AiBonusDifficulty(this);
 
-			for (int i = 0; i < bonuses.ExtraStartUnit1; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.ExtraStartUnit1); ++i) {
 				city.AddUnit(gD.unitPrototypes.Find(x => x.name == gD.rules.StartUnitType1), gD);
 			}
-			for (int i = 0; i < bonuses.ExtraStartUnit2; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.ExtraStartUnit2); ++i) {
 				city.AddUnit(gD.unitPrototypes.Find(x => x.name == gD.rules.StartUnitType2), gD);
 			}
 			// The best defender and attacker the city can build, if it can
@@ -3302,10 +3338,10 @@ namespace C7GameData {
 			List<UnitPrototype> buildableUnits = city.ListProductionOptions(gD).OfType<UnitPrototype>().ToList();
 			UnitPrototype bestDefender = buildableUnits.MaxBy(u => u.defense);
 			UnitPrototype bestAttacker = buildableUnits.MaxBy(u => u.attack);
-			for (int i = 0; i < bonuses.NumberOfAIDefensiveStartingUnits && bestDefender != null; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.NumberOfAIDefensiveStartingUnits) && bestDefender != null; ++i) {
 				city.AddUnit(bestDefender, gD);
 			}
-			for (int i = 0; i < bonuses.NumberOfAIOffensiveStartingUnits && bestAttacker != null; ++i) {
+			for (int i = 0; i < AiBonuses.StartUnits(this, bonuses.NumberOfAIOffensiveStartingUnits) && bestAttacker != null; ++i) {
 				city.AddUnit(bestAttacker, gD);
 			}
 		}
@@ -3333,8 +3369,7 @@ namespace C7GameData {
 				return int.MaxValue;
 			}
 			// At higher difficulties, AI players get a cost discount.
-			Difficulty difficulty = EngineStorage.gameData.AiBonusDifficulty(this);
-			float costFactor = isHuman ? 1.0f : difficulty.AiCostFactor / (float)(difficulty.HumanCostFactor);
+			float costFactor = AiBonuses.ShieldCostFactor(EngineStorage.gameData, this);
 			// A house rule may make it cheaper still (see AiHouseRules).
 			costFactor *= AiHouseRules.CostFactor(this);
 			// Accelerated Production halves the shield box (see

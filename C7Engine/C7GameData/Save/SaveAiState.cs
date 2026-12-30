@@ -36,6 +36,77 @@ namespace C7GameData.Save {
 		// An Advanced AI's place in the phase-plan script (see
 		// GamePhaseState); null for none, as in older saves.
 		public GamePhaseState gamePhase;
+		// What an Advanced AI's war planner remembers; null for none, as in
+		// older saves.
+		public SaveConquest conquest;
+	}
+
+	// See C7Engine.AI.Advanced.Conquest. Units, cities and civs are kept by id.
+	public class SaveConquest {
+		public List<SaveConquestWar> wars = new();
+		// The soldiers sent against a city together, and those going by ship.
+		public List<SaveConquestStack> stacks = new();
+		public List<SaveConvoy> convoys = new();
+		// The soldiers with no target, the empty ships on their way home, and
+		// those who guard a town for the night.
+		public List<ID> pool = new(), homing = new(), watch = new();
+		// The civ to conquer after those it fights.
+		public ID next;
+		public int idle, idleLately, lookedOverseas;
+		// Until when civs are left alone, and cities no way leads to; since when
+		// armies have waited for more soldiers, and ships in port.
+		public Dictionary<string, int> barredUntil = new(), noWayUntil = new(), raised = new(), inPortSince = new();
+		// The garrisons it has seen, how strong the armies were, the cities its
+		// soldiers gather in and those that build its ships.
+		public List<SaveGarrison> seen = new();
+		public List<SaveArmies> armies = new();
+		public List<SaveRally> rally = new();
+		public List<ID> shipyards = new();
+	}
+
+	public class SaveConquestWar {
+		public ID enemy;
+		public int chosen;
+		public bool atWar;
+		public int lastGain;
+		public int since;
+		// The turn and the size of each city taken, and of each one lost.
+		public List<int[]> gains = new(), losses = new();
+	}
+
+	public class SaveConquestStack {
+		public ID target, enemy;
+		public TileLocation? at;
+		public string phase;
+		public int since, due, struck;
+		public float march;
+		public List<ID> units = new();
+	}
+
+	public class SaveConvoy {
+		public List<ID> ships = new(), units = new();
+		public ID target, enemy, port;
+		public TileLocation? water, landing;
+		public bool sailing, returning;
+		public int since;
+	}
+
+	public class SaveGarrison {
+		public ID city;
+		public int turn;
+		public List<float> strengths = new();
+		public List<int> hitPoints = new();
+	}
+
+	public class SaveArmies {
+		public int turn;
+		public Dictionary<string, float> strength = new();
+	}
+
+	public class SaveRally {
+		public int land;
+		public bool wheels;
+		public ID city;
 	}
 
 	// See C7Engine.AI.WarCampaign.Campaign.

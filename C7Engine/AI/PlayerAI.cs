@@ -52,6 +52,11 @@ namespace C7Engine {
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			MaybeDoPriorityReevaluation(player);
 			await EngineStorage.YieldIfFrameBudgetSpent();
+			// Scouts that may meet someone go first, so that it can be traded with.
+			await C7Engine.AI.Advanced.LandExplorers.PlayTurn(player);
+			await C7Engine.AI.Advanced.SeaExplorers.PlayTurn(player);
+			C7Engine.AI.Advanced.Votes.PlayTurn(player, gameData);
+			C7Engine.AI.Advanced.Broker.PlayTurn(player, gameData);
 			MaybePickTechToResearch(player, techs);
 			GovernmentAI.PlayTurn(player, gameData);
 			await EngineStorage.YieldIfFrameBudgetSpent();
@@ -61,6 +66,7 @@ namespace C7Engine {
 			// Ask for peace in wars that are going badly.
 			await EngineStorage.YieldIfFrameBudgetSpent();
 			await PeaceAI.ProposePeace(player, gameData);
+			C7Engine.AI.Advanced.Conquest.SeekPeace(player, gameData);
 			// The Standard AIs settle war and peace among themselves as Civ3's do.
 			Civ3Talks.PlayTurn(player, gameData);
 			// And trade everything they can.
@@ -89,6 +95,8 @@ namespace C7Engine {
 			// The Standard AI lets units go as Civ3's does.
 			if (Civ3Disbanding.On(player)) {
 				await Civ3Disbanding.PlayTurn(player, gameData);
+			} else if (C7Engine.AI.Advanced.Garrisons.On(player)) {
+				await C7Engine.AI.Advanced.Garrisons.PlayTurn(player);
 			} else {
 				await ObsoleteUnits.DisbandOverSupport(player);
 			}
@@ -97,6 +105,11 @@ namespace C7Engine {
 			await KingsAndNomadsAI.PlayTurn(player, gameData);
 			// On trial: march on enemy cities in force (see WarCampaign).
 			await WarCampaign.PlayTurn(player, gameData);
+			// The Advanced AI's wars of conquest.
+			await EngineStorage.YieldIfFrameBudgetSpent();
+			await C7Engine.AI.Advanced.Conquest.PlayTurn(player, gameData);
+			await EngineStorage.YieldIfFrameBudgetSpent();
+			C7Engine.AI.Advanced.Broker.AfterBlows(player, gameData);
 			// The Standard AI plots war as Civ3 does instead (see Civ3War).
 			Civ3War.PlayTurn(player, gameData);
 			// Mobilize for a major war, and back to Normalcy when the wars
@@ -117,15 +130,28 @@ namespace C7Engine {
 			// Airdrop settlers to distant sites, and paratroopers next to
 			// enemy cities they can take (see AirdropAI).
 			AirdropAI.PlayTurn(player, gameData);
+			// The Advanced AI's spare workers join its towns.
+			await EngineStorage.YieldIfFrameBudgetSpent();
+			await C7Engine.AI.Advanced.Joiners.PlayTurn(player);
 			await DoUnitActions(player);
 			// Units in enemy land pillage its improvements (see PillageAI).
 			await PillageAI.PlayTurn(player, gameData);
+			// Its idle soldiers stand by the workers near the front.
+			await EngineStorage.YieldIfFrameBudgetSpent();
+			await C7Engine.AI.Advanced.Conquest.CoverWorkers(player);
+			// The Advanced AI plans what all its cities build.
+			await EngineStorage.YieldIfFrameBudgetSpent();
+			C7Engine.AI.Advanced.BuildPlanner.PlayTurn(player);
+			C7Engine.AI.Advanced.ResearchPlanner.Reconsider(player, gameData);
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			// A city under threat builds a defender, and gold goes first to
 			// hurrying what is needed; upgrades come after, with what's
 			// left (upgrading first spent the gold a threatened city's
 			// defender needed).
 			if (Civ3Hurry.On(player)) {
 				Civ3Hurry.PlayTurn(player, gameData);
+			} else if (C7Engine.AI.Advanced.BudgetPlanner.Spends(player)) {
+				C7Engine.AI.Advanced.BudgetPlanner.Spend(player, gameData);
 			} else {
 				DevelopmentAI.DefendThreatenedCities(player);
 				DevelopmentAI.HurryProduction(player);
@@ -139,7 +165,9 @@ namespace C7Engine {
 			// Before ending the turn, adjust our sliders. We do this after unit
 			// moves so that any worker moves that finished during the unit moves
 			// will be usable (like if a luxury got hooked up).
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			AdjustSliders(player);
+			AiExperiments.onTurnPlayed?.Invoke(player);
 
 			log.Information("-> End " + player.civilization.cityNames[0] + $" turn {stopwatch.ElapsedMilliseconds} milliseconds");
 		}
@@ -168,7 +196,7 @@ namespace C7Engine {
 		// grow again (it built an aqueduct), a city with no food to spare
 		// places them again for food.
 		private static void ReassignCitizensForGrowth(Player player, GameData gameData) {
-			if (Civ3Citizens.On(player)) {
+			if (Civ3Citizens.On(player) || C7Engine.AI.Advanced.CitizenPlanner.On(player)) {
 				// They are all placed afresh at the end of every turn.
 				return;
 			}
@@ -193,6 +221,10 @@ namespace C7Engine {
 		// not upgrade anything when it's below the minimum gold reserve even
 		// if the upgrade is free."
 		private static void UpgradeUnits(Player player) {
+			// The Advanced AI has spent its gold where it brings most.
+			if (C7Engine.AI.Advanced.BudgetPlanner.Spends(player)) {
+				return;
+			}
 			int GOLD_RESERVE = DevelopmentAI.StockGoldReserve(player);
 			if (player.gold < GOLD_RESERVE) {
 				return;
@@ -410,6 +442,17 @@ namespace C7Engine {
 					continue;
 				}
 
+				// Workers on the way to join a town have moved already.
+				if (!unit.movementPoints.canMove && C7Engine.AI.Advanced.Joiners.IsBound(unit)) {
+					continue;
+				}
+
+				// The Advanced AI's guards keep to their posts.
+				if (C7Engine.AI.Advanced.Garrisons.HasPost(unit)) {
+					C7Engine.AI.Advanced.Garrisons.Hold(unit);
+					continue;
+				}
+
 				// Members of an army go where the army goes (see ArmyAI).
 				if (unit.IsLockedInArmy() && ArmyAI.IsEnabled(player)) {
 					continue;
@@ -574,8 +617,10 @@ namespace C7Engine {
 			if (!unit.IsLandUnit() || !DevelopmentAI.IsMilitaryLandUnit(unit.unitType)) {
 				return false;
 			}
-			// human-opening (Advanced): the first soldiers scout.
-			if (HumanOpening.Loose(player) && CountExplorers(player, true) < C7Engine.AI.Advanced.AdvancedTuning.GetInt(player, HumanOpening.ScoutsKnob)) {
+			// human-opening (Advanced): the first soldiers scout, the worst
+			// defenders first.
+			int weaker = C7Engine.AI.Advanced.Garrisons.WeakerBeside(unit, player);
+			if (HumanOpening.Loose(player) && CountExplorers(player, true) + weaker < C7Engine.AI.Advanced.AdvancedTuning.GetInt(player, HumanOpening.ScoutsKnob)) {
 				return false;
 			}
 			int wanted = player.cities.Count < EARLY_EXPANSION_CITIES ? 1 : 0;
@@ -593,7 +638,7 @@ namespace C7Engine {
 					++wanted;
 				}
 			}
-			int spare = soldiers - Math.Max(1, player.cities.Count);
+			int spare = soldiers - weaker - Math.Max(1, player.cities.Count);
 			return spare < wanted;
 		}
 
@@ -666,6 +711,10 @@ namespace C7Engine {
 		// with nothing a leader can hurry, sends it on to another city.
 		// Returns true if the leader was used up.
 		internal static bool UseLeaderInCity(MapUnit unit, Player player) {
+			// The Advanced AI's go to form armies.
+			if (C7Engine.AI.Advanced.Conquest.KeepsLeader(unit, player)) {
+				return true;
+			}
 			if (unit.IsScientificLeader()) {
 				return UseScientificLeader(unit, player);
 			}
@@ -1173,7 +1222,8 @@ namespace C7Engine {
 				// of that search (defenders, units en route, distances) for the
 				// unit, so the fallback reuses them and only re-scores.
 				int minDefenders = unit.unitType.attack >= unit.unitType.defense ? 3 : int.MaxValue;
-				DefenderAIData maybeDefend = DefenderAI.MakeAiDataForDefendAtRiskCity(unit, player, minDefenders);
+				// (The Advanced AI has posted its guards already.)
+				DefenderAIData maybeDefend = C7Engine.AI.Advanced.Garrisons.On(player) ? null : DefenderAI.MakeAiDataForDefendAtRiskCity(unit, player, minDefenders);
 				if (maybeDefend != null) {
 					return new DefenderAI(maybeDefend);
 				}
@@ -1558,7 +1608,7 @@ namespace C7Engine {
 
 		private static readonly ConditionalWeakTable<Player, ExplorationCheckCache> explorationChecks = new();
 
-		private static bool HasTileToExploreCached(MapUnit unit, Player player) {
+		internal static bool HasTileToExploreCached(MapUnit unit, Player player) {
 			TileKnowledge knowledge = player.tileKnowledge;
 			HashSet<Tile> excluded = ExcludedExplorationTargets(player, unit);
 			int turn = EngineStorage.gameData?.turn ?? 0;
@@ -1604,6 +1654,10 @@ namespace C7Engine {
 
 				// The Standard AIs trade with each other as Civ3's do.
 				if (Civ3Trades.Between(us, them) || Civ3Offers.Between(us, them)) {
+					continue;
+				}
+				// And the Advanced AI's broker sees to its trade with AIs.
+				if (C7Engine.AI.Advanced.Broker.Handles(us, them)) {
 					continue;
 				}
 
@@ -1707,6 +1761,9 @@ namespace C7Engine {
 		// Offers them a deal in which we give weGive for weWant: a human is
 		// shown it to accept or change, another AI takes it if it would.
 		private static async Task Propose(GameData gD, Player us, Player them, TradeOffer weGive, TradeOffer weWant) {
+			if (C7Engine.AI.Advanced.Conquest.BindsUs(us, them, weGive, weWant) || weGive.techs.Exists(t => C7Engine.AI.Advanced.Spaceship.Keeps(us, gD, t))) {
+				return;
+			}
 			if (them.isHuman) {
 				// A LAN guest who has left can't answer, so isn't asked.
 				if (!EngineStorage.IsPlayerReachable(them.id)) {
@@ -1834,7 +1891,7 @@ namespace C7Engine {
 			// of their techs, we offer all we have for the best one worth no
 			// more than that at the least share they would take.
 			if (buyerPrice && weWant.techs.Count == 0) {
-				int share = AiTechPricing.LeastSharePercent(gD);
+				int share = AiTechPricing.LeastSharePercent(gD, us, them);
 				Tech best = techsTheyCanTrade.FirstOrDefault(t => (long)costForUs[t] * share <= (long)ourMaxPossibleOffer * 100);
 				if (best != null) {
 					weWant.techs.Add(best);
@@ -1898,7 +1955,7 @@ namespace C7Engine {
 				if (TradeMarkup.Asking(CalculateWeGiveValue(), markup) > TradeMarkup.Paying(CalculateWeWantValue(), markup)) {
 					return null;
 				}
-			} else if (CalculateWeGiveValue() > gD.gameDifficulty.AIToAITradeRate / 100.0f * CalculateWeWantValue()) {
+			} else if (CalculateWeGiveValue() > AiBonuses.TradeRate(gD, us, them) / 100.0f * CalculateWeWantValue()) {
 				return null;
 			}
 			if (weGive.techs.Count == 0 && weWant.techs.Count == 0) {
@@ -1945,6 +2002,11 @@ namespace C7Engine {
 					FixRemainingUnhappyCities(player);
 				}
 				log.Information($"{player} slider values: Science: {player.scienceRate}, Luxury: {player.luxuryRate}, Tax: {player.taxRate}");
+				return;
+			}
+
+			if (reassignCitizens && C7Engine.AI.Advanced.BudgetPlanner.On(player)) {
+				C7Engine.AI.Advanced.BudgetPlanner.SetRates(player, EngineStorage.gameData);
 				return;
 			}
 

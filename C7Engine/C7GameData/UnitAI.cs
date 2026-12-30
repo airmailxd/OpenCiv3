@@ -1,3 +1,4 @@
+using C7Engine;
 using C7GameData;
 using C7GameData.AIData;
 using System;
@@ -71,6 +72,13 @@ namespace C7GameData {
 					}
 				} else {
 					freeSteps = 0;
+				}
+
+				// A computer player's unit may look for its way again at each
+				// step, and by rail it takes many, so the window gets to draw
+				// between them.
+				if (!player.isHuman) {
+					await EngineStorage.YieldIfFrameBudgetSpent();
 				}
 			}
 			return Result.InProgress;

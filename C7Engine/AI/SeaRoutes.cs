@@ -66,7 +66,9 @@ namespace C7Engine.AI {
 		// passengers to deliver.
 		public static IEnumerable<MapUnit> AvailableTransports(Player player) {
 			foreach (MapUnit unit in player.units) {
-				if (IsTransport(unit) && unit.currentAI is not FerryAI && unit.PassengerCount() == 0) {
+				// (Those of the Advanced AI's convoys have work, see
+				// Advanced.Conquest.)
+				if (IsTransport(unit) && unit.currentAI is not (FerryAI or WarCampaign.MemberAI) && unit.PassengerCount() == 0) {
 					yield return unit;
 				}
 			}
@@ -75,11 +77,16 @@ namespace C7Engine.AI {
 		// Whether the ship can sail to the tile (a port of ours), keeping to
 		// water it can't sink in.
 		public static bool CanSailTo(MapUnit ship, Tile tile) {
+			return StepsTo(ship, tile) != null;
+		}
+
+		// How many tiles the ship sails to the tile, or null if it can't.
+		private static int? StepsTo(MapUnit ship, Tile tile) {
 			if (ship.location == tile) {
-				return true;
+				return 0;
 			}
 			TilePath path = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, tile, ship);
-			return path != null && path.PathLength() > 0;
+			return path != null && path.PathLength() > 0 ? path.PathLength() : null;
 		}
 
 		// Our idle transports that can sail to the port, nearest first.
@@ -104,7 +111,7 @@ namespace C7Engine.AI {
 
 		// Whether a ship may sail onto the tile: water it won't risk sinking
 		// in, or one of our cities.
-		private static bool Sailable(MapUnit ship, Tile t) {
+		internal static bool Sailable(MapUnit ship, Tile t) {
 			if (t.HasCity()) {
 				return t.cityAtTile.owner == ship.owner;
 			}
@@ -117,6 +124,35 @@ namespace C7Engine.AI {
 			Dictionary<Tile, int> steps = new() { [ship.location] = 0 };
 			Queue<Tile> open = new();
 			open.Enqueue(ship.location);
+			while (open.TryDequeue(out Tile t)) {
+				foreach (Tile n in t.neighbors.Values) {
+					if (n != Tile.NONE && !steps.ContainsKey(n) && Sailable(ship, n)) {
+						steps[n] = steps[t] + 1;
+						open.Enqueue(n);
+					}
+				}
+			}
+			return steps;
+		}
+
+		// How many tiles one of our transports, or one that we could build, sails
+		// to each place from the nearest of our ports, or from the given one, and
+		// the moves it has a turn. Empty if there is none.
+		internal static Dictionary<Tile, int> SailingDistances(Player player, out int moves, City from = null) {
+			Dictionary<Tile, int> steps = new();
+			moves = 0;
+			City firstPort = from ?? Ports(player).FirstOrDefault();
+			MapUnit ship = firstPort == null ? null : ExampleTransport(player, firstPort.location);
+			if (ship == null) {
+				return steps;
+			}
+			moves = Math.Max(1, ship.unitType.movement);
+			Queue<Tile> open = new();
+			foreach (City port in from != null ? [from] : Ports(player)) {
+				if (steps.TryAdd(port.location, 0)) {
+					open.Enqueue(port.location);
+				}
+			}
 			while (open.TryDequeue(out Tile t)) {
 				foreach (Tile n in t.neighbors.Values) {
 					if (n != Tile.NONE && !steps.ContainsKey(n) && Sailable(ship, n)) {
@@ -293,11 +329,11 @@ namespace C7Engine.AI {
 
 		// About how many turns until a transport could be at the port: one
 		// of ours sailing there, or one the port builds.
-		private static double TurnsUntilTransportAt(Player player, City port) {
+		internal static double TurnsUntilTransportAt(Player player, City port) {
 			double best = double.MaxValue;
 			MapUnit nearest = TransportsReaching(player, port.location).FirstOrDefault();
 			if (nearest != null) {
-				best = Math.Ceiling(nearest.location.DistanceTo(port.location) / (double)Math.Max(1, nearest.unitType.movement));
+				best = Math.Ceiling((StepsTo(nearest, port.location) ?? 0) / (double)Math.Max(1, nearest.unitType.movement));
 			}
 			UnitPrototype type = BuildableTransport(player);
 			if (type != null) {

@@ -19,10 +19,15 @@ namespace C7Engine.Pathing {
 		public const byte CLOSED = 1;
 		public const byte PASSABILITY_KNOWN = 2;
 		public const byte PASSABLE = 4;
-		public const byte FORCEFUL_KNOWN = 8;
-		public const byte FORCEFUL = 16;
+		// (See AStarAlgorithm.LookUp.)
+		public const byte LOOKED_UP = 8;
+		public const byte WALKABLE = 16;
+		public const byte UNEXPLORED = 32;
 
-		[ThreadStatic] private static PathSearchContext pooled;
+		// This thread's, to use again: as many as are open at once (see
+		// AStarAlgorithm.FirstReachableByExploredMap).
+		private const int MostPooled = 3;
+		[ThreadStatic] private static Stack<PathSearchContext> pooled;
 
 		private GameMap map;
 		private List<Tile> mapTiles;
@@ -35,6 +40,10 @@ namespace C7Engine.Pathing {
 		public double[] cost = Array.Empty<double>();
 		public int[] parent = Array.Empty<int>();
 		public byte[] flags = Array.Empty<byte>();
+		// What a step onto the tile costs on top of the moves: outside the
+		// unit's owner's territory, and by the search's StepPenalty.
+		public float[] outside = Array.Empty<float>();
+		public float[] penalty = Array.Empty<float>();
 
 		public readonly PriorityQueue<Entry, double> open = new();
 
@@ -48,11 +57,10 @@ namespace C7Engine.Pathing {
 			}
 		}
 
-		// Takes the pooled context for this thread, or a new one if it is
-		// already in use (e.g. a re-entrant search).
+		// Takes a pooled context of this thread's, or a new one if they are
+		// all in use (e.g. a re-entrant search).
 		public static PathSearchContext Rent(GameMap map) {
-			PathSearchContext ctx = pooled ?? new PathSearchContext();
-			pooled = null;
+			PathSearchContext ctx = pooled is { Count: > 0 } ? pooled.Pop() : new PathSearchContext();
 			ctx.Begin(map);
 			return ctx;
 		}
@@ -63,7 +71,10 @@ namespace C7Engine.Pathing {
 			ctx.extraTiles.Clear();
 			ctx.map = null;
 			ctx.mapTiles = null;
-			pooled = ctx;
+			pooled ??= new();
+			if (pooled.Count < MostPooled) {
+				pooled.Push(ctx);
+			}
 		}
 
 		private void Begin(GameMap m) {
@@ -90,6 +101,8 @@ namespace C7Engine.Pathing {
 			Array.Resize(ref cost, newSize);
 			Array.Resize(ref parent, newSize);
 			Array.Resize(ref flags, newSize);
+			Array.Resize(ref outside, newSize);
+			Array.Resize(ref penalty, newSize);
 		}
 
 		// Returns the node id for a tile, initializing its data if this is the

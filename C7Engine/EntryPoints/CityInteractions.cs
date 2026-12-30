@@ -172,6 +172,10 @@ namespace C7Engine {
 				Civ3Citizens.Manage(gameData, city, everyone: true);
 				return;
 			}
+			if (C7Engine.AI.Advanced.CitizenPlanner.On(city.owner)) {
+				C7Engine.AI.Advanced.CitizenPlanner.Place(gameData, city);
+				return;
+			}
 			CitizenType defaultCitizen = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
 			List<Civilization> nationalities = city.residents.Select(r => r.nationality ?? city.owner.civilization).ToList();
 			// The resisters are the last citizens, and stay so (see
@@ -453,9 +457,11 @@ namespace C7Engine {
 					}
 				}
 			} else {
-				foreach (MapUnit unit in oldOwnersUnits) {
-					gameData.CaptureUnit(unit, newOwner);
-				}
+				gameData.WithoutFalling(oldOwner, () => {
+					foreach (MapUnit unit in oldOwnersUnits) {
+						gameData.CaptureUnit(unit, newOwner);
+					}
+				});
 			}
 
 			foreach (CityBuilding cb in city.constructed_buildings.ToList()) {
@@ -484,21 +490,23 @@ namespace C7Engine {
 			gameData.InvalidateCachedTradeNetwork();
 
 			if (viaDeal) {
-				// Those carrying others first, so they take them along.
-				foreach (MapUnit unit in oldOwnersUnits.OrderBy(u => destinations.ContainsKey(u) ? 0 : 1)) {
-					// Units carried away with another are already gone.
-					if (unit.location != tile) {
-						continue;
+				gameData.WithoutFalling(oldOwner, () => {
+					// Those carrying others first, so they take them along.
+					foreach (MapUnit unit in oldOwnersUnits.OrderBy(u => destinations.ContainsKey(u) ? 0 : 1)) {
+						// Units carried away with another are already gone.
+						if (unit.location != tile) {
+							continue;
+						}
+						if (!destinations.TryGetValue(unit, out City destination)) {
+							destination = unit.FindNearestOwnCity(except: city);
+						}
+						if (destination != null && destination.owner == oldOwner) {
+							unit.WithdrawToCity(destination);
+						} else if (!unit.WithdrawToNearestFreeTile()) {
+							gameData.RemoveUnit(unit);
+						}
 					}
-					if (!destinations.TryGetValue(unit, out City destination)) {
-						destination = unit.FindNearestOwnCity(except: city);
-					}
-					if (destination != null && destination.owner == oldOwner) {
-						unit.WithdrawToCity(destination);
-					} else if (!unit.WithdrawToNearestFreeTile()) {
-						gameData.RemoveUnit(unit);
-					}
-				}
+				});
 			}
 
 			city.SetItemBeingProduced(ChooseProducible.Choose(city, newOwner));

@@ -605,6 +605,28 @@ public class CombatTest : IClassFixture<SaveGameFixture> {
 		Assert.Same(them.civilization, slave.nationality);
 	}
 
+	// Nor is only a victory in combat one that starts a golden age: a kill by
+	// bombardment does, but not a mere hit (see MapUnit.StartGoldenAgeBeating).
+	[Theory]
+	[InlineData(1, false, true)]
+	[InlineData(3, false, false)]
+	[InlineData(1, true, false)]
+	public async Task ABombardmentKillStartsAGoldenAge(int hitPoints, bool barbarian, bool expected) {
+		GoToWar();
+		(Tile from, _, Tile to) = FindAdjacentLand();
+		Prototype("Artillery").isLandBombardmentLethal = true;
+		Prototype("Artillery").startsGoldenAge = true;
+		Prototype("Artillery").rateOfFire = 1;
+		MapUnit artillery = Spawn(us, "Artillery", from);
+		MapUnit warrior = Spawn(barbarian ? gameData.players.Single(p => p.isBarbarians) : them, "Warrior", to);
+		warrior.hitPointsRemaining = hitPoints;
+
+		await WithZeroRandom(async () => await artillery.Bombard(to));
+
+		Assert.Equal(hitPoints > 1, gameData.mapUnits.Contains(warrior));
+		Assert.Equal(expected, us.InGoldenAge);
+	}
+
 	// A bombardment costs one move, but bombarding a barricade ends the
 	// unit's turn (see MapUnit.Bombard).
 	[Theory]

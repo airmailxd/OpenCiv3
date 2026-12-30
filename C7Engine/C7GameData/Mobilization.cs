@@ -138,6 +138,10 @@ public static class Mobilization {
 		if (player.isHuman || player.IsIndependent || player.cities.Count == 0) {
 			return;
 		}
+		if (C7Engine.AI.Advanced.Conquest.Mobilizes(player) is bool wants) {
+			_ = wants ? Mobilize(player) : Demobilize(player);
+			return;
+		}
 		if (player.mobilized) {
 			if (CanDemobilize(player) && !PlayerRelationship.IsInAnyWar(player, gameData.players)) {
 				Demobilize(player);
