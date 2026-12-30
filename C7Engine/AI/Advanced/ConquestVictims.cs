@@ -24,7 +24,7 @@ namespace C7Engine.AI.Advanced {
 
 		private static bool ByArmy(Player us) => AdvancedTuning.Get(us, ByArmyKnob) >= .5;
 
-		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us) * Restless(us);
+		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us) * Restless(us) * Late(us);
 
 		public const string RestlessKnob = "Restless";
 		// The least of the usual edge that will do, however long the army has

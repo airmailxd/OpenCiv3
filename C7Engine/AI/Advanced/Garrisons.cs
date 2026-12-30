@@ -133,7 +133,7 @@ namespace C7Engine.AI.Advanced {
 		// Among AIs that is rare and the rule brings nothing, but a person looks
 		// for it.)
 		internal static int WeakerBeside(MapUnit unit, Player player) {
-			if (!On(player) || AdvancedTuning.Get(player, ScoutsKnob) < .5 && !EngineStorage.gameData.players.Exists(p => p.isHuman && !p.defeated) || unit.location?.cityAtTile?.owner != player || !IsReal(unit)) {
+			if (!On(player) || AdvancedTuning.Get(player, ScoutsKnob) < .5 && !Empire.AmongPeople || unit.location?.cityAtTile?.owner != player || !IsReal(unit)) {
 				return 0;
 			}
 			return unit.location.unitsOnTile.Count(u => u != unit && u.owner == player && Empire.IsSoldier(u.unitType) && u.unitType.defense < unit.unitType.defense

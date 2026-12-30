@@ -20,6 +20,7 @@ namespace C7Engine.AI.Advanced {
 		public const string ArmsRaceKnob = "ArmsRace";
 		public const string LastBlowKnob = "LastBlow";
 		public const string FarArmsKnob = "FarArms";
+		public const string LateEdgeKnob = "LateEdge";
 
 		// Whether we always have someone to arm against: with nobody we could be
 		// strong enough for soon, the one the most is to be had from in the end
@@ -56,6 +57,18 @@ namespace C7Engine.AI.Advanced {
 			}
 			return s.citiesToDominate;
 		}
+
+		// The turns over which we grow bolder.
+		private const int BolderFrom = 200, BolderTo = 240;
+
+		// How much of the usual edge will do late in the game, when there is no
+		// time left to wait for more. (Of 600 wars we began after turn 230 on the
+		// ladder's fifth and sixth rungs, the 52 with less than .9 of the victim's
+		// army brought twelve cities each within forty turns, more than those with
+		// twice its army, and that whatever the weapons; and in half of the games
+		// we lost we made more shields than any rival by turn 320 and waited for
+		// an army twice as big as theirs; measured with tools/ai-ladder.)
+		private static float Late(Player us) => 1 - (1 - (float)AdvancedTuning.Get(us, LateEdgeKnob)) * Math.Clamp((Turn - BolderFrom) / (float)(BolderTo - BolderFrom), 0, 1);
 
 		// The least of the usual edge that will do, however few cities we lack.
 		private const float LeastEdgeShare = .5f;

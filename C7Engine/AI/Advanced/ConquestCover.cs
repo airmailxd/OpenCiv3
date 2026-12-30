@@ -95,13 +95,16 @@ namespace C7Engine.AI.Advanced {
 		// that one to three soldiers held, 18 of them once; measured with
 		// tools/ai-ladder.)
 		private static int RoomForGuns(State s, Player us, Tile t) {
-			float each = (float)AdvancedTuning.Get(us, GunParkKnob);
+			float each = GunsASoldier(us);
 			if (each <= 0 || !NearOthers(s, us).ContainsKey(t) && !Danger.ForGuns(us).Threatens(t)) {
 				return int.MaxValue;
 			}
 			int soldiers = t.unitsOnTile.Count(u => u.owner == us && !u.IsLoaded() && u.CanDefendOnLand() && Health(u) >= ReadyHealth(us));
 			return soldiers == 0 ? 0 : 1 + (int)(each * (soldiers - 1));
 		}
+
+		// (With a person in the game there is always a limit.)
+		private static float GunsASoldier(Player us) => (float)AdvancedTuning.Get(us, GunParkKnob) is float each && each <= 0 && Empire.AmongPeople ? 2 : each;
 
 		private static int GunsAt(Player us, Tile t) => t.unitsOnTile.Count(u => u.owner == us && IsGun(u) && !u.IsLoaded());
 
@@ -115,7 +118,7 @@ namespace C7Engine.AI.Advanced {
 
 		// Takes those beyond that number to the nearest town that has room.
 		private static async Task ParkGuns(State s, Player us) {
-			if (!MindsGuns(us) || AdvancedTuning.Get(us, GunParkKnob) <= 0) {
+			if (!MindsGuns(us) || GunsASoldier(us) <= 0) {
 				return;
 			}
 			HashSet<MapUnit> busy = s.stacks.SelectMany(k => k.units).Concat(s.convoys.SelectMany(c => c.units)).ToHashSet();
@@ -400,10 +403,10 @@ namespace C7Engine.AI.Advanced {
 		private const int MostCovers = 3;
 
 		// How many could come to the tile tonight, how strong they are, and how
-		// likely it is that they do.
-		private static (int count, float strength, float comes) Comers(State s, Player us, Tile t, Danger war, Danger any) {
-			if (war.Threatens(t)) {
-				return (war.Attackers(t), war.Strength(t), ComesInWar);
+		// likely it is that they do; without so many of those at war with us.
+		private static (int count, float strength, float comes) Comers(State s, Player us, Tile t, Danger war, Danger any, int gone = 0) {
+			if (war.Attackers(t) > gone) {
+				return (war.Attackers(t) - gone, war.Strength(t), ComesInWar);
 			}
 			bool near = NearOthers(s, us).TryGetValue(t, out bool foe);
 			return near && foe ? (1, Empire.Of(us).EnemyAttack, UnseenInWar) : any.Threatens(t) ? (any.Attackers(t), any.Strength(t), ComesInPeace) : near ? (1, Empire.Of(us).EnemyAttack, UnseenInPeace) : (0, 0, 0);
@@ -412,10 +415,14 @@ namespace C7Engine.AI.Advanced {
 		// The chance that all who could defend the tile fall before the enemies
 		// that can get there are used up, if half of them come.
 		private static float FallsTonight(int attackers, float strength, Tile t, IEnumerable<MapUnit> defenders) {
-			float come = (1 + attackers) / 2f, needed = 0, place = Fortified + (t.cityAtTile is City city ? (float)PreyWar.DefenceFactor(city) : 1 + (float)t.overlayTerrainType.defenseBonus.amount);
-			foreach (MapUnit d in defenders) {
-				float defence = (float)d.CombatBaseStrength(CombatRole.Defense) * place;
-				float holds = 1 - Empire.ChanceToWin(strength, 3, defence, Math.Max(1, d.CompositeHitPoints()));
+			float place = Fortified + (t.cityAtTile is City city ? (float)PreyWar.DefenceFactor(city) : 1 + (float)t.overlayTerrainType.defenseBonus.amount);
+			return FallTonight(attackers, strength, defenders.Select(d => ((float)d.CombatBaseStrength(CombatRole.Defense) * place, Math.Max(1, d.CompositeHitPoints()))));
+		}
+
+		private static float FallTonight(int attackers, float strength, IEnumerable<(float defence, int hp)> defenders) {
+			float come = (1 + attackers) / 2f, needed = 0;
+			foreach ((float defence, int hp) in defenders) {
+				float holds = 1 - Empire.ChanceToWin(strength, 3, defence, hp);
 				needed += 1 + holds / Math.Max(.1f, 1 - holds);
 			}
 			return needed == 0 ? 1 : Math.Min(1, .5f * come / needed);

@@ -1537,7 +1537,7 @@ namespace C7Engine.AI.Advanced {
 				stays = null;
 			}
 			foreach (Tile t in s.pool.Where(u => PlayerAI.IsStillOurs(u, us)).Select(u => u.location).Distinct().ToList()) {
-				await Sortie(us, s.pool, t, SureOdds);
+				await Sortie(us, s.pool, t, SureOdds, (u, tile, chance) => PaysToHunt(s, us, u, tile, chance, u.location, 0));
 			}
 			DigIn(s.pool, us);
 			// Whether we could take on more (see ReviewWars).
@@ -1781,8 +1781,9 @@ namespace C7Engine.AI.Advanced {
 			&& !tried.Contains(u) && IsNext(u.location, tile);
 
 		// Attacks the tile with the unit that has the best chance (see
-		// Precedence), if it is at least that good. Returns whether it attacked.
-		private static async Task<bool> AttackOnce(Player us, List<MapUnit> units, Tile tile, float least) {
+		// Precedence), if it is at least that good, and if that `pays`. Returns
+		// whether it attacked.
+		private static async Task<bool> AttackOnce(Player us, List<MapUnit> units, Tile tile, float least, Func<MapUnit, Tile, float, bool> pays = null) {
 			MapUnit best = null;
 			float most = float.MinValue;
 			foreach (MapUnit u in units) {
@@ -1794,7 +1795,7 @@ namespace C7Engine.AI.Advanced {
 				if (u.IsArmy() && !Dares(us, u, tile, chance)) {
 					continue;
 				}
-				if (LikelyEnough(u, chance, least) && Precedence(us, u, chance) is float first && first > most) {
+				if (LikelyEnough(u, chance, least) && Precedence(us, u, chance) is float first && first > most && (pays == null || pays(u, tile, chance))) {
 					(best, most) = (u, first);
 				}
 			}
@@ -1987,10 +1988,10 @@ namespace C7Engine.AI.Advanced {
 		private static float FieldOdds(Player us) => (float)AdvancedTuning.Get(us, FieldKnob);
 
 		// Strikes the enemies next to the tile when it is likely to win.
-		private static async Task<bool> Sortie(Player us, List<MapUnit> units, Tile from, float least) {
+		private static async Task<bool> Sortie(Player us, List<MapUnit> units, Tile from, float least, Func<MapUnit, Tile, float, bool> pays = null) {
 			bool any = false;
 			foreach (Tile t in from.neighbors.Values) {
-				while (t != Tile.NONE && !t.HasCity() && HasEnemy(us, t) && AIFogOfWar.SeesUnitsOn(us, t) && await AttackOnce(us, units, t, least)) {
+				while (t != Tile.NONE && !t.HasCity() && HasEnemy(us, t) && AIFogOfWar.SeesUnitsOn(us, t) && await AttackOnce(us, units, t, least, pays)) {
 					any = true;
 				}
 			}

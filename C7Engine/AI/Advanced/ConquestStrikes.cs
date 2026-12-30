@@ -26,6 +26,7 @@ namespace C7Engine.AI.Advanced {
 		public const string HuntKnob = "Hunt";
 		public const string AfootKnob = "HuntAfoot";
 		public const string BatteryKnob = "Battery";
+		public const string BaitKnob = "BaitCare";
 
 		// The movement it takes from the tiles around to one next to the city,
 		// or within the range of siege engines, and the next step there.
@@ -81,6 +82,8 @@ namespace C7Engine.AI.Advanced {
 			// Whether the unit gets there with something left to attack with,
 			// and so much more.
 			public bool Reaches(MapUnit u, float spare = 0) => found.TryGetValue(u.location, out var way) && way.cost < u.movementPoints.remaining - spare - .001f;
+
+			public float CostFrom(Tile from) => found.TryGetValue(from, out var way) ? way.cost : float.PositiveInfinity;
 
 			public Tile Next(Tile from) => found.TryGetValue(from, out var way) ? way.next : null;
 
@@ -437,7 +440,8 @@ namespace C7Engine.AI.Advanced {
 				List<MapUnit> able = free.Where(u => ways.Reaches(u)).ToList();
 				for (int i = 0; i < MostHunters && HasEnemy(us, tile); ++i) {
 					// One that can ride home after it, if there is a choice.
-					MapUnit best = able.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u)).Select(u => (u, chance: Chance(u, tile))).Where(x => LikelyEnough(x.u, x.chance, x.u.IsArmy() ? ArmyOdds(us) : x.u.MaxMovementPoints() > 1 ? least : Math.Max(least, afoot)))
+					MapUnit best = able.Where(u => PlayerAI.IsStillOurs(u, us) && !tried.Contains(u)).Select(u => (u, chance: Chance(u, tile))).Where(x => LikelyEnough(x.u, x.chance, x.u.IsArmy() ? ArmyOdds(us) : x.u.MaxMovementPoints() > 1 ? least : Math.Max(least, afoot))
+							&& PaysToHunt(s, us, x.u, tile, x.chance, ways.End(x.u.location), ways.CostFrom(x.u.location)))
 						.OrderByDescending(x => Precedence(us, x.u, x.chance) + (ways.Reaches(x.u, 1) ? .05f : 0)).ThenBy(x => x.u.id.ToString()).FirstOrDefault().u;
 					if (best == null) {
 						break;
@@ -458,6 +462,51 @@ namespace C7Engine.AI.Advanced {
 			if (attacks > 0) {
 				log.Debug("{Player} hunts on {Tiles} tiles: {Attacks} attacks, {Kills} won", us, tiles.Count, attacks, kills);
 			}
+		}
+
+		// What an enemy left alone near our towns costs us, in shields: he
+		// pillages, takes workers or strikes first.
+		private const float LeftAlone = 20;
+
+		// Whether what a lone soldier may destroy there in the open is worth what
+		// he may lose: in the fight, and by tomorrow, if he can't be back in a
+		// town by then and others can come for him. (A person lures Cavalry out
+		// with a Warrior, to strike it there.) He strikes from the tile `from`,
+		// so many moves from where he is.
+		private static bool PaysToHunt(State s, Player us, MapUnit u, Tile tile, float chance, Tile from, float way) {
+			double care = Math.Max(AdvancedTuning.Get(us, BaitKnob), Empire.AmongPeople ? 1 : 0);
+			MapUnit victim = care <= 0 ? null : tile.FindTopDefender(u);
+			if (!MapUnit.IsMapUnitValid(victim)) {
+				return true;
+			}
+			List<MapUnit> there = tile.unitsOnTile.Where(o => o.owner != us && !o.IsLoaded()).ToList();
+			bool last = there.Count(o => o.CanDefendOnLand() && o.CombatBaseStrength(CombatRole.Defense) > 0) <= 1;
+			// (Whoever is with the last one falls to us as well.)
+			float prize = chance * ((last ? there.Sum(o => o.unitType.shieldCost) : victim.unitType.shieldCost) + (victim.CanAttack() ? LeftAlone : 0));
+			double stake = care * (u.unitType.shieldCost + (u.IsArmy() ? u.location.unitsOnTile.Where(o => o.IsLoadedIn(u)).Sum(o => o.unitType.shieldCost) : 0));
+			if (prize >= stake) {
+				return true;
+			}
+			// The winner goes on to where the last of them stood.
+			Tile to = last ? tile : from;
+			float left = u.movementPoints.remaining - way - (last ? Math.Max(1, TilePath.GetMovementCost(us, from, from.DirectionTo(tile), tile, u.unitType)) : 1);
+			float caught = to.cityAtTile?.owner == us || left > .001f && left > way ? 0 : CaughtAt(s, us, u, to, victim, last ? there.Count(o => o.CanAttack()) : victim.CanAttack() ? 1 : 0);
+			return prize >= stake * (1 - chance + chance * caught);
+		}
+
+		// The chance that a soldier who has beaten that enemy, and so many who
+		// could have struck, doesn't live through the night on the tile.
+		private static float CaughtAt(State s, Player us, MapUnit u, Tile t, MapUnit beaten, int gone) {
+			(int count, float strength, float comes) = Comers(s, us, t, Danger.ForGuns(us), Danger.OfStrangers(us), gone);
+			if (count == 0) {
+				return 0;
+			}
+			// A round won costs the enemy a hit point, one lost costs us one.
+			TileDirection? side = CombatAI.AttackDirection(u, beaten);
+			float hurt = beaten.CompositeHitPoints() * (float)beaten.StrengthVersus(u, CombatRole.Defense, side) / Math.Max(.1f, (float)u.StrengthVersus(beaten, CombatRole.Attack, side));
+			float defence = (float)u.CombatBaseStrength(CombatRole.Defense) * (1 + (float)t.overlayTerrainType.defenseBonus.amount);
+			// (A person who has put him there to be struck won't fail to come.)
+			return (beaten.owner.isHuman ? 1 : comes) * FallTonight(count, strength, [(defence, Math.Max(1, (int)Math.Round(u.CompositeHitPoints() - hurt)))]);
 		}
 
 		// The share of the odds it set out with at which a strike is called off.

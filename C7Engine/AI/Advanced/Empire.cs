@@ -33,6 +33,11 @@ namespace C7Engine.AI.Advanced {
 			return e;
 		}
 
+		// Whether a person plays too, who will find and use the habits that no
+		// computer civ takes advantage of. The rules against those bring nothing
+		// among AIs, and may cost a little; with a person they always hold.
+		public static bool AmongPeople => EngineStorage.gameData.players.Exists(p => p.isHuman && !p.defeated);
+
 		// Works everything out again (after the units have moved, say).
 		public static Empire Refresh(Player player) {
 			cache.Remove(player);

@@ -580,10 +580,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	[InlineData(0, false, 1, 0)]
 	public void TheWorstDefendersGoScouting(int knob, bool person, int warriors, int stay) {
 		AdvancedTuning.Override("WeakScouts=" + knob);
-		foreach (Player p in gameData.players.Where(p => p.isHuman)) {
-			p.isHuman = false;
-		}
-		them.isHuman = person;
+		ThePlayersAreAllAIs(but: person ? them : null);
 		City home = Found(us, Site());
 		foreach (MapUnit u in us.units.ToList()) {
 			u.RemoveFromPlay();
@@ -600,6 +597,12 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		}
 		Assert.Equal(warriors, scouts.Count(u => u.unitType.name == "Warrior"));
 		Assert.Equal(stay, us.units.Count(u => u.unitType.name == "Spearman" && !scouts.Contains(u)));
+	}
+
+	private void ThePlayersAreAllAIs(Player but = null) {
+		foreach (Player p in gameData.players) {
+			p.isHuman = p == but;
+		}
 	}
 
 	// A Warrior is no guard for a town near a rival's: a Spearman comes to
@@ -1064,6 +1067,39 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, !them.units.Contains(stray));
 	}
 
+	// A person puts someone cheap near our town, to have him struck by one of our
+	// best and strike that one in the open then: nobody goes who would be lost for
+	// so little.
+	[Theory]
+	[InlineData("BaitCare=0", "Cavalry", 2, "Warrior", 3, true)]
+	[InlineData("BaitCare=1", "Cavalry", 2, "Warrior", 3, false)]
+	[InlineData("BaitCare=1", "Cavalry", 2, "Warrior", 0, true)]
+	[InlineData("BaitCare=1", "Cavalry", 2, "Artillery", 3, true)]
+	[InlineData("BaitCare=1", "Cavalry", 1, "Warrior", 3, true)]
+	[InlineData("BaitCare=1", "Marine", 1, "Warrior", 3, false)]
+	[InlineData("BaitCare=1", "Marine", 1, "Warrior", 0, true)]
+	[InlineData("", "Cavalry", 2, "Warrior", 3, false)]
+	public async Task NobodyIsLuredOutForLittle(string care, string soldier, int distance, string bait, int behind, bool expected) {
+		AdvancedTuning.Override(care);
+		ThePlayersAreAllAIs(but: care == "" ? them : null);
+		(City ours, City theirs) = AtWarNear(8, 4, "Infantry", 6);
+		SeeAllAbout(ours);
+		bool IsFlat(Tile t) => t.IsLand() && !t.IsImpassable() && t.MovementCost() <= 1 && t.unitsOnTile.Count == 0 && !t.HasCity() && t.neighbors.Values.All(n => n.IsLand() && n.MovementCost() <= 1);
+		Tile at = ours.location.GetTilesWithinRankDistance(3).Where(t => t.DistanceTo(ours.location) == distance && IsFlat(t)).OrderByDescending(t => t.DistanceTo(theirs.location)).First();
+		MapUnit stray = gameData.SpawnUnit(them, Unit(bait), at);
+		if (bait == "Artillery") {
+			// (Someone has to be with it, or it would just be taken along.)
+			gameData.SpawnUnit(them, Unit("Warrior"), at);
+		}
+		Tile back = at.neighbors.Values.Where(t => t.IsLand() && !t.IsImpassable() && t.unitsOnTile.Count == 0).OrderByDescending(t => t.DistanceTo(ours.location)).First();
+		for (int i = 0; i < behind; ++i) {
+			gameData.SpawnUnit(them, Unit("Modern Armor"), back);
+		}
+		Station(ours.location, soldier, 1);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected, !them.units.Contains(stray));
+	}
+
 	// How far soldiers have to walk to where they fight, for the cities to be
 	// picked that make them.
 	[Fact]
@@ -1169,6 +1205,22 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Strengthen(them, 10);
 		gameData.victoryConditions = new() { AllowDominationVictory = true, DominationTerritoryPercent = percent, DominationPopulationPercent = percent };
 		AdvancedTuning.Override("LastBlow=20");
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
+	}
+
+	// Late in the game less of an edge will do: we don't wait for twice their army
+	// until someone else has won.
+	[Theory]
+	[InlineData("LateEdge=0.5", 200, true)]
+	[InlineData("LateEdge=0.5", 240, false)]
+	[InlineData("LateEdge=1", 240, true)]
+	public void LateWarsNeedLessOfAnEdge(string late, int turn, bool tooStrong) {
+		Found(us, Site(), 6);
+		Found(them, Site(), 6);
+		Strengthen(us, 10);
+		Strengthen(them, 10);
+		gameData.turn = turn;
+		AdvancedTuning.Override(late);
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
@@ -1390,13 +1442,16 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 
 	// Siege engines with nothing to do don't pile up in a town by the border
 	// that one or two soldiers hold: those beyond what they can answer for go to
-	// the next town that is safe, at peace too.
+	// the next town that is safe, at peace too. With a person in the game they
+	// always do.
 	[Theory]
-	[InlineData(0, 1, 9)]
-	[InlineData(2, 1, 1)]
-	[InlineData(2, 3, 5)]
-	[InlineData(2, 6, 9)]
-	public async Task SiegeEnginesDontPileUpInAWeakTown(int park, int soldiers, int stay) {
+	[InlineData(0, false, 1, 9)]
+	[InlineData(0, true, 1, 1)]
+	[InlineData(2, false, 1, 1)]
+	[InlineData(2, false, 3, 5)]
+	[InlineData(2, false, 6, 9)]
+	public async Task SiegeEnginesDontPileUpInAWeakTown(int park, bool person, int soldiers, int stay) {
+		ThePlayersAreAllAIs(but: person ? them : null);
 		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
 		City ours = Found(us, home, 5), theirs = FoundAt(them, home, 4, 4);
 		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
