@@ -2843,58 +2843,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(joined, Joined());
 	}
 
-	// Without a road to their capital there is no trade, so our workers lay one,
-	// through land that is nobody's.
-	[Theory]
-	[InlineData(0)]
-	[InlineData(1)]
-	public void ARoadIsLaidToWhoHasIronToSpare(int roads) {
-		Resource iron = FoundIronTraders();
-		Tile home = us.cities[0].location;
-		List<Tile> between = home.GetTilesWithinRankDistance(8).Where(t => t != Tile.NONE && t.IsLand() && t.OwningPlayer() == null).ToList();
-		foreach (Tile t in between) {
-			t.overlays.Remove(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
-		}
-		us.tileKnowledge.AddTilesToKnown(them.cities[0].location);
-		gameData.InvalidateCachedTradeNetwork();
-		Assert.False(gameData.GetTradeNetwork().CapitalsConnected(us, them));
-		Assert.Equal([iron], Broker.WouldSend(gameData, us, them));
-
-		AdvancedTuning.Override("TradeRoutes=" + roads);
-		MapUnit worker = gameData.SpawnUnit(us, Unit("Worker"), home);
-		(Tile tile, Terraform job, _) = WorkerPlanner.Choose(worker, us, [], null).Value;
-		Assert.Equal(roads == 1, between.Contains(tile) && job.Improvement?.key == Tile.TileOverlays.ROAD);
-
-		// In their land too, if that is where it is missing.
-		TerrainImprovement road = gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD);
-		foreach (Tile t in between) {
-			t.overlays.Add(road);
-		}
-		List<Tile> theirs = them.cities[0].location.neighbors.Values.Where(t => t.IsLand()).OrderByDescending(t => t.DistanceTo(home)).ToList();
-		them.cities[0].location.Resource = iron;
-		for (int i = 0; i < theirs.Count; ++i) {
-			theirs[i].Resource = i == 0 ? iron : Resource.NONE;
-			foreach (Tile t in i == 0 ? between.Where(theirs[i].neighbors.ContainsValue) : [theirs[i]]) {
-				t.overlays.Remove(road);
-			}
-		}
-		gameData.InvalidateCachedTradeNetwork();
-		Assert.False(gameData.GetTradeNetwork().CapitalsConnected(us, them));
-		Assert.Equal([iron], Broker.WouldSend(gameData, us, them));
-		++gameData.turn;
-		us.cities[0].location.unitsOnTile.Remove(worker);
-		Tile border = between.Where(t => t.DistanceTo(them.cities[0].location) == 2).MinBy(t => t.DistanceTo(home));
-		(worker.location, worker.movementPoints) = (border, worker.movementPoints);
-		border.unitsOnTile.Add(worker);
-		(tile, job, _) = WorkerPlanner.Choose(worker, us, [], null).Value;
-		Assert.Equal(roads == 1, tile.OwningPlayer() == them && job.Improvement?.key == Tile.TileOverlays.ROAD);
-
-		// Not to those we are about to fight.
-		DeclareWar(us, them, sneakAttack: false, gameData.turn);
-		Assert.Empty(Broker.WouldSend(gameData, us, them));
-		Assert.DoesNotContain(iron, TradeReport.CapitalResources(gameData, us).Keys);
-	}
-
 	// One of the two is far stronger, with everyone else in between; the war
 	// between them began forty turns ago, and neither can reach the other.
 	private void FarOffWar(bool weAreStronger) {

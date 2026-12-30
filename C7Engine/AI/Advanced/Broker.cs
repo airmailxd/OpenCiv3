@@ -887,23 +887,6 @@ namespace C7Engine.AI.Advanced {
 			return false;
 		}
 
-		// What a road or a harbor that joins us to them would bring a turn, by the
-		// resources they would send us.
-		internal static float WorthOfRoute(GameData gameData, Player us, Player them) => WouldSend(gameData, us, them).Sum(r => WorkerPlanner.WorthOfSource(r, us.cities.Count));
-
-		// The iron, horses and the like that they would sell us, that we have none
-		// of and could use, and the luxuries they'd swap for one of ours. None if
-		// we mean to fight them.
-		internal static List<Resource> WouldSend(GameData gameData, Player us, Player them) {
-			if (them == us || !Handles(us, them) || them.defeated || !Civ3War.On(them) || AdvancedTuning.Get(us, SwapKnob) < 1.5 || !TryGetRelationship(us, them, out _) || AtWar(us, them)
-					|| Conquest.IsVictim(us, them) || Conquest.IsNext(us, them)) {
-				return [];
-			}
-			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, us);
-			return TradeOffer.TradableResources(gameData, them, us).Where(r => r.Category == ResourceCategory.STRATEGIC && !has.ContainsKey(r) && Civ3Trades.StrategicValue(gameData, us, r) > 0)
-				.Concat(Spares(gameData, them, us).Take(Spares(gameData, us, them).Count)).ToList();
-		}
-
 		private static Resource Spare(GameData gameData, Player giver, Player receiver) => Spares(gameData, giver, receiver).FirstOrDefault();
 
 		private static List<Resource> Spares(GameData gameData, Player giver, Player receiver) {

@@ -401,7 +401,6 @@ namespace C7Engine.AI.Advanced {
 			new(Conquest.FrontKnob, 1, 1, 0, 1, "whether the soldiers with no target gather where they'd be enough to attack soonest (1), or near most of the enemy's cities (0)"),
 			new(Conquest.WallsKnob, 1, 1, 0, 1, "whether soldiers called together count on other civs' soldiers standing in their way (1)"),
 			new(Conquest.PassFoesKnob, 1, 1, 0, 1, "whether a stack fights its way through the soldiers of those it is to attack before the war has begun (1), or only goes around them (0)"),
-			new(WorkerPlanner.TradeRoutesKnob, 1, .5, 0, 5, "how much a road or a harbor that joins us to a civ which would send us a resource is worth, beside a road to a source of our own"),
 			new(WorkerPlanner.RailNetKnob, 15, 5, 0, 60, "what a turn's work on the railroads that join our cities is worth, in shields (0: they are only laid where the tiles yield more by them)"),
 			new(Conquest.BoldKnob, 1, 1, 0, 1, "whether soldiers leave a city in a group whatever is near, and alone if they'll sleep safely (1), or only for a tile no enemy can reach (0)"),
 			new(Conquest.WalkOnKnob, 1, 1, 0, 1, "whether soldiers called together walk on through the open where nothing can reach them (1), or sleep in the nearest city (0)"),
