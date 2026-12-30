@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using C7Engine;
 using C7Engine.AI;
@@ -8,6 +9,7 @@ using C7Engine.AI.Advanced;
 using C7Engine.AI.UnitAI;
 using C7GameData;
 using C7GameData.AIData;
+using C7GameData.Save;
 using EngineTests.Utils;
 using Xunit;
 using static C7GameData.PlayerRelationship;
@@ -17,12 +19,14 @@ namespace EngineTests.AI;
 // What the Advanced AI plans for itself: its cities' citizens and builds, its
 // guards and settlers, its wars and its deals (see C7Engine/AI/Advanced).
 public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisposable {
+	private readonly SaveGameFixture fixture;
 	private readonly C7GameData.GameData gameData;
 	private readonly Player us;
 	private readonly Player them;
 	private readonly Player third;
 
 	public AdvancedPlannersTest(SaveGameFixture fixture) {
+		this.fixture = fixture;
 		gameData = fixture.saveGame.ToGameData(fixture.behaviors);
 		EngineStorage.InitializeGameDataForTests(gameData);
 		EngineStorage.animationsEnabled = false;
@@ -40,11 +44,24 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		while (EngineStorage.TryDequeueNextMessageToUI(out _)) { }
 	}
 
-	private void SwitchOn() {
-		foreach (string behaviour in AdvancedTuning.BehavioursOn(us)) {
-			AiExperiments.Enable(us, behaviour);
+	private void SwitchOn() => SwitchOn(us);
+
+	private static void SwitchOn(Player player) {
+		foreach (string behaviour in AdvancedTuning.BehavioursOn(player)) {
+			AiExperiments.Enable(player, behaviour);
 		}
 	}
+
+	// The game saved and loaded again, and our civ in it.
+	private (C7GameData.GameData gameData, Player us) Reload() {
+		C7GameData.GameData loaded = SaveGame.FromJSON(SaveGame.FromGameData(gameData).ToCompactJSON()).ToGameData(fixture.behaviors);
+		EngineStorage.InitializeGameDataForTests(loaded);
+		Player player = loaded.players.Single(p => p.id == us.id);
+		SwitchOn(player);
+		return (loaded, player);
+	}
+
+	private static string PlansOf(Player player) => JsonSerializer.Serialize(Conquest.Save(player), new JsonSerializerOptions { IncludeFields = true, Converters = { new IDJsonConverter() } });
 
 	private UnitPrototype Unit(string name) => gameData.unitPrototypes.First(p => p.name == name);
 	private Building Building(string name) => gameData.Buildings.First(b => b.name == name);
@@ -1766,6 +1783,68 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	private static int StepsTo(Dictionary<Tile, int> steps, Tile land) => land.neighbors.Values.Where(steps.ContainsKey).Select(n => steps[n] + 1).DefaultIfEmpty(999).Min();
+
+	// A game saved and loaded again plays its wars on: the same soldiers march
+	// on the same city.
+	[Fact]
+	public async Task TheWarPlansSurviveASave() {
+		(City ours, City theirs) = AtWarNear(6, 3, "Warrior", 2);
+		Station(ours.location, "Swordsman", 10);
+		Station(ours.location, "Catapult", 3);
+		SeeAllAbout(theirs);
+		for (int turn = 0; turn < 16 && !Conquest.Save(us).stacks.Exists(k => k.phase == "March"); ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		SaveConquest before = Conquest.Save(us);
+		SaveConquestStack marching = before.stacks.First(k => k.phase == "March");
+		Assert.NotEmpty(marching.units);
+		Assert.Equal(theirs.id, marching.target);
+		string plans = PlansOf(us);
+		(_, Player loaded) = Reload();
+		Assert.Equal(plans, PlansOf(loaded));
+		Assert.All(marching.units, id => Assert.IsType<WarCampaign.MemberAI>(loaded.units.Single(u => u.id == id).currentAI));
+	}
+
+	// A convoy at sea when the game is saved lands all the same.
+	[Fact]
+	public async Task AConvoyAtSeaSurvivesASave() {
+		(City port, City island) = AtWarOverseas("Warrior");
+		Station(port.location, "Cavalry", 6);
+		Station(port.location, "Transport", 1);
+		for (int turn = 0; turn < 16 && !us.units.Exists(u => u.unitType.name == "Cavalry" && u.IsLoaded()); ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			++gameData.turn;
+		}
+		Assert.Single(Conquest.Save(us).convoys, c => c.sailing);
+		int home = port.location.continent;
+		(C7GameData.GameData later, Player loaded) = Reload();
+		for (int turn = 0; turn < 16 && loaded.units.Exists(u => u.unitType.name == "Cavalry" && u.IsLoaded()); ++turn) {
+			foreach (MapUnit u in loaded.units) {
+				u.movementPoints.reset(u.MaxMovementPoints());
+			}
+			await Conquest.PlayTurn(loaded, later);
+			++later.turn;
+		}
+		Assert.All(loaded.units.Where(u => u.unitType.name == "Cavalry"), u => Assert.False(u.IsLoaded() || u.location.continent == home));
+	}
+
+	// Soldiers at sea whose convoy nobody remembers (a game saved before convoys
+	// were) are brought to a port of ours.
+	[Fact]
+	public async Task SoldiersForgottenAtSeaAreBroughtHome() {
+		(City port, _) = AtWarOverseas("Warrior");
+		Tile sea = gameData.map.tiles.First(t => t.IsWater() && !t.isFreshWater && t.DistanceTo(port.location) == 3 && t.unitsOnTile.Count == 0);
+		MapUnit ship = gameData.SpawnUnit(us, Unit("Transport"), sea);
+		for (int i = 0; i < 4; ++i) {
+			ship.Board(gameData.SpawnUnit(us, Unit("Cavalry"), sea));
+		}
+		for (int turn = 0; turn < 8; ++turn) {
+			await PlayerAI.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.All(us.units.Where(u => u.unitType.name == "Cavalry"), u => Assert.False(u.IsLoaded()));
+	}
 
 	// In wartime a ship spends the night in a port on its way rather than at sea,
 	// where any warship can sink it.

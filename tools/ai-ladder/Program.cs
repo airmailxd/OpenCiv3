@@ -158,6 +158,11 @@ public static class Program {
 			advanced = loaded && civs.Count(p => p.aiType == AiType.Advanced) == 1 ? civs.Find(p => p.aiType == AiType.Advanced) : civs[seed / 2 % civs.Count];
 			foreach (Player p in civs) {
 				p.isHuman = false;
+				// (The Advanced civ is saved as a person's, see WriteSave, and a
+				// person has no war plans.)
+				if (loaded && save.Players.Find(x => x.id == p.id) is SavePlayer saved) {
+					AiSaveState.Restore(p, gameData, saved.ai);
+				}
 				if (!loaded) {
 					p.aiType = p == advanced || Option("field") == "Advanced" ? AiType.Advanced : AiType.Standard;
 				}

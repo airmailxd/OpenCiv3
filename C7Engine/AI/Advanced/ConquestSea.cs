@@ -458,6 +458,7 @@ namespace C7Engine.AI.Advanced {
 			if (MindsWarships(us)) {
 				s.shipyards.Clear();
 			}
+			BringHomeTheLost(s, us);
 			PlanConvoy(s, us, targets);
 			FetchSoldiers(s, us, targets);
 			foreach (Convoy c in s.convoys.ToList()) {
@@ -481,6 +482,25 @@ namespace C7Engine.AI.Advanced {
 					s.homing.Remove(ship);
 					ship.currentAI = null;
 				}
+			}
+		}
+
+		// Soldiers aboard a ship that no convoy counts go to the nearest port. (A
+		// game saved before convoys were doesn't tell where they were bound, and
+		// they never came ashore again.)
+		private static void BringHomeTheLost(State s, Player us) {
+			foreach (MapUnit ship in us.units.Where(u => SeaRoutes.IsTransport(u) && u.currentAI is null or WarCampaign.MemberAI && u.PassengerCount() > 0 && !s.convoys.Exists(c => c.ships.Contains(u))).ToList()) {
+				List<MapUnit> aboard = us.units.Where(u => u.IsLoadedIn(ship)).ToList();
+				if (aboard.Exists(u => u.unitType.isSettler) || HomePort(us, ship)?.cityAtTile is not City home) {
+					continue;
+				}
+				Convoy convoy = new() { target = home, port = home, water = home.location, sailing = true, returning = true, since = Turn };
+				convoy.ships.Add(ship);
+				convoy.units.AddRange(aboard);
+				foreach (MapUnit u in aboard.Append(ship)) {
+					u.currentAI = new WarCampaign.MemberAI();
+				}
+				s.convoys.Add(convoy);
 			}
 		}
 
