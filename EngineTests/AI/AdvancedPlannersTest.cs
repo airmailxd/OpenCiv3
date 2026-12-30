@@ -917,6 +917,23 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.False(town.itemBeingProduced is UnitPrototype { isWorker: true });
 	}
 
+	// Settlers come from a town that has one ready before long.
+	[Theory]
+	[InlineData("SettlerTurns=30", true)]
+	[InlineData("SettlerTurns=5", false)]
+	public void ASlowTownMakesNoSettlers(string turns, bool expected) {
+		City town = Found(us, Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120), 3);
+		us.tileKnowledge.AddTilesToKnown(town.location);
+		foreach (Tile t in town.location.GetTilesWithinRankDistance(8).Where(t => t != Tile.NONE)) {
+			us.tileKnowledge.AddTilesToKnown(t);
+		}
+		Station(town.location, "Spearman", 3);
+		Station(town.location, "Worker", 3);
+		AdvancedTuning.Override(turns);
+		BuildPlanner.PlayTurn(us);
+		Assert.Equal(expected, town.itemBeingProduced is UnitPrototype { isSettler: true });
+	}
+
 	// An Aqueduct also brings the pay of the units a city keeps for free and a
 	// town doesn't, where units cost gold.
 	[Theory]
@@ -1181,6 +1198,53 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, us.units.Count(u => Conquest.ErrandOf(u)?.StartsWith("Muster") == true));
 	}
 
+	// No stack sets out that wouldn't clear the garrison so many times over.
+	[Theory]
+	[InlineData("SendMargin=1.4", true)]
+	[InlineData("SendMargin=6", false)]
+	public async Task AStackSetsOutWithEnough(string margin, bool expected) {
+		(City ours, City _) = AtWarNear(5, 4, "Spearman", 2);
+		Station(ours.location, "Longbowman", 7);
+		AdvancedTuning.Override(margin);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected, Marching("Longbowman") > 0);
+	}
+
+	// Defenders go with it, to take the blows in the field.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(.5)]
+	public async Task DefendersGoWithAStack(double share) {
+		(City ours, City _) = AtWarNear(5, 4, "Warrior", 1);
+		Station(ours.location, "Longbowman", 8);
+		Station(ours.location, "Infantry", 8);
+		AdvancedTuning.Override("EscortShare=" + share.ToString(System.Globalization.CultureInfo.InvariantCulture));
+		await Conquest.PlayTurn(us, gameData);
+		int attackers = Marching("Longbowman");
+		Assert.True(attackers > 3, $"{attackers}");
+		Assert.InRange(Marching("Infantry") - attackers * share, 0, 1.5);
+	}
+
+	// A city of some size that has just been taken is left two guards, whatever
+	// there is to take next.
+	[Theory]
+	[InlineData(5, 2)]
+	[InlineData(20, 1)]
+	public async Task ACapturedCityIsLeftTwoGuards(int from, int guards) {
+		(City ours, City theirs) = AtWarNear(3, 8, "Warrior", 1);
+		City next = Found(them, theirs.location.GetTilesWithinRankDistance(4).First(t => t.DistanceTo(theirs.location) is >= 3 && t.DistanceTo(ours.location) >= 5 && IsOpenLand(t) && t.IsAllowCities() && t.continent == theirs.location.continent), 2);
+		us.tileKnowledge.AddTilesToKnown(next.location);
+		Station(ours.location, "Longbowman", 8);
+		AdvancedTuning.Override("SecondGuard=" + from);
+		for (int turn = 0; turn < 12 && theirs.owner == them; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.Equal(us, theirs.owner);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(guards, theirs.location.unitsOnTile.Count(u => u.currentAI is DefenderAI));
+	}
+
 	// Those who have taken a town go straight on to the next the same turn, if
 	// they are enough together, rather than gather anew.
 	[Theory]
@@ -1401,6 +1465,25 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		gameData.turn = 200;
 		AdvancedTuning.Override("BuildUp=0,WarByArmy=" + byArmy);
 		Empire.Refresh(us);
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
+	}
+
+	// Of a civ with most of its cities overseas only a part of its army is in the
+	// way of a war on our own landmass.
+	[Theory]
+	[InlineData("FarArmy=1", true)]
+	[InlineData("FarArmy=0.25", false)]
+	public void AnArmyOverseasCountsForLess(string far, bool tooStrong) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, 6);
+		FoundAt(them, home, 5, 4);
+		for (int i = 0; i < 2; ++i) {
+			Found(them, gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities() && t.continent != home.continent), 4);
+		}
+		Strengthen(us, 12);
+		Strengthen(them, 10);
+		gameData.turn = 200;
+		AdvancedTuning.Override("BuildUp=0," + far);
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
@@ -2824,6 +2907,18 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		AdvancedTuning.Override("SellLuxuries=0,HireByRisk=" + byRisk);
 		int price = Assert.NotNull(Broker.PriceOf(gameData, us, them, third));
 		Assert.True(price > 50, $"{price}");
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(expected, Broker.Allied(gameData, us, them));
+	}
+
+	// Nor one with next to no army.
+	[Theory]
+	[InlineData("Insure=0.5", true)]
+	[InlineData("Insure=100", false)]
+	public void OnlyANeighbourWithAnArmyIsPaid(string least, bool expected) {
+		ADangerousNeighbour();
+		DeclareWar(us, third, false, gameData.turn);
+		AdvancedTuning.Override("SellLuxuries=0," + least);
 		Broker.PlayTurn(us, gameData);
 		Assert.Equal(expected, Broker.Allied(gameData, us, them));
 	}
