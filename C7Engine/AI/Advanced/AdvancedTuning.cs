@@ -491,7 +491,7 @@ namespace C7Engine.AI.Advanced {
 			new(Broker.CreditKnob, 1, 1, 0, 1,
 				"broker: 1: techs are bought and sold for gold per turn too, whoever has broken a deal."),
 			new(Conquest.FreeArmyKnob, 0, .2, 0, 3,
-				"Conquest: what a shield for an attacker is worth from the industrial era on while there is nobody to arm against, as long as it costs no pay; 0: only one for every four cities is wanted then."),
+				"Conquest: what a shield for an attacker is worth from the industrial era on while there is nobody to arm against, as many as the government keeps for free and ArmyShare pays for; 0: only one for every four cities is wanted then."),
 			new(Conquest.LongViewKnob, 0, 10, 0, 150, "Conquest: the turns ahead the cities plan their buildings for while no war for anyone's cities is on or near, and soldiers count only for what they cost; 0: as at other times."),
 			new(BuildPlanner.LateHorizonKnob, 35, 15, 15, 150,
 				"planned-builds: PlanHorizon from turn 150 on (between turns 100 and 150 it goes from one to the other)."),

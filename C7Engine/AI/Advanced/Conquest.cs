@@ -637,19 +637,21 @@ namespace C7Engine.AI.Advanced {
 		public const string FreeArmyKnob = "FreeArmy";
 
 		// The soldiers to have with nobody to arm against: an attacker for every
-		// four cities, and from the industrial era on as many more as cost no
-		// pay, if the knob says what a shield for them is worth. (On one of the
-		// ladder's maps a neighbour with three times our army kept us from arming
-		// for a hundred turns, though our cities made more than its own: two
-		// thirds of that went into Wealth in the end, and places for 150 to 230
-		// more units stood empty. The empires that lost on the sixth rung put a
-		// sixth to a third of all their shields into Wealth from turn 260 on, the
-		// others next to nothing; measured with tools/ai-ladder.)
+		// four cities, and from the industrial era on as many more as we can keep
+		// at peace, if the knob says what a shield for them is worth. (On one of
+		// the ladder's maps a neighbour with three times our army kept us from
+		// arming for a hundred turns, though our cities made more than its own:
+		// two thirds of that went into Wealth in the end, and places for 150 to
+		// 230 more units stood empty. On another fifteen towns made 400 shields a
+		// turn beside an army ten times ours, wanted three attackers, and fell in
+		// ten turns. The empires that lost on the sixth rung put a sixth to a
+		// third of all their shields into Wealth from turn 260 on, the others next
+		// to nothing; measured with tools/ai-ladder.)
 		private static WarPlanner.Needs AtRest(Empire empire, WarPlanner.Urgency urgency) {
-			int attackers = empire.atWar ? 4 + empire.cities.Count / 3 : empire.cities.Count / 4, places = empire.Support.free - empire.Support.total;
+			int attackers = empire.atWar ? 4 + empire.cities.Count / 3 : empire.cities.Count / 4;
 			float worth = (float)AdvancedTuning.Get(empire.player, FreeArmyKnob);
-			return worth > 0 && places > 0 && empire.attackers >= attackers && empire.player.EraIndex() >= 2
-				? new WarPlanner.Needs(urgency, empire.attackers + places, 0, 0, worth)
+			return worth > 0 && empire.attackers >= attackers && empire.player.EraIndex() >= 2 && BuildPlanner.MoreAtPeace(empire) is int more and > 0
+				? new WarPlanner.Needs(urgency, empire.attackers + more, 0, 0, worth)
 				: new WarPlanner.Needs(urgency, attackers, 0, 0, empire.atWar ? 1.4f : .8f);
 		}
 

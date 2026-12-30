@@ -813,21 +813,27 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(tuning == "KeepUp=0.6,FreeGuards=3", Garrisons.WallsWorth(empire[ours]) > 0);
 	}
 
-	// With nobody to attack, the places for soldiers who cost no pay are filled
-	// from the industrial era on.
+	// With nobody to attack, soldiers are made all the same from the industrial
+	// era on: as many as cost no pay, and as some of our trade pays for.
 	[Theory]
 	[InlineData("0.8", "ERAS_Industrial_Age", 10, 10)]
 	[InlineData("0.8", "ERAS_Industrial_Age", 0, 0)]
 	[InlineData("0.8", "ERAS_Middle_Ages", 10, 0)]
 	[InlineData("0", "ERAS_Industrial_Age", 10, 0)]
-	public void SoldiersWhoCostNoPayAreWelcomeAtPeace(string freeArmy, string era, int places, int expected) {
+	// Half of all our trade.
+	[InlineData("0.8,ArmyShare=0.5", "ERAS_Industrial_Age", 0, -1)]
+	public void WithNobodyToAttackThereIsAnArmyAllTheSame(string freeArmy, string era, int places, int expected) {
 		City city = TownOfSix(false);
 		us.eraCivilopediaName = era;
 		(int kept, int free, _) = us.TotalUnitsAllowedUnitsAndSupportCostRaw();
 		us.government.freeUnitsPerTown += kept - free + places;
-		AdvancedTuning.Override("FreeArmy=" + freeArmy);
+		AdvancedTuning.Override("ArmyShare=0,FreeArmy=" + freeArmy);
 		Empire empire = Empire.Refresh(us);
 		Assert.Equal(places, empire.Support.free - empire.Support.total);
+		if (expected < 0) {
+			expected = empire[city].commerce / 2 / us.government.unitCost;
+			Assert.True(expected > 0);
+		}
 		Assert.Equal(expected, Math.Max(0, Conquest.NeedsOf(empire).attackers - empire.attackers));
 		UnitPrototype archer = Unit("Archer");
 		Assert.Equal(expected > 0, new BuildPlanner.Plan(empire).Rate(empire[city], [archer]).Single().score > 0);

@@ -60,6 +60,8 @@ namespace C7Engine.AI.Advanced {
 
 		// How many more soldiers we could keep in a war.
 		public static int MoreSoldiers(Player player) => Math.Max(0, Plan.Affordable(Empire.Of(player), WarArmyShareKnob));
+		// And at peace.
+		public static int MoreAtPeace(Empire empire) => Plan.Affordable(empire, ArmyShareKnob);
 
 		public const string LateHorizonKnob = "LateHorizon";
 		public const string ScienceWorthKnob = "ScienceWorth";
