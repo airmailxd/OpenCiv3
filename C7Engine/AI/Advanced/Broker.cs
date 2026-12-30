@@ -306,7 +306,8 @@ namespace C7Engine.AI.Advanced {
 		// ladder's games two thirds of the towns we lost to attackers went to
 		// former allies, most of them when we had no enemy left. So we pick a
 		// quarrel with a civ far away, or a weak one, that nobody is bound to
-		// protect, if the neighbours we can hire against it are worth that.
+		// protect, if the neighbours we can hire against it are worth that:
+		// rather one that they can't get at either.
 		private static Player PickFoe(GameData gameData, Player us, List<(Player them, int worth)> wanted, Purse purse) {
 			foreach ((Player them, int _) in wanted) {
 				if (!Pacts.HasEmbassyEitherWay(us, them)) {
@@ -334,7 +335,7 @@ namespace C7Engine.AI.Advanced {
 				double gain = -CostOfFeud * Math.Clamp(Strength(foe), .5, 2) * (Distance(us, foe) > NearDistance ? 1 : 2) - TechsAhead * foe.knownTechs.Count(t => !us.knownTechs.Contains(t)) - SentBy(gameData, us, foe);
 				foreach ((Player them, int worth) in wanted) {
 					if (them != foe && PriceOf(gameData, us, them, foe, foretold: true) is int price && price < worth) {
-						gain += worth - price;
+						gain += Math.Max(0, worth - price - Fattens(them, foe));
 					}
 				}
 				if (gain > most) {
@@ -357,6 +358,21 @@ namespace C7Engine.AI.Advanced {
 			log.Information("{Player} goes to war with {Foe} far away, to hire {Others} against it: worth {Gain:0} gold", us, best, string.Join(", ", wanted.Select(x => $"{x.them.civilization?.name} ({x.worth} gold)")), most);
 			return best;
 		}
+
+		// How many towns a civ may take from one far weaker beside it while an
+		// alliance lasts, and what each costs us, in gold: it'll be the stronger
+		// when it turns on us.
+		private const float TownsToTake = 3, RivalsTown = 200;
+
+		// What it costs us that the one we hire gets towns of the other's. (In
+		// 96 of the ladder's games the biggest of our rivals weren't held up by
+		// their wars: with every enemy more they had .9 towns more twenty turns
+		// later. Overseas they take next to nothing.)
+		private static double Fattens(Player them, Player foe) => Distance(them, foe) is int distance and < FarFrom
+			? TownsToTake * RivalsTown * Math.Clamp(1 - foe.CalculateMilitaryStrength() / Math.Max(1.0, them.CalculateMilitaryStrength()), 0, 1) * (1 - distance / (double)FarFrom) : 0;
+
+		// How far off it is out of its reach.
+		private const int FarFrom = 30;
 
 		// For gold, if they have any.
 		private static bool Introduce(GameData gameData, Player us, Player them, Player third) => new[] { 2 * TradeOffer.ContactGold, TradeOffer.ContactGold, 0 }

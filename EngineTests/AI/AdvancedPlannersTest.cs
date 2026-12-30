@@ -2627,15 +2627,15 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// Neighbours that may attack us
 
 	// On Deity, a strong Standard AI with its town six tiles from ours, a weaker
-	// one further off, and one more near the strong one, if so wanted. All know
-	// each other and all techs, and there are no others.
-	private Player ADangerousNeighbour(bool another = false) {
+	// one far off and, if so wanted, another as strong as that so many tiles
+	// from the first. All know each other and all techs, and there are no more.
+	private Player ADangerousNeighbour(int another = 0) {
 		gameData.gameDifficulty = gameData.difficulties.First(d => d.Name == "Deity");
 		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
 		List<City> towns = [Found(us, home, 4), FoundAt(them, home, 6, 4), Found(third, Site(t => t.DistanceTo(home) > 28), 4)];
-		Player fourth = another ? gameData.players.First(p => !p.isHuman && !p.IsIndependent && p != us && p != them && p != third) : null;
-		if (another) {
-			towns.Add(Found(fourth, towns[1].location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(towns[1].location) == 5 && t.DistanceTo(home) > 6
+		Player fourth = another == 0 ? null : gameData.players.First(p => !p.isHuman && !p.IsIndependent && p != us && p != them && p != third);
+		if (fourth != null) {
+			towns.Add(Found(fourth, towns[1].location.GetTilesWithinRankDistance(another).First(t => t.DistanceTo(towns[1].location) == another && t.DistanceTo(home) > Math.Min(20, another + 1)
 				&& IsOpenLand(t) && t.IsAllowCities() && t.continent == home.continent), 4));
 		}
 		foreach (MapUnit u in gameData.players.Where(p => !p.IsIndependent).SelectMany(p => p.units).ToList()) {
@@ -2651,7 +2651,9 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			town.owner.gold = 500;
 		}
 		Muster(towns[1], "Swordsman", 20);
-		Muster(towns[2], "Swordsman", 3);
+		foreach (City town in towns.Skip(2)) {
+			Muster(town, "Swordsman", 3);
+		}
 		us.gold = 3000;
 		gameData.turn = 200;
 		return fourth;
@@ -2689,7 +2691,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// A pact with anybody makes us a worse victim than others.
 	[Fact]
 	public void APactWithAnyoneSparesUsAttacks() {
-		Player fourth = ADangerousNeighbour(another: true);
+		Player fourth = ADangerousNeighbour(another: 5);
 		Menace menace = new(us, gameData);
 		double now = menace.Loss(), then = menace.Loss(third);
 		Assert.True(now > 0 && then < .8 * now, $"{now}, {then}");
@@ -2708,7 +2710,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	[InlineData(9, false)]
 	[InlineData(19, true)]
 	public void APeaceTreatyCoversUsAsWell(int turns, bool saves) {
-		Player fourth = ADangerousNeighbour(another: true);
+		Player fourth = ADangerousNeighbour(another: 5);
 		DeclareWar(fourth, us, false, gameData.turn);
 		SignPeaceAfterWar(us, fourth, gameData);
 		gameData.turn += turns;
@@ -2761,6 +2763,22 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			AdvancedTuning.Override("FarFoe=0");
 			Assert.True(WarPlanner.IsAtWar(us));
 		}
+	}
+
+	// Of two civs far off it is the one the neighbour is less likely to conquer.
+	[Fact]
+	public void TheOneFarOffIsOutOfTheNeighboursReach() {
+		Player fourth = ADangerousNeighbour(another: 16);
+		int DistanceTo(Player p) => p.cities[0].location.DistanceTo(them.cities[0].location);
+		Assert.True(DistanceTo(third) > DistanceTo(fourth) + 5, $"{DistanceTo(third)}, {DistanceTo(fourth)}");
+		// (That is a little weaker, and so would do us less harm.)
+		foreach (MapUnit u in fourth.units.Where(u => u.unitType.name == "Swordsman").Skip(1).ToList()) {
+			u.RemoveFromPlay();
+		}
+		AdvancedTuning.Override("FarFoe=1");
+		Broker.PlayTurn(us, gameData);
+		Assert.True(AtWar(us, third) && AtWar(them, third));
+		Assert.False(AtWar(us, fourth));
 	}
 
 	// A neighbour that hasn't met the civ far off is introduced to it.
