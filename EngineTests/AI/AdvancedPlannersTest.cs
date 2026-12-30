@@ -322,37 +322,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Contains(Next(), ResearchPlanner.WayToRule(us, gameData, new ResearchPlanner.Values(us, gameData)).Append(ResearchPlanner.Gift(us, gameData)));
 	}
 
-	// The free tech for the first to learn Philosophy is to be The Republic, not
-	// the cheap Code of Laws that one needs: we learn that before Philosophy.
-	[Fact]
-	public void TheFreeTechIsToBeTheGovernment() {
-		Tech Named(string name) => gameData.techs.First(t => t.Name == name);
-		Tech Next() => ResearchPlanner.Choose(us, gameData, us.GetAvailableTechsToResearch(gameData.techs).ToList());
-		Found(us, Site(), 3);
-		Govern("Despotism");
-		foreach (Player p in gameData.players) {
-			p.knownTechs.Remove(Named("Philosophy").id);
-		}
-		us.knownTechs.Clear();
-		us.knownTechs.UnionWith([Named("Alphabet").id, Named("Writing").id]);
-		gameData.turn = 10;
-		AdvancedTuning.Override("RulePrize=0,GranaryTech=0");
-		Assert.Equal("Philosophy", Next().Name);
-		AdvancedTuning.Override("RulePrize=1,GranaryTech=0");
-		Assert.Equal("Code of Laws", Next().Name);
-		us.knownTechs.Add(Named("Code of Laws").id);
-		Assert.Equal("Philosophy", Next().Name);
-		us.knownTechs.Add(Named("Philosophy").id);
-		us.freeTechsRemaining = 1;
-		Assert.Equal("The Republic", Next().Name);
-		// With so little time left that another civ would be the first, the
-		// cheap one is better than none.
-		us.freeTechsRemaining = 0;
-		us.knownTechs.ExceptWith([Named("Philosophy").id, Named("Code of Laws").id]);
-		gameData.turn = 50;
-		Assert.Equal("Philosophy", Next().Name);
-	}
-
 	// And gold and trade go to science.
 	[Fact]
 	public void TheRaceForABetterGovernmentTakesTheWholeTreasury() {
@@ -1449,10 +1418,9 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// Whether a civ is one to pick a war with depends on its army beside ours,
 	// not on how big it is.
 	[Theory]
-	[InlineData(1, 30, 1, false)]
-	[InlineData(1, 4, 12, true)]
-	[InlineData(0, 4, 12, false)]
-	public void TheArmiesDecideWhomWeFight(int byArmy, int soldiers, int citizens, bool tooStrong) {
+	[InlineData(30, 1, false)]
+	[InlineData(4, 12, true)]
+	public void TheArmiesDecideWhomWeFight(int soldiers, int citizens, bool tooStrong) {
 		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
 		Found(us, home, citizens);
 		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
@@ -1463,7 +1431,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Strengthen(us, soldiers);
 		Strengthen(them, 10);
 		gameData.turn = 200;
-		AdvancedTuning.Override("BuildUp=0,WarByArmy=" + byArmy);
+		AdvancedTuning.Override("BuildUp=0");
 		Empire.Refresh(us);
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
@@ -1484,83 +1452,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Strengthen(them, 10);
 		gameData.turn = 200;
 		AdvancedTuning.Override("BuildUp=0," + far);
-		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
-	}
-
-	// With nobody left we are a match for, the army is built up all the same,
-	// against the one we'll have to face in the end.
-	[Theory]
-	[InlineData(0, false)]
-	[InlineData(100, true)]
-	public async Task TheArmyIsBuiltUpAgainstTheLastStrongRival(int from, bool expected) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
-		Found(us, home, 6);
-		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
-		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
-		Strengthen(them, 60);
-		gameData.turn = 250;
-		AdvancedTuning.Override("ArmsRace=" + from);
-		await Conquest.PlayTurn(us, gameData);
-		Assert.False(Conquest.IsVictim(us, them));
-		Assert.Equal(expected, Conquest.IsNext(us, them));
-		Assert.Equal(expected ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace, Conquest.NeedsOf(Empire.Refresh(us)).urgency);
-	}
-
-	// The one of them that is at war with us comes first. And while all are too
-	// strong for long yet, soldiers may be worth less than what will make more.
-	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public async Task TheStrongRivalAtWarWithUsComesFirst(bool second) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
-		Found(us, home, 6);
-		foreach (Player p in new[] { them, third }) {
-			us.tileKnowledge.AddTilesToKnown(FoundAt(p, home, 5, 4).location);
-			Strengthen(p, 60);
-		}
-		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
-		gameData.turn = 250;
-		AdvancedTuning.Override("ArmsRace=100");
-		await Conquest.PlayTurn(us, gameData);
-		float worth = Conquest.NeedsOf(Empire.Refresh(us)).worth;
-		AdvancedTuning.Override("ArmsRace=100,FarArms=0.5");
-		Assert.Equal(worth / 2, Conquest.NeedsOf(Empire.Of(us)).worth, .001);
-
-		Player enemy = second ? third : them;
-		DeclareWar(enemy, us, false, gameData.turn);
-		++gameData.turn;
-		await Conquest.PlayTurn(us, gameData);
-		Assert.True(Conquest.IsNext(us, enemy));
-		Assert.Equal(worth, Conquest.NeedsOf(Empire.Refresh(us)).worth, .001);
-	}
-
-	// A few cities short of a domination victory, less of an edge will do.
-	[Theory]
-	[InlineData(66, true)]
-	[InlineData(1, false)]
-	public void TheLastBlowNeedsLessOfAnEdge(int percent, bool tooStrong) {
-		Found(us, Site(), 6);
-		Found(them, Site(), 6);
-		Strengthen(us, 10);
-		Strengthen(them, 10);
-		gameData.victoryConditions = new() { AllowDominationVictory = true, DominationTerritoryPercent = percent, DominationPopulationPercent = percent };
-		AdvancedTuning.Override("LastBlow=20");
-		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
-	}
-
-	// Late in the game less of an edge will do: we don't wait for twice their army
-	// until someone else has won.
-	[Theory]
-	[InlineData("LateEdge=0.5", 200, true)]
-	[InlineData("LateEdge=0.5", 240, false)]
-	[InlineData("LateEdge=1", 240, true)]
-	public void LateWarsNeedLessOfAnEdge(string late, int turn, bool tooStrong) {
-		Found(us, Site(), 6);
-		Found(them, Site(), 6);
-		Strengthen(us, 10);
-		Strengthen(them, 10);
-		gameData.turn = turn;
-		AdvancedTuning.Override(late);
 		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
@@ -2601,41 +2492,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.DoesNotContain(iron, TradeReport.CapitalResources(gameData, us).Keys);
 	}
 
-	// A luxury we have twice goes to who lacks it, for the gold it has.
-	[Theory]
-	[InlineData(0)]
-	[InlineData(1)]
-	public void ASpareLuxuryIsSoldForGold(int sells) {
-		(Resource luxury, City theirs) = FoundLuxuryTraders();
-		us.gold = 0;
-		them.gold = 500;
-		them.knownTechs.Clear();
-		them.knownTechs.UnionWith(us.knownTechs);
-		AdvancedTuning.Override("SellLuxuries=" + sells);
-		Broker.PlayTurn(us, gameData);
-		Assert.Equal(sells == 1, theirs.GetLuxuries(gameData).ContainsKey(luxury));
-		Assert.Equal(sells == 1, us.gold > 0);
-		Assert.Contains(luxury, us.cities[0].GetLuxuries(gameData).Keys);
-	}
-
-	// Or pays part of the price of a tech.
-	[Fact]
-	public void ASpareLuxuryPaysForATech() {
-		(Resource luxury, City theirs) = FoundLuxuryTraders();
-		Tech tech = us.GetAvailableTechsToResearch(gameData.techs).OrderBy(t => gameData.TechCostFor(t, us)).First();
-		them.knownTechs.Clear();
-		them.knownTechs.UnionWith(us.knownTechs);
-		them.knownTechs.Add(tech.id);
-		them.gold = 0;
-		int price = gameData.TechCostFor(tech, us);
-		us.gold = price + 50;
-		AdvancedTuning.Override("SellLuxuries=1");
-		Broker.PlayTurn(us, gameData);
-		Assert.Contains(tech.id, us.knownTechs);
-		Assert.Contains(luxury, theirs.GetLuxuries(gameData).Keys);
-		Assert.True(us.gold > 50, $"{us.gold} gold left, the tech cost {price}");
-	}
-
 	// One of the two is far stronger, with everyone else in between; the war
 	// between them began forty turns ago, and neither can reach the other.
 	private void FarOffWar(bool weAreStronger) {
@@ -2700,7 +2556,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		gameData.SpawnUnit(them, Unit("Spearman"), theirs.location);
 		MapUnit worker = gameData.SpawnUnit(them, Unit("Worker"), theirs.location);
 		us.gold = 400;
-		AdvancedTuning.Override("SellLuxuries=0,BuyWorkers=" + buys);
+		AdvancedTuning.Override("BuyWorkers=" + buys);
 		Broker.PlayTurn(us, gameData);
 		Assert.Equal(buys == 1 ? 1 : 0, us.units.Count(u => u.unitType.isWorker));
 		Assert.Equal(buys == 1, !them.units.Contains(worker));
@@ -2947,7 +2803,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		us.gold = gold;
 		third.isHuman = person;
 		double now = new Menace(us, gameData).LossTo(them);
-		AdvancedTuning.Override("SellLuxuries=0,FarFoe=" + far);
+		AdvancedTuning.Override("FarFoe=" + far);
 		Broker.PlayTurn(us, gameData);
 		Assert.Equal(expected, AtWar(us, third));
 		Assert.Equal(expected, AtWar(them, third));
@@ -3020,7 +2876,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			Pacts.SignMutualProtectionPact(gameData, us, them);
 		}
 		DeclareWar(us, third, false, gameData.turn);
-		AdvancedTuning.Override("SellLuxuries=0,HireByRisk=" + byRisk);
+		AdvancedTuning.Override("HireByRisk=" + byRisk);
 		int price = Assert.NotNull(Broker.PriceOf(gameData, us, them, third));
 		Assert.True(price > 50, $"{price}");
 		Broker.PlayTurn(us, gameData);
@@ -3034,7 +2890,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	public void OnlyANeighbourWithAnArmyIsPaid(string least, bool expected) {
 		ADangerousNeighbour();
 		DeclareWar(us, third, false, gameData.turn);
-		AdvancedTuning.Override("SellLuxuries=0," + least);
+		AdvancedTuning.Override(least);
 		Broker.PlayTurn(us, gameData);
 		Assert.Equal(expected, Broker.Allied(gameData, us, them));
 	}

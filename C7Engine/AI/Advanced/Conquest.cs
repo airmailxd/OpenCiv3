@@ -56,7 +56,6 @@ namespace C7Engine.AI.Advanced {
 		public const string AllOutKnob = "AllOut";
 		public const string HoldKnob = "HoldOdds";
 		public const string GiveUpKnob = "GiveUpTurns";
-		public const string WeakPreyKnob = "WeakPrey";
 		public const string NearPreyKnob = "NearPrey";
 		public const string EarlyArmyKnob = "EarlyArmy";
 		public const string FrontKnob = "Front";
@@ -69,16 +68,13 @@ namespace C7Engine.AI.Advanced {
 		public const string GunShareKnob = "GunShare";
 		public const string GunlessKnob = "Gunless";
 		public const string GunsAlongKnob = "GunsAlong";
-		public const string ResolveKnob = "Resolve";
-		public const string ForceCareKnob = "ForceCare";
 		public const string BuyPeaceKnob = "BuyPeace";
-		public const string EdgeKnob = "LeastEdge";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
 
 		// The turns for which a civ is left alone when a war is given up.
-		private const int BarTurns = 30;
+		private const int BarTurns = 12;
 		// Or if over so many it costs us more cities than it brings.
 		private const int BalanceTurns = 20;
 		// The share of its hit points a unit needs to set out.
@@ -153,8 +149,6 @@ namespace C7Engine.AI.Advanced {
 			// The civ to conquer after those we fight now, if that is soon (see
 			// LookAhead).
 			public Player next;
-			// Whether that is one we can't be strong enough for soon.
-			public bool nextIsFar;
 			// All those we could take on then (see KeepsFree).
 			public readonly List<Player> prey = new();
 			// The landmass the army keeps to, as of this turn, or -1 (see KeptTo),
@@ -162,10 +156,6 @@ namespace C7Engine.AI.Advanced {
 			public int keptTurn = -99, keptTo = -1, shutIn;
 			// The one the cities make soldiers against (see Foes).
 			public Player arming;
-			// The cities we lack for a domination victory, as of this turn (see
-			// CitiesToDominate).
-			public int shareTurn = -99;
-			public float citiesToDominate;
 			// The gold for peace, as reckoned this turn (see PeaceFund).
 			public int fundTurn = -1;
 			public (int asked, int fund) fund;
@@ -593,7 +583,7 @@ namespace C7Engine.AI.Advanced {
 				.Select(x => x.city).Take(Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget))).ToList();
 			// And of those overseas, if we mean to sail.
 			int more = Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget)) - next.Count;
-			if (more > 0 && Sails(us) && (s.convoys.Count > 0 || s.stacks.Count > 0 || foes.Exists(p => IsOverseas(us, p))) && BestShip(s, us) != null) {
+			if (more > 0 && Sails(us) && (s.convoys.Count > 0 || s.stacks.Count > 0) && BestShip(s, us) != null) {
 				HashSet<int> reached = SeaRoutes.ReachableLandmasses(us), ours = us.cities.Select(c => c.location.continent).ToHashSet();
 				next.AddRange(EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).SelectMany(p => p.cities)
 					.Where(c => !ours.Contains(c.location.continent) && reached.Contains(c.location.continent) && AIFogOfWar.KnowsTile(us, c.location))
@@ -611,7 +601,7 @@ namespace C7Engine.AI.Advanced {
 			float size = (float)AdvancedTuning.Get(us, ArmySizeKnob), gunShare = (float)AdvancedTuning.Get(us, GunShareKnob);
 			int fighters = Math.Max(6, (int)Math.Ceiling(size * attackers));
 			// And enough to be clearly stronger than each of them.
-			if (attacker != null && ByArmy(us)) {
+			if (attacker != null) {
 				float missing = foes.Max(p => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * 1.15f * MightOf(us, p)) - us.CalculateMilitaryStrength();
 				fighters = Math.Max(fighters, us.units.Count(IsFighter) + (int)Math.Ceiling(missing / StrengthOf(attacker)));
 			}
@@ -623,9 +613,7 @@ namespace C7Engine.AI.Advanced {
 				guns = Math.Max(guns, Math.Clamp(cities / 3, LeastBattery, MostBattery)) + us.units.Count(u => IsGun(u) && u.unitType.bombardRange < 2);
 			}
 			int escorts = empire.turn < 80 ? 1 : 1 + (int)((fighters + guns) * EscortShare(us));
-			// (A war that is long in coming leaves time to build Factories first.)
-			float patient = s.nextIsFar && !empire.atWar && foes.TrueForAll(p => p == s.next) ? (float)AdvancedTuning.Get(us, FarArmsKnob) : 1;
-			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn) * patient);
+			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
 		}
 
 		private const int LeastBattery = 8, MostBattery = 24;
@@ -674,10 +662,9 @@ namespace C7Engine.AI.Advanced {
 					w.lastGain = w.since = Turn;
 				}
 				bool peaceMade = w.atWar && !atWar;
-				bool stuck = atWar && (Resolute(us) ? IsHopeless(us, w)
-					: Turn - w.lastGain > AdvancedTuning.Get(us, GiveUpKnob) || w.losses.Count(x => Turn - x.turn < BalanceTurns) >= w.gains.Count(x => Turn - x.turn < BalanceTurns) + 3);
+				bool stuck = atWar && IsHopeless(us, w);
 				if (peaceMade || stuck) {
-					s.barredUntil[w.enemy] = Turn + (Resolute(us) ? ShortBar : peaceMade ? 20 : BarTurns);
+					s.barredUntil[w.enemy] = Turn + BarTurns;
 				}
 				bool marching = s.stacks.Exists(k => k.enemy == w.enemy && k.phase is Phase.March or Phase.Siege) || s.convoys.Exists(c => c.enemy == w.enemy);
 				// (What it has left may be too far, or behind the land of others.)
@@ -697,10 +684,10 @@ namespace C7Engine.AI.Advanced {
 					Dissolve(s, k);
 				}
 			}
-			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
+			UnitPrototype attacker = Arms(us).attacker;
 			WatchArmies(s, us);
 			CountShutIn(s, us, gameData, attacker);
-			LookAhead(s, us, gameData, attacker, gun);
+			LookAhead(s, us, gameData, attacker);
 			bool enough = s.wars.Count(w => KeepsBusy(us, w)) >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob)));
 			if (Turn < (int)AdvancedTuning.Get(us, FirstWarKnob) || s.wars.Count >= MaxWars || enough || (s.wars.Count > 0 && s.idle < IdleTurns)) {
 				return;
@@ -711,12 +698,12 @@ namespace C7Engine.AI.Advanced {
 				if (p == us || p.IsIndependent || p.defeated || p.cities.Count == 0 || s.WarOn(p) != null || !MayFight(us, p)
 						|| (s.barredUntil.TryGetValue(p, out int until) && Turn < until) || OutOfReach(s, us, p, attacker)) {
 					if (p != us && !p.IsIndependent && !p.defeated && s.WarOn(p) == null) {
-						log.Debug("{Player} passes over {Other}: {Why}", us, p, !MayFight(us, p) ? WhyNoFight(us, p) : OutOfReach(s, us, p, attacker) ? $"too strong ({Edge(us, p):0.00}, army {Force(us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)"
+						log.Debug("{Player} passes over {Other}: {Why}", us, p, !MayFight(us, p) ? WhyNoFight(us, p) : OutOfReach(s, us, p, attacker) ? $"too strong (army {Force(us, p):0.00}, {TurnsToArm(s, us, p, attacker):0} turns to arm)"
 							: $"left alone until {s.barredUntil.GetValueOrDefault(p)}");
 					}
 					continue;
 				}
-				float score = VictimScore(s, us, p, attacker, gun) * (p == before ? 1.3f : 1) * (AtWar(us, p) ? 1.6f : 1);
+				float score = CitiesToWin(s, us, p, attacker) * (p == before ? 1.3f : 1) * (AtWar(us, p) ? 1.6f : 1);
 				log.Debug("{Player} rates {Other} {Score:0.000}, {Count} cities in reach, {Near:0.0} turns from us, army {Force:0.00}, {Turns:0} turns to arm", us, p, score, Within(us, p).Count,
 					Within(us, p).Select(c => Distance(us, c)).DefaultIfEmpty(99).Min(), Force(us, p), TurnsToArm(s, us, p, attacker));
 				if (score > bestScore) {
@@ -745,12 +732,6 @@ namespace C7Engine.AI.Advanced {
 			s.shutIn = open ? 0 : s.shutIn + 1;
 		}
 
-		// Whether a war goes on while it can be won, and the next one is made
-		// ready before it ends (see IsHopeless and LookAhead).
-		private static bool Resolute(Player us) => AdvancedTuning.Get(us, ResolveKnob) >= .5;
-
-		// The turns for which a civ is left alone then.
-		private const int ShortBar = 12;
 		// The turns a war is given before the cities lost in it are weighed:
 		// the enemy's soldiers come all at once in the first.
 		private const int FirstTurns = 10;
@@ -762,18 +743,8 @@ namespace C7Engine.AI.Advanced {
 			return (float)Math.Sqrt(citizens * Math.Max(1, us.CalculateMilitaryStrength()) / Math.Max(1, MightOf(us, them)));
 		}
 
-		// How much better placed than another civ we are for a war that lasts:
-		// more people to make soldiers, and more techs to make them better.
-		private static float Edge(Player us, Player them) {
-			float citizens = us.cities.Sum(c => c.residents.Count) / Math.Max(1, CitizensOf(us, them));
-			return citizens * (float)Math.Pow(1.05, us.knownTechs.Count - them.knownTechs.Count);
-		}
-
-		// Whether it is no civ to pick a war with. (Of 227 wars we began against
-		// Emperor's AIs before turn 300, the 60 with an edge under 1.2 lost us more
-		// cities than they brought, and the others brought four or five each,
-		// whatever else spoke for or against them; measured with tools/ai-ladder.)
-		private static bool TooStrong(Player us, Player them, bool abroad = false) => ByArmy(us) ? Force(us, them, abroad) < EdgeOver(us, them) : Edge(us, them) < AdvancedTuning.Get(us, EdgeKnob);
+		// Whether it is no civ to pick a war with now.
+		private static bool TooStrong(Player us, Player them, bool abroad = false) => Force(us, them, abroad) < EdgeOver(us, them);
 
 		// Whether we would rather have it on our side for now.
 		public static bool IsTooStrong(Player us, Player them) => On(us) && TooStrong(us, them);
@@ -785,7 +756,7 @@ namespace C7Engine.AI.Advanced {
 		// with one. (With less than 1.3 times a victim's army we lost as many
 		// cities to it as we took over the next twenty turns, with less than .7
 		// times five more; measured with tools/ai-ladder.)
-		private static bool Outmatched(Player us, Player them) => ByArmy(us) && Force(us, them) < .95f * EdgeOver(us, them);
+		private static bool Outmatched(Player us, Player them) => Force(us, them) < .95f * EdgeOver(us, them);
 
 		// Whether to give a war up: it brings nothing for long, or costs a civ
 		// no stronger than the enemy more of its people than it brings. One
@@ -804,87 +775,35 @@ namespace C7Engine.AI.Advanced {
 		// Whom to turn on once little is left to take in the wars we fight. We
 		// sign nothing that would keep us from it: an army with nobody to
 		// attack for the twenty turns of an alliance is twenty turns lost.
-		private static void LookAhead(State s, Player us, GameData gameData, UnitPrototype attacker, UnitPrototype gun) {
-			Player before = s.next, later = null;
+		private static void LookAhead(State s, Player us, GameData gameData, UnitPrototype attacker) {
+			Player before = s.next;
 			s.next = null;
-			s.nextIsFar = false;
 			s.prey.Clear();
-			if (!Resolute(us) || s.wars.Sum(w => InReach(s, us, w.enemy).Count()) > Math.Max(4, us.cities.Count / 5)) {
+			if (s.wars.Sum(w => InReach(s, us, w.enemy).Count()) > Math.Max(4, us.cities.Count / 5)) {
 				return;
 			}
-			bool races = Races(us);
-			float best = 0, bestLater = 0;
+			float best = 0;
 			foreach (Player p in gameData.players) {
-				bool near = p != us && Ashore(s, us, p).Any();
-				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || !near && !(races && IsOverseas(us, p))) {
+				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || !Ashore(s, us, p).Any() || OutOfReach(s, us, p, attacker)) {
 					continue;
 				}
-				bool soon = near && !OutOfReach(s, us, p, attacker);
-				if (!soon && !races) {
-					continue;
+				if (InReach(s, us, p).Any()) {
+					s.prey.Add(p);
 				}
 				// One whose land we can't get to, because of whom else stands
 				// in the way, only if there is no other.
-				float score = (near ? VictimScore(s, us, p, attacker, gun) : OverseasScore(s, us, p, attacker)) + .0001f * UpperHand(us, p);
-				// We need the soldiers against one that attacks us anyway.
-				if (races && AtWar(us, p)) {
-					score *= 1.6f;
-				}
-				if (soon && InReach(s, us, p).Any()) {
-					s.prey.Add(p);
-				}
-				if (soon && score > best) {
+				float score = CitiesToWin(s, us, p, attacker) + .0001f * UpperHand(us, p);
+				if (score > best) {
 					(s.next, best) = (p, score);
-				} else if (!soon && (p == before ? 1.3f : 1) * score > bestLater) {
-					(later, bestLater) = (p, (p == before ? 1.3f : 1) * score);
 				}
 			}
-			// Else the one we have to become a match for in the end.
-			s.nextIsFar = s.next == null && later != null;
-			s.next ??= later;
 			if (s.next != null && s.next != before) {
-				log.Information("{Player} arms against {Other} next, army {Force:0.00}, {Turns:0} turns to arm, {Missing:0} cities short of domination", us, s.next, Force(us, s.next), TurnsToArm(s, us, s.next, attacker), CitiesToDominate(us));
+				log.Information("{Player} arms against {Other} next, army {Force:0.00}, {Turns:0} turns to arm", us, s.next, Force(us, s.next), TurnsToArm(s, us, s.next, attacker));
 			}
 		}
 
 		// Whether we mean to turn on them soon.
 		public static bool IsNext(Player us, Player them) => them != null && On(us) && states.TryGetValue(us, out State s) && s.next == them;
-
-		// What a civ's nearer cities are worth over the shields they would
-		// cost us, or 0 if we have nothing to take them with.
-		private static float VictimScore(State s, Player us, Player them, UnitPrototype attacker, UnitPrototype gun) {
-			if (attacker == null) {
-				return 0;
-			}
-			if (ByArmy(us)) {
-				return CitiesToWin(s, us, them, attacker);
-			}
-			List<(City city, float distance)> near = Within(us, them).Select(c => (c, Distance(us, c))).OrderBy(x => x.Item2).Take(6).ToList();
-			if (near.Count == 0 || near[0].distance > MaxDistance) {
-				log.Debug("{Player} finds {Other} too far: {Cities}", us, them, string.Join("; ", near.Select(x => $"{x.city.name} {x.distance:0} turns")));
-				return 0;
-			}
-			float worth = 0, cost = 0;
-			foreach ((City city, float distance) in near) {
-				List<Defender> garrison = GarrisonOf(s, us, city);
-				float defence = garrison.Count == 0 ? 1 : garrison.Average(d => d.strength);
-				float each = Hits(attacker.attack, 3 + attacker.hpBonus, defence);
-				if (each < (gun != null ? .9f : 1.4f)) {
-					continue;
-				}
-				float near_ = 1 / (1 + distance / 8f);
-				worth += (2 + city.residents.Count) * near_;
-				// Attackers lost clearing it, and the time they take.
-				cost += (12 + garrison.Sum(d => d.hp) / each * us.ShieldCost(attacker) * (gun != null ? .7f : 1)) * near_;
-			}
-			if (cost <= 0) {
-				log.Debug("{Player} has no {Attacker} (guns {Gun}) for any city of {Other}: {Cities}", us, attacker.name, gun?.name, them, string.Join("; ", near.Select(x => $"{x.city.name} size {x.city.residents.Count} {x.distance:0} turns, garrison {string.Join(" ", GarrisonOf(s, us, x.city).Select(d => $"{d.strength:0.0}x{d.hp}"))}")));
-				return 0;
-			}
-			float ours = Math.Max(1, us.CalculateMilitaryStrength()), theirs = Math.Max(1, MightOf(us, them));
-			return worth / cost * (float)Math.Pow(Math.Clamp(ours / theirs, .3f, 1.5f), AdvancedTuning.Get(us, WeakPreyKnob))
-				* Nearness(us, near) * near.Average(x => HomeWeight(us, x.city));
-		}
 
 		// The turns' march from which a city is out of reach.
 		private const int MaxDistance = 16;
@@ -1250,7 +1169,7 @@ namespace C7Engine.AI.Advanced {
 						float odds = Odds(idle.Where(u => turns[u] <= FurthestWalk), garrison);
 						wait = FurthestWalk + 8 * Math.Clamp(need / Math.Max(.1f, odds) - 1, 0, 3);
 					}
-					float score = (3 + city.residents.Count + (city.IsCapital() ? 2 : 0)) / (wait + march + 5) * Thrift(us, force ?? idle);
+					float score = (3 + city.residents.Count + (city.IsCapital() ? 2 : 0)) / (wait + march + 5);
 					if (score > scores.GetValueOrDefault(from)) {
 						scores[from] = score;
 					}
@@ -1356,7 +1275,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				int muster = (int)force.Max(u => away[u]);
 				float turns = muster + march + (gait == Gait.Wheels ? 2 : .5f);
-				float worth = WorthOf(us, city) * HomeWeight(us, city) * Gaits[gait] * (gait == Gait.Wheels ? 1 : (float)AdvancedTuning.Get(us, GunlessKnob)) * Thrift(us, force);
+				float worth = WorthOf(us, city) * HomeWeight(us, city) * Gaits[gait] * (gait == Gait.Wheels ? 1 : (float)AdvancedTuning.Get(us, GunlessKnob));
 				return new Move(city, from, force, Odds(force, garrison), garrison.Count, muster, march, worth / (turns + 3));
 			}
 			return null;
@@ -1365,19 +1284,6 @@ namespace C7Engine.AI.Advanced {
 		// What taking a city is worth, in citizens: its own, its land and what
 		// else comes with it.
 		private static float WorthOf(Player us, City city) => 3 + city.residents.Count + (city.IsCapital() ? 2 : 0) + PrizesOf(us, city);
-
-		// The shields' worth of soldiers sent against a city, about.
-		private const float UsualForce = 400;
-
-		// How much less a city is worth going for, the more soldiers it ties
-		// up: what they could take elsewhere meanwhile. (With only the days
-		// counted, 33 soldiers were called to gather against a capital with six
-		// defenders, 24 of them from 14 to 20 turns' march away, past nearer
-		// cities that ten of them would have done for.)
-		private static float Thrift(Player us, List<MapUnit> force) {
-			float care = (float)AdvancedTuning.Get(us, ForceCareKnob);
-			return care <= 0 ? 1 : (float)Math.Pow(UsualForce / Math.Max(30f, force.Sum(u => u.unitType.shieldCost)), care);
-		}
 
 		// So many shields a city is worth for each citizen and three more, about
 		// what one taken has cost us (measured with tools/ai-ladder).
@@ -2349,7 +2255,7 @@ namespace C7Engine.AI.Advanced {
 		// Never with a civ we are conquering, unless it is getting the better
 		// of us.
 		public static bool RefusesPeace(Player us, Player them) => IsVictim(us, them)
-			&& !(Resolute(us) && (UpperHand(us, them) < LostCause || (ByArmy(us) ? Force(us, them) < LostCause : Edge(us, them) < LostCause * AdvancedTuning.Get(us, EdgeKnob) || Outmatched(us, them))));
+			&& UpperHand(us, them) >= LostCause && Force(us, them) >= LostCause;
 
 		// How much smaller and weaker we must be to be glad of peace.
 		private const float LostCause = .7f;
@@ -2368,7 +2274,7 @@ namespace C7Engine.AI.Advanced {
 			if (!On(us)) {
 				return;
 			}
-			if (Resolute(us) && us.cities.Count > 0) {
+			if (us.cities.Count > 0) {
 				// One who has just attacked us may be the one to conquer.
 				State now = states.GetOrCreateValue(us);
 				CountCities(now, us);

@@ -50,17 +50,12 @@ namespace C7Engine.AI.Advanced {
 		public const string CommerceWorthKnob = "CommerceWorth";
 
 		// What gold and beakers are worth in shields: more while we are after
-		// the free tech for the first to learn Philosophy.
+		// the first better government.
 		public static float CommerceWorth(Player player) {
-			float worth = (float)AdvancedTuning.Get(player, CommerceWorthKnob), race = (float)AdvancedTuning.Get(player, RaceWorthKnob);
-			float rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
-			if (rule > worth && ResearchPlanner.RacesToRule(player)) {
-				worth = rule;
-			}
-			return race > worth && ResearchPlanner.InRace(player) ? race : worth;
+			float worth = (float)AdvancedTuning.Get(player, CommerceWorthKnob), rule = (float)AdvancedTuning.Get(player, ResearchPlanner.RuleWorthKnob);
+			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : worth;
 		}
 
-		public const string RaceWorthKnob = "RaceWorth";
 		public const string LateHorizonKnob = "LateHorizon";
 		public const string ScienceWorthKnob = "ScienceWorth";
 

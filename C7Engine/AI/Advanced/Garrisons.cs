@@ -36,7 +36,6 @@ namespace C7Engine.AI.Advanced {
 		public const string SurplusKnob = "LetGoSurplus";
 		public const string FreeKnob = "FreeSoldiers";
 		public const string BorderKnob = "BorderRisk";
-		public const string SparesKnob = "SpareWarriors";
 		public const string ScoutsKnob = "WeakScouts";
 		public const string BorderGuardKnob = "BorderGuard";
 
@@ -541,19 +540,6 @@ namespace C7Engine.AI.Advanced {
 			foreach ((MapUnit unit, float loss) in idle.OrderBy(i => i.loss).Take(Math.Min(Math.Min(MostATurn, spare), total - allowed))) {
 				log.Debug("{Player} lets {Unit} go, worth {Loss:0.0} a turn", player, unit, loss);
 				await unit.Disband();
-			}
-			if (AdvancedTuning.GetInt(player, SparesKnob) is >= 0 and int spares) {
-				// Of the Warriors too, and of those still exploring, only a few
-				// are kept with no post. (On turn 120 five of them a game cost
-				// as much gold as five Knights would; measured with
-				// tools/ai-ladder.)
-				List<MapUnit> weak = player.units.Where(u => MayGuard(u) && !IsReal(u) && !Empire.IsAttacker(u.unitType) && !plan.posts.ContainsKey(u) && !plan.lent.Contains(u)
-					&& (u.location.cityAtTile?.owner != player || !Empire.Of(player)[u.location.cityAtTile].EnemyNear)).OrderBy(u => u.currentAI is ExplorerAI).ThenBy(u => u.location.cityAtTile?.owner != player).ThenBy(u => u.id.ToString()).ToList();
-				(total, allowed, _) = player.TotalUnitsAllowedUnitsAndSupportCost();
-				foreach (MapUnit unit in weak.Take(Math.Min(Math.Min(MostATurn, total - allowed), weak.Count - spares)).ToList()) {
-					log.Debug("{Player} lets {Unit} go, one of {Spare} with no post", player, unit, weak.Count);
-					await unit.Disband();
-				}
 			}
 			if (AdvancedTuning.Get(player, SurplusKnob) >= .5) {
 				// The proper defenders beyond the posts, the army's and a few

@@ -751,7 +751,6 @@ public static class Program {
 					var deals = p.playerRelationships.Values.SelectMany(r => r.multiTurnDeals).ToList();
 					row["dealsIn"] = deals.Where(d => d.dealSubType == DealSubType.GoldPerTurn && d.dealDetails == DealDetails.Inbound).Sum(d => d.goldPerTurn);
 					row["dealsOut"] = deals.Where(d => d.dealSubType == DealSubType.GoldPerTurn && d.dealDetails == DealDetails.Outbound).Sum(d => d.goldPerTurn);
-					row["luxuryWorth"] = p.defeated || p.cities.Count == 0 ? 0 : Round(CitizenPlanner.WorthOfLuxury(gameData, p));
 					row["sent"] = deals.Count(d => d.resourcePerTurn != null && d.dealDetails == DealDetails.Outbound);
 					row["market"] = civs.Where(o => o != p && !o.defeated && o.cities.Count > 0 && PlayerRelationship.TryGetRelationship(p, o, out _) && !PlayerRelationship.AtWar(p, o)).Select(o => {
 						Dictionary<Resource, int> theirs = TradeReport.CapitalResources(gameData, o);

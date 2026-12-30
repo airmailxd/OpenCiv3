@@ -50,10 +50,8 @@ namespace C7GameData.Save {
 		// The soldiers with no target, the empty ships on their way home, and
 		// those who guard a town for the night.
 		public List<ID> pool = new(), homing = new(), watch = new();
-		// The civ to conquer after those it fights, whether that is far off, and
-		// all it could turn on then.
+		// The civ to conquer after those it fights, and all it could turn on then.
 		public ID next;
-		public bool nextIsFar;
 		public List<ID> prey = new();
 		public int idle, idleLately, lookedOverseas, shutIn;
 		// Until when civs are left alone, and cities no way leads to; since when

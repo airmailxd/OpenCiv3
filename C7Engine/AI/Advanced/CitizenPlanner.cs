@@ -62,32 +62,17 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// The luxury rate under which the cities would make the most.
-		public static int BestLuxuryRate(GameData gameData, Player player, int most) =>
-			BestLuxuryRate(Models(gameData, player), most, 0).rate;
-
-		private static List<CityModel> Models(GameData gameData, Player player) =>
-			player.cities.Where(c => c.residents.Count > 0).Select(c => new CityModel(gameData, c)).ToList();
-
-		// The same with so many more content faces in each city, and what they
-		// would make then.
-		private static (int rate, float worth) BestLuxuryRate(List<CityModel> cities, int most, int moreFaces) {
+		public static int BestLuxuryRate(GameData gameData, Player player, int most) {
+			List<CityModel> cities = player.cities.Where(c => c.residents.Count > 0).Select(c => new CityModel(gameData, c)).ToList();
 			int best = 0;
 			float highest = float.MinValue;
 			for (int rate = 0; rate <= most; ++rate) {
-				float made = cities.Sum(c => c.Best(rate, 0, 0, moreFaces).worth);
+				float made = cities.Sum(c => c.Best(rate, 0).worth);
 				if (made > highest + .01f) {
 					(best, highest) = (rate, made);
 				}
 			}
-			return (best, highest);
-		}
-
-		// What one more luxury would save us a turn, in gold: a face in every
-		// city, in place of trade spent on luxuries and of entertainers.
-		public static float WorthOfLuxury(GameData gameData, Player player) {
-			List<CityModel> cities = Models(gameData, player);
-			int most = Math.Min(player.maxRate, player.maxLuxuryRate);
-			return (BestLuxuryRate(cities, most, 1).worth - BestLuxuryRate(cities, most, 0).worth) / BuildPlanner.CommerceWorth(player);
+			return best;
 		}
 	}
 

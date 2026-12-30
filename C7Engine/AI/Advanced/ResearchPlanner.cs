@@ -144,15 +144,6 @@ namespace C7Engine.AI.Advanced {
 				&& !gameData.players.Exists(p => !p.IsIndependent && p != player && player.playerRelationships.ContainsKey(p.id) && p.knownTechs.Contains(t.id)));
 		}
 
-		// Whether we may still be the first to learn it, and have begun to
-		// settle: until then nothing comes before more citizens.
-		public static bool InRace(Player player) {
-			GameData gameData = EngineStorage.gameData;
-			return On(player) && gameData.turn >= RaceFrom && gameData.turn < AdvancedTuning.Get(player, GiftTurnKnob) + 10 && Gift(player, gameData) != null;
-		}
-
-		private const int RaceFrom = 40;
-
 		// While Despotism is the best we know, every tile that would make three
 		// makes two: nothing brings as much as a better government. (We spent
 		// the beakers of 15 to 25 turns on Literature first, for Libraries in
@@ -188,7 +179,7 @@ namespace C7Engine.AI.Advanced {
 				if (path == null || path.Count == 0 || path.Any(t => Conquest.HoldsOff(player, t))) {
 					continue;
 				}
-				float ratio = values.Gain(g) / Math.Max(1, path.Sum(values.Cost) - Prize(player, gameData, values, path, Gift(player, gameData)).saved);
+				float ratio = values.Gain(g) / Math.Max(1, path.Sum(values.Cost));
 				if (ratio > bestRatio) {
 					(best, bestRatio) = (path, ratio);
 				}
@@ -196,45 +187,13 @@ namespace C7Engine.AI.Advanced {
 			return best;
 		}
 
-		// Whether the free tech is to be the dearest one on the way, with all
-		// that one needs learned before the tech that brings it.
-		public const string PrizeKnob = "RulePrize";
 		public const string SpreadKnob = "GiftSpread";
-
-		// What to learn before the tech that brings a free one goes last of it,
-		// and the beakers likely to be saved: for The Republic that is Code of
-		// Laws before Philosophy. (Taking Philosophy as soon as we could we were
-		// given Code of Laws around turn 50, a third of The Republic's price, and
-		// had our revolution 25 to 30 turns later; seen with tools/ai-ladder.)
-		private static (HashSet<Tech> before, float saved) Prize(Player player, GameData gameData, Values values, HashSet<Tech> way, Tech gift) {
-			(HashSet<Tech> before, float saved) best = (null, 0);
-			if (AdvancedTuning.Get(player, PrizeKnob) < .5 || gift == null || PathTo(player, gameData, gift) is not HashSet<Tech> toGift || toGift.Any(t => Conquest.HoldsOff(player, t))) {
-				return best;
-			}
-			float beakers = Math.Max(3, player.BeakersPerTurn());
-			foreach (Tech prize in way) {
-				if (toGift.Contains(prize) || PathTo(player, gameData, prize) is not HashSet<Tech> before) {
-					continue;
-				}
-				before.UnionWith(toGift);
-				before.Remove(prize);
-				float odds = GiftOdds(player, gameData.turn + TurnsToLearn(before.Sum(values.Cost), beakers));
-				float saved = odds * values.Cost(prize) - before.Where(t => !way.Contains(t)).Sum(values.Cost);
-				if (saved > best.saved) {
-					best = (before, saved);
-				}
-			}
-			return best;
-		}
 
 		// The next step on the way: first what no one we know has, as the rest
 		// may be had by trade; and before it the tech that brings a free one, if
 		// that is dearer and we are likely enough to be the first.
 		private static Tech StepToRule(Player player, GameData gameData, Values values, List<Tech> available, HashSet<Tech> way, Tech gift) {
 			HashSet<Tech> steps = way;
-			if (Prize(player, gameData, values, way, gift).before is HashSet<Tech> before) {
-				return available.Where(before.Contains).OrderBy(t => t == gift).ThenBy(t => values.Known(t) > 0).ThenByDescending(t => values.Of(t) / values.Cost(t)).FirstOrDefault();
-			}
 			if (gift != null && !way.Contains(gift) && PathTo(player, gameData, gift) is HashSet<Tech> toGift && !toGift.Any(t => Conquest.HoldsOff(player, t))) {
 				float detour = toGift.Where(t => !way.Contains(t)).Sum(values.Cost);
 				float turns = TurnsToLearn(toGift.Sum(values.Cost), Math.Max(3, player.BeakersPerTurn()));

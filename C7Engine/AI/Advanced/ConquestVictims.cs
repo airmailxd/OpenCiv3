@@ -14,17 +14,13 @@ namespace C7Engine.AI.Advanced {
 	// forty turns up to turn 260, and two to six later; those begun with less
 	// than .6 times cost ten. Measured with tools/ai-ladder.)
 	internal static partial class Conquest {
-		public const string ByArmyKnob = "WarByArmy";
 		public const string ArmyEdgeKnob = "ArmyEdge";
 		public const string BuildUpKnob = "BuildUp";
 		public const string RunawayKnob = "Runaway";
 		public const string FarArmyKnob = "FarArmy";
-		public const string ArmsOnKnob = "ArmsOn";
 		public const string AheadKnob = "ArmAhead";
 
-		private static bool ByArmy(Player us) => AdvancedTuning.Get(us, ByArmyKnob) >= .5;
-
-		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * EdgeShare(us) * Restless(us) * Late(us);
+		private static float ArmyEdge(Player us) => (float)AdvancedTuning.Get(us, ArmyEdgeKnob) * Restless(us);
 
 		public const string RestlessKnob = "Restless";
 		// The least of the usual edge that will do, however long the army has
@@ -139,7 +135,7 @@ namespace C7Engine.AI.Advanced {
 		// tools/ai-ladder.)
 		private static float Arming(State s, Player us, Player them) {
 			(int turn, Dictionary<Player, float> strength) = s.armies.Find(a => a.strength.ContainsKey(them));
-			return strength == null || turn == Turn ? 0 : (float)AdvancedTuning.Get(us, ArmsOnKnob) * (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
+			return strength == null || turn == Turn ? 0 : (them.CalculateMilitaryStrength() - strength[them]) / (Turn - turn);
 		}
 
 		// The turns until our army could be strong enough to begin a war with
@@ -164,7 +160,7 @@ namespace C7Engine.AI.Advanced {
 		// Whether it is no civ to pick a war with, even once we have armed for it.
 		// (What we have begun we don't drop as soon as it takes a little longer.)
 		private static bool OutOfReach(State s, Player us, Player them, UnitPrototype attacker) =>
-			ByArmy(us) ? TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1) : TooStrong(us, them);
+			TurnsToArm(s, us, them, attacker) > AdvancedTuning.Get(us, BuildUpKnob) * (ArmsAhead(us) && s.arming == them ? 2 : 1);
 
 		// The turn from which a debt to a neighbour may still be owed when a war
 		// with it comes.
@@ -200,13 +196,10 @@ namespace C7Engine.AI.Advanced {
 		// Whom the army is built up against: a victim or, with none, the one we
 		// mean to turn on once a treaty with it runs out or our last war with it
 		// is long enough ago. The army would shrink beside its army until then,
-		// and it would be too strong for us every time. (In an arms race that one
-		// too when little is left of the victims; see LookAhead.)
+		// and it would be too strong for us every time.
 		private static List<Player> Foes(State s, Player us) {
 			List<Player> foes = s.wars.Select(w => w.enemy).ToList();
-			if (s.next != null && Races(us) && (Within(us, s.next).Count > 0 || IsOverseas(us, s.next))) {
-				foes.Add(s.next);
-			} else if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && InReach(s, us, s.next).Any()) {
+			if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && InReach(s, us, s.next).Any()) {
 				foes.Add(s.next);
 			}
 			return foes;

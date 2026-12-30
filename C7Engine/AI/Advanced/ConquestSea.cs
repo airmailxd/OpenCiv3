@@ -332,9 +332,7 @@ namespace C7Engine.AI.Advanced {
 
 		private static void PlanConvoy(State s, Player us, List<City> targets) {
 			int gathering = s.convoys.Count(c => !c.sailing && !c.returning);
-			// (With nobody to fight on land, the army isn't in the pool.)
-			int idle = s.pool.Count == 0 && s.stacks.Count == 0 && Races(us) ? us.units.Count(u => IsFighter(u) && u.location != null && CanJoin(us, u)) : s.pool.Count(IsFighter);
-			if (gathering >= (Resolute(us) ? Math.Clamp(idle / ManyIdle, 2, AdvancedTuning.Get(us, SeaForceKnob) > 0 ? MostWithForce : MostGathering) : 2) || Turn - s.lookedOverseas < LookTurns || (BestShip(s, us) == null && !us.units.Exists(SeaRoutes.IsTransport))) {
+			if (gathering >= Math.Clamp(s.pool.Count(IsFighter) / ManyIdle, 2, AdvancedTuning.Get(us, SeaForceKnob) > 0 ? MostWithForce : MostGathering) || Turn - s.lookedOverseas < LookTurns || (BestShip(s, us) == null && !us.units.Exists(SeaRoutes.IsTransport))) {
 				return;
 			}
 			s.lookedOverseas = Turn;

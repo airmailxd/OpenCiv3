@@ -47,11 +47,9 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			Insure(gameData, us, partners);
-			SignPacts(gameData, us, partners);
 			SignSafePact(gameData, us, partners);
 			BuyWorkers(gameData, us, partners);
 			credit = CreditOf(us);
-			TakeLuxuries(gameData, us, partners);
 			ResearchPlanner.Values values = new(us, gameData);
 			int deals = 0;
 			bool more = true;
@@ -64,9 +62,6 @@ namespace C7Engine.AI.Advanced {
 						values = new(us, gameData);
 					}
 				}
-			}
-			foreach (Player them in partners.Where(p => SellsLuxuriesTo(us, p)).OrderByDescending(p => p.gold).ThenBy(p => p.id.ToString())) {
-				while (SellLuxury(gameData, us, them)) { }
 			}
 			foreach (Player them in partners.OrderByDescending(p => p.gold)) {
 				while (deals < MostDeals && Sell(gameData, us, them)) {
@@ -391,49 +386,6 @@ namespace C7Engine.AI.Advanced {
 			: r.multiTurnDeals.Where(d => d.dealDetails == DealDetails.Inbound).Sum(d => d.TurnsRemaining(gameData.turn) * (d.dealSubType == DealSubType.GoldPerTurn ? d.goldPerTurn
 				: d.dealSubType is DealSubType.ResourcePerTurn or DealSubType.LuxuryPerTurn && gameData.Resources.Find(x => x.Key == d.resourcePerTurn) is Resource goods ? GoldAShield * WorkerPlanner.WorthOfSource(goods, us.cities.Count) : 0));
 
-		public const string PactKnob = "PactPay", PactFromKnob = "PactFrom";
-		// How strong a neighbour must be beside us for a pact to be worth having.
-		private const float LeastPartner = .6f;
-
-		// The most dangerous neighbour too strong for us to fight signs a mutual
-		// protection pact for the difference between what it is worth to us and to
-		// it, a few hundred gold at most. For twenty turns it can't pick us as its
-		// next victim then, whoever attacks us has it to fight too, and others
-		// want us half as much (see StockWarPlotting). But we go to war with
-		// whoever attacks it: with two such pacts we were at war with one partner
-		// for the other's sake, so one must do.
-		private static void SignPacts(GameData gameData, Player us, List<Player> partners) {
-			double most = AdvancedTuning.Get(us, PactKnob);
-			if (most <= 0 || gameData.turn < AdvancedTuning.Get(us, PactFromKnob) || gameData.players.Exists(p => p != us && !p.defeated && Pacts.HasDeal(us, p, DealSubType.MutualProtectionPact))) {
-				return;
-			}
-			float ours = Math.Max(1, us.CalculateMilitaryStrength());
-			foreach ((Player them, float strength, int distance) in partners.Where(p => Civ3War.On(p) && !AtWar(us, p) && !Conquest.IsVictim(us, p) && !Conquest.IsNext(us, p) && Conquest.IsTooStrong(us, p))
-					.Select(p => (p, p.CalculateMilitaryStrength() / ours, Distance(us, p))).Where(x => x.Item2 >= LeastPartner && x.Item3 <= NearDistance)
-					.OrderByDescending(x => x.Item2 / (10 + x.Item3)).ThenBy(x => x.p.id.ToString()).ToList()) {
-				if (!Pacts.HasEmbassyEitherWay(us, them) && (Pacts.KnowsTech(gameData, us, SaveTech.Flag.EnablesMutualProtection) || Pacts.KnowsTech(gameData, them, SaveTech.Flag.EnablesMutualProtection))) {
-					OpenEmbassy(gameData, us, them, purses.GetOrCreateValue(us));
-				}
-				if (Civ3Talks.PriceOfPact(gameData, us, them) is not int price) {
-					log.Debug("{Player} can't sign a protection pact with {Other}: {Why}", us, them, Pacts.ProblemSigningMutualProtectionPact(gameData, us, them) ?? "it won't, or one of us has too many treaties");
-					continue;
-				}
-				int gold = Math.Min(price, Math.Max(0, us.gold));
-				if (price > most * Math.Min(1.5f, strength) || price > 2 * gold && price > 0) {
-					log.Debug("{Player} finds {Price} gold too much for a protection pact with {Other}, with {Gold}", us, price, them, us.gold);
-					continue;
-				}
-				TradeOffer weGive = new() { mutualProtectionPact = true }, weWant = new() { mutualProtectionPact = true };
-				if (gold > 0) {
-					weGive.gold = gold;
-				}
-				if (Make(gameData, us, them, weGive, weWant)) {
-					log.Information("{Player} signs a mutual protection pact with {Other} for {Gold} gold", us, them, gold);
-					return;
-				}
-			}
-		}
-
 		public const string SafePactKnob = "SafePact";
 		// What a town that isn't lost is worth, in gold.
 		private const float TownWorth = 600;
@@ -703,31 +655,21 @@ namespace C7Engine.AI.Advanced {
 				return false;
 			}
 			List<(Tech tech, int price)> ours = ToSell(gameData, us, them).Select(t => (t, gameData.TechCostFor(t, them))).Where(x => x.Item2 > 0).ToList();
-			// The luxuries we have to spare cost us nothing.
-			List<(string key, int price)> luxuries = SellsLuxuriesTo(us, them) && !Conquest.MayTurnOn(us, them) ? Spares(gameData, us, them).Select(r => (r.Key, PriceOf(gameData, them, r))).ToList() : [];
 			int purse = Math.Max(0, us.gold - BudgetPlanner.KeepFor(us, gameData));
 			// On the way to the first better government what we take in goes to
 			// science.
 			bool thrifty = AdvancedTuning.Get(us, RuleCreditKnob) >= .5 && ResearchPlanner.RacesToRule(us);
 			foreach (Tech ask in wanted.OrderByDescending(t => values.ToBuy(t) / values.Cost(t))) {
-				int price = gameData.TechCostFor(ask, us), full = price;
+				int price = gameData.TechCostFor(ask, us);
 				TradeOffer weWant = new() { techs = { ask } };
-				List<string> along = new();
-				foreach ((string key, int worth) in luxuries) {
-					if (price >= worth * LeastForLuxury) {
-						along.Add(key);
-						price -= worth;
-					}
-				}
 				if (Payment(ours, price, purse) is not (List<Tech> techs, int gold)) {
 					// The rest over time.
 					int paid = ours.Sum(o => o.price) + purse, turns = TradeOffer.DealDuration(gameData), perTurn = (price - paid + turns - 1) / turns;
 					if (perTurn > 0 && perTurn <= credit && !Conquest.MayTurnOn(us, them) && (!thrifty || values.IsOnTheWay(ask))) {
 						int resale = partners.Count(p => p != them && !p.knownTechs.Contains(ask.id));
-						if (values.ToBuy(ask) + resale * full * .15f >= (purse + perTurn * turns) * .8f) {
+						if (values.ToBuy(ask) + resale * price * .15f >= (purse + perTurn * turns) * .8f) {
 							TradeOffer all = new() { goldPerTurn = perTurn };
 							all.techs.AddRange(ours.Select(o => o.tech));
-							all.resources.AddRange(along);
 							if (purse > 0) {
 								all.gold = purse;
 							}
@@ -742,13 +684,12 @@ namespace C7Engine.AI.Advanced {
 				// sold on.
 				if (gold > 0) {
 					int buyers = partners.Count(p => p != them && !p.knownTechs.Contains(ask.id));
-					if (values.ToBuy(ask) + buyers * full * .15f < gold * .8f) {
+					if (values.ToBuy(ask) + buyers * price * .15f < gold * .8f) {
 						continue;
 					}
 				}
 				TradeOffer weGive = new();
 				weGive.techs.AddRange(techs);
-				weGive.resources.AddRange(along);
 				if (gold > 0) {
 					weGive.gold = gold;
 				}
@@ -757,9 +698,6 @@ namespace C7Engine.AI.Advanced {
 					weWant.gold = change;
 				}
 				if (Make(gameData, us, them, weGive, weWant)) {
-					if (along.Count > 0) {
-						log.Information("{Player} gets {Tech}, worth {Price}, from {Other} for {Resources}, {Techs} techs and {Gold} gold, with {Change} gold back", us, ask.Name, full, them, string.Join(", ", along), techs.Count, gold, weWant.gold ?? 0);
-					}
 					return true;
 				}
 			}
@@ -961,77 +899,6 @@ namespace C7Engine.AI.Advanced {
 			Dictionary<Resource, int> has = TradeReport.CapitalResources(gameData, us);
 			return TradeOffer.TradableResources(gameData, them, us).Where(r => r.Category == ResourceCategory.STRATEGIC && !has.ContainsKey(r) && Civ3Trades.StrategicValue(gameData, us, r) > 0)
 				.Concat(Spares(gameData, them, us).Take(Spares(gameData, us, them).Count)).ToList();
-		}
-
-		public const string SellLuxuriesKnob = "SellLuxuries";
-		public const string BuyLuxuriesKnob = "BuyLuxuries";
-
-		// The least a luxury is sold for, of what it is worth to the buyer.
-		private const float LeastForLuxury = .4f;
-
-		// The luxuries we have to spare go to those who lack them: for one of
-		// theirs, for techs, or for the gold they have and some more a turn. A
-		// Standard AI would pay a gold a turn for each of its cities, and we
-		// never asked (on turn 140 there were three such sales open in a game;
-		// measured with tools/ai-ladder). None to those we are about to fight,
-		// and nothing in advance from those we may turn on next.
-		private static bool SellsLuxuriesTo(Player us, Player them) => AdvancedTuning.Get(us, SellLuxuriesKnob) >= .5 && Civ3War.On(them)
-			&& !Conquest.IsVictim(us, them) && !Conquest.IsNext(us, them);
-
-		// What the luxury is worth to them for as long as a deal lasts.
-		private static int PriceOf(GameData gameData, Player them, Resource luxury) => TradeOffer.ResourceWorth(gameData, them, luxury, given: false) * TradeOffer.DealDuration(gameData);
-
-		private static void TakeLuxuries(GameData gameData, Player us, List<Player> partners) {
-			float buys = (float)AdvancedTuning.Get(us, BuyLuxuriesKnob);
-			// Swaps come first: they bring us as much as a sale and please our
-			// own.
-			if (buys > 0 || AdvancedTuning.Get(us, SellLuxuriesKnob) >= .5) {
-				foreach (Player them in partners) {
-					for (int i = 0; i < 4 && TradeResource(gameData, us, them); ++i) { }
-				}
-			}
-			if (buys > 0) {
-				BuyLuxuries(gameData, us, partners, buys);
-			}
-		}
-
-		private static bool SellLuxury(GameData gameData, Player us, Player them) {
-			if (Spare(gameData, us, them) is not Resource luxury) {
-				return false;
-			}
-			int turns = TradeOffer.DealDuration(gameData), price = PriceOf(gameData, them, luxury);
-			int gold = Conquest.MayTurnOn(us, them) ? 0 : Math.Min(Math.Max(0, them.gold), price);
-			int perTurn = Math.Clamp((price - gold) / turns, 0, TradeOffer.MostAiGoldPerTurn(them));
-			if (gold + perTurn * turns < price * LeastForLuxury) {
-				return false;
-			}
-			TradeOffer weWant = new() { goldPerTurn = perTurn };
-			if (gold > 0) {
-				weWant.gold = gold;
-			}
-			if (!Make(gameData, us, them, new TradeOffer { resources = { luxury.Key } }, weWant)) {
-				return false;
-			}
-			log.Information("{Player} sells {Resource} to {Other} for {Gold} gold and {PerTurn} a turn, worth {Price} to it", us, luxury.Name, them, gold, perTurn, price);
-			return true;
-		}
-
-		// Buys those that save us more trade and entertainers than they cost.
-		private static void BuyLuxuries(GameData gameData, Player us, List<Player> partners, float least) {
-			float? worth = null;
-			foreach (Player them in partners.Where(p => Civ3War.On(p) && !Conquest.IsVictim(us, p) && !Conquest.IsNext(us, p))) {
-				while (Spare(gameData, them, us) is Resource luxury) {
-					int price = TradeOffer.ResourceWorth(gameData, them, luxury, given: true, counterpart: us);
-					worth ??= CitizenPlanner.WorthOfLuxury(gameData, us);
-					if (price > credit || worth < price * least
-							|| !WithoutScience(us, () => Make(gameData, us, them, new TradeOffer { goldPerTurn = price }, new TradeOffer { resources = { luxury.Key } }))) {
-						break;
-					}
-					credit -= price;
-					log.Information("{Player} buys {Resource} from {Other} for {PerTurn} a turn, worth {Worth:0.0} to us", us, luxury.Name, them, price, worth);
-					worth = null;
-				}
-			}
 		}
 
 		private static Resource Spare(GameData gameData, Player giver, Player receiver) => Spares(gameData, giver, receiver).FirstOrDefault();
