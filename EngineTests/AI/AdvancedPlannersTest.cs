@@ -720,6 +720,99 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(expected, gap != null && gap.least == 2 && gap.worth >= 100);
 	}
 
+	// The more of an enemy's soldiers are near a town, the more guards it wants,
+	// up to a most.
+	[Theory]
+	[InlineData(0, 3, 1)]
+	[InlineData(1, 3, 2)]
+	[InlineData(6, 3, 3)]
+	[InlineData(6, 5, 4)]
+	public void ATownWithEnemiesNearWantsMoreGuards(int enemies, int most, int expected) {
+		(City ours, City theirs) = AtWarNear(8, 3, "Spearman", 1);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		Tile near = ours.location.GetTilesWithinRankDistance(2).First(t => t.RankDistanceTo(ours.location) == 2 && IsOpenLand(t));
+		us.tileKnowledge.AddTilesToKnown(near);
+		for (int i = 0; i < enemies; ++i) {
+			gameData.SpawnUnit(them, Unit("Swordsman"), near);
+		}
+		AdvancedTuning.Override("MostGuards=" + most);
+		Assert.Equal(enemies, Empire.Refresh(us)[ours].SoldiersNear);
+		Assert.Equal(expected, Garrisons.Assign(us).gaps.Count(g => g.tile == ours.location));
+		// Those it has fill the first of them.
+		Station(ours.location, "Infantry", 1);
+		Empire.Refresh(us);
+		Garrisons.Plan plan = Garrisons.Assign(us);
+		Assert.Equal(expected - 1, plan.gaps.Count(g => g.tile == ours.location));
+		Assert.Equal(ours.location, Assert.Single(plan.posts).Value);
+	}
+
+	// A guard from times gone by is no guard where an army may come, once we can
+	// build much better ones.
+	[Theory]
+	[InlineData("Spearman", 1.6, true)]
+	[InlineData("Spearman", 2, false)]
+	[InlineData("Pikeman", 1.6, false)]
+	public void AnOutdatedGuardIsReplaced(string guard, double age, bool expected) {
+		(City ours, _) = AtWarNear(8, 3, "Spearman", 1);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		// Musketmen are the best we can build.
+		us.knownTechs.Add(Unit("Musketman").requiredTech.id);
+		foreach (Resource saltpeter in Unit("Musketman").requiredResources) {
+			ours.location.Resource = saltpeter;
+			us.knownTechs.Add(saltpeter.Prerequisite);
+		}
+		gameData.UpdateTileOwners();
+		gameData.InvalidateCachedTradeNetwork();
+		Station(ours.location, guard, 1);
+		AdvancedTuning.Override("GuardAge=" + age.ToString(System.Globalization.CultureInfo.InvariantCulture));
+		Empire.Refresh(us);
+		Assert.Equal(4, Empire.Of(us).OurBestDefence);
+		Assert.Equal(expected, Garrisons.Assign(us).gaps.Exists(g => g.tile == ours.location && g.least == 3));
+	}
+
+	// An attacker that stands in for a guard is sent back to the army as soon as
+	// a defender can be spared, before any town gets a second guard.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void AnAttackerIsRelievedOfItsPost(int relieve) {
+		(City ours, City theirs) = AtWarNear(4, 3, "Spearman", 1);
+		City[] behind = new City[2];
+		for (int i = 0; i < 2; ++i) {
+			behind[i] = Found(us, ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) == 4 && t.DistanceTo(theirs.location) > 7 && IsOpenLand(t) && t.IsAllowCities()
+				&& t.continent == ours.location.continent && (i == 0 || t.DistanceTo(behind[0].location) > 2)), 2);
+		}
+		Station(behind[0].location, "Infantry", 2);
+		Station(behind[1].location, "Swordsman", 1);
+		AdvancedTuning.Override("KeepGuards=0,RelieveAttackers=" + relieve);
+		Empire.Refresh(us);
+		Garrisons.Plan plan = Garrisons.Assign(us);
+		int DefendersOf(City c) => plan.posts.Count(p => p.Key.unitType.name == "Infantry" && p.Value == c.location);
+		Assert.Equal([relieve == 1 ? 1 : 2, 1, relieve], new[] { ours, behind[0], behind[1] }.Select(DefendersOf));
+	}
+
+	// Defenders with no post stand by in the towns an army may come for.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(1, true)]
+	public void DefendersLeftOverStandByAtTheFront(int keep, bool expected) {
+		(City ours, City theirs) = AtWarNear(4, 3, "Spearman", 1);
+		City behind = Found(us, ours.location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(ours.location) == 5 && t.DistanceTo(theirs.location) > 8 && IsOpenLand(t) && t.IsAllowCities()
+			&& t.continent == ours.location.continent), 2);
+		Station(ours.location, "Infantry", 1);
+		Station(behind.location, "Infantry", 4);
+		AdvancedTuning.Override("KeepGuards=" + keep);
+		Empire.Refresh(us);
+		Garrisons.Plan plan = Garrisons.Assign(us);
+		Assert.Contains(behind.location, plan.posts.Values);
+		Assert.Equal(expected, plan.posts.Values.Count(t => t == ours.location) > 2);
+		Assert.Equal(expected, plan.posts.Values.Count(t => t == behind.location) + plan.posts.Values.Count(t => t == ours.location) == us.units.Count);
+	}
+
 	// Defenders with nothing to defend are let go, a few at a time, once they
 	// cost pay.
 	[Theory]
@@ -1242,6 +1335,73 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		AtWarNear(4, 3, "Spearman", 1);
 		AdvancedTuning.Override("FewCities=" + few);
 		Assert.Equal(busy, Conquest.KeepsBusy(us, new Conquest.War { enemy = them, atWar = begun }));
+	}
+
+	// Soldiers with nothing to do walk to a town with Barracks for better
+	// weapons, as many as we have the gold for.
+	[Theory]
+	[InlineData(1, 1000, 5)]
+	[InlineData(1, 0, 4)]
+	[InlineData(0, 1000, 0)]
+	public async Task IdleSoldiersFetchBetterWeapons(int rearm, int gold, int most) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		City ours = Found(us, home, 6), arsenal = FoundAt(us, home, 3, 3);
+		foreach (MapUnit u in us.units.ToList()) {
+			u.RemoveFromPlay();
+		}
+		arsenal.AddBuilding(Building("Barracks"));
+		UnitPrototype cavalry = Unit("Cavalry");
+		us.knownTechs.Add(cavalry.requiredTech.id);
+		foreach ((Resource goods, Tile t) in cavalry.requiredResources.Zip(home.neighbors.Values.Where(t => t.IsLand() && !t.HasCity()))) {
+			t.Resource = goods;
+			us.knownTechs.Add(goods.Prerequisite);
+		}
+		TerrainImprovement road = gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD);
+		foreach (Tile t in home.GetTilesWithinRankDistance(3).Where(t => t.IsLand())) {
+			t.overlays.Add(road);
+		}
+		gameData.UpdateTileOwners();
+		gameData.InvalidateCachedTradeNetwork();
+		Station(home, "Infantry", 1);
+		Station(arsenal.location, "Infantry", 1);
+		Station(home, "Knight", 5);
+		// Riflemen are what the soldiers of the day have to beat.
+		Found(them, Site(t => t.DistanceTo(home) > 30), 3);
+		them.knownTechs.Add(Unit("Rifleman").requiredTech.id);
+		us.gold = gold;
+		gameData.turn = 150;
+		AdvancedTuning.Override("SpendLeast=1,Rearm=" + rearm);
+		Empire.Refresh(us);
+		await Conquest.PlayTurn(us, gameData);
+		int rearming = us.units.Count(u => u.unitType.name == "Knight" && Conquest.IsRearming(us, u));
+		Assert.InRange(rearming, Math.Min(1, most), most);
+		Assert.True(gold == 0 || rearming == most, $"{rearming}");
+		// They have a road there, and pay when they arrive.
+		Assert.Equal(rearming, arsenal.location.unitsOnTile.Count(u => u.unitType.name == "Knight"));
+		BudgetPlanner.Spend(us, gameData);
+		Assert.Equal(gold > 0 ? most : 0, us.units.Count(u => u.unitType.name == "Cavalry"));
+	}
+
+	// Whether a civ is one to pick a war with depends on its army beside ours,
+	// not on how big it is.
+	[Theory]
+	[InlineData(1, 30, 1, false)]
+	[InlineData(1, 4, 12, true)]
+	[InlineData(0, 4, 12, false)]
+	public void TheArmiesDecideWhomWeFight(int byArmy, int soldiers, int citizens, bool tooStrong) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, citizens);
+		us.tileKnowledge.AddTilesToKnown(FoundAt(them, home, 5, 6).location);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Strengthen(us, soldiers);
+		Strengthen(them, 10);
+		gameData.turn = 200;
+		AdvancedTuning.Override("BuildUp=0,WarByArmy=" + byArmy);
+		Empire.Refresh(us);
+		Assert.Equal(tooStrong, Conquest.IsTooStrong(us, them));
 	}
 
 	// With nobody left we are a match for, the army is built up all the same,
