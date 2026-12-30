@@ -152,7 +152,8 @@ public partial class CityStatesPanel : PanelContainer {
 
 	// Stays to the left of the scoreboard, which may grow or fold.
 	private void PlaceBesideScoreboard() {
-		Scoreboard scoreboard = null;
+		// The watcher's panel takes the same corner.
+		Control scoreboard = WatchPanel.Current is { Visible: true } watching ? watching : null;
 		foreach (Node sibling in GetParent().GetChildren()) {
 			if (sibling is Scoreboard s && s.Visible) {
 				scoreboard = s;

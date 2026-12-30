@@ -231,15 +231,8 @@ public partial class Game : Node {
 
 	public TileInfo tileInfo = null;
 
-	// When in observer mode, the number of turns to play before prompting the
-	// user to advance the turn manually. This allows for more rapid debugging
-	// without pressing the spacebar repeatedly.
-	public int turnsLeftToFastForward = 0;
-
-	// When in observer mode, how many turns to play each time the user ends
-	// the turn, so the game pauses for review every that many turns. 0 to
-	// play one turn at a time.
-	private int fastForwardInterval = 0;
+	// When the game pauses while the user watches the AIs play.
+	public WatchPace WatchPace { get; private set; } = new(0);
 
 	bool errorOnLoad = false;
 
@@ -1371,6 +1364,10 @@ public partial class Game : Node {
 	private void OnControllerTurnStart(Player next) {
 		if (LanSession.IsSpectator) {
 			// Turns pass without the spectator.
+			return;
+		}
+		if (WatchingAiGame) {
+			OnWatchedTurnStart();
 			return;
 		}
 
@@ -2573,8 +2570,8 @@ public partial class Game : Node {
 	}
 
 	private void InterestingEvent() {
-		// Break out of fast forward mode after interesting events.
-		turnsLeftToFastForward = 0;
+		// While watching, pause after interesting events.
+		WatchPace.PauseSoon();
 	}
 
 	// How long a frame may spend handling the engine's messages to the UI.
@@ -2618,6 +2615,11 @@ public partial class Game : Node {
 		if (!handledMessage)
 			ReplayHeldMessage();
 
+		// A city being looked at may be destroyed as the AIs play on.
+		if (viewedCity != null && !EngineStorage.gameData.cities.Contains(viewedCity)) {
+			cityScreen.Hide();
+		}
+
 		if (researchQuestionDueSeconds > 0) {
 			researchQuestionDueSeconds -= delta;
 		}
@@ -2638,7 +2640,7 @@ public partial class Game : Node {
 	// rate. Edge scrolling adapted from GBiebs/OpenCiv3.
 	private void EdgeScroll(double delta) {
 		if (!EdgeScrolling.Enabled || IsMovingCamera || draggingUnit || HasVisibleModal() || hotseatHandoff != null
-			|| (FileDialog?.Visible ?? false) || (CurrentState == GameState.ComputerTurn && !LanSession.IsSpectator)) {
+			|| (FileDialog?.Visible ?? false) || (CurrentState == GameState.ComputerTurn && !OnlyWatching)) {
 			return;
 		}
 		Window window = GetWindow();
@@ -2855,22 +2857,6 @@ public partial class Game : Node {
 			// prompts them to do so, naming the tech they just discovered.
 			new MsgAskWhatToResearch().send();
 
-			if (WatchingAiGame) {
-				WarListForWatching().Track(gameData);
-			}
-
-			// Allow fast forwarding in observer mode.
-			if (gameData.observerMode && turnsLeftToFastForward > 0) {
-				--turnsLeftToFastForward;
-				new MsgEndTurn().send();
-				return;
-			}
-
-			// Paused while watching: show who's at war.
-			if (WatchingAiGame) {
-				WarListForWatching().ShowAtPause(gameData.turn);
-			}
-
 			AutosaveIfDue(gameData);
 
 			CurrentState = GameState.PlayerTurn;
@@ -2979,12 +2965,18 @@ public partial class Game : Node {
 		CurrentState = GameState.ComputerTurn;
 		warList?.HideAndContinue();
 		// Ending the turn by hand in observer mode plays on to the next pause.
-		if (EngineStorage.gameData.observerMode && fastForwardInterval > 0) {
-			turnsLeftToFastForward = fastForwardInterval - 1;
+		// The turn is that of the civ the game pauses at, not of the one it's
+		// watched as.
+		if (WatchingAiGame) {
+			WatchPace.PlayOnFrom(EngineStorage.gameData.turn);
 		}
-		new MsgEndTurn { turn = EngineStorage.gameData.turn }.send(); // Triggers actual backend processing
-																	  // Production news the player hasn't seen is out of date. Other
-																	  // hotseat players keep theirs for their own turns.
+		new MsgEndTurn {
+			turn = EngineStorage.gameData.turn,
+			playerID = WatchingAiGame ? EngineStorage.activePlayerID : null,
+		}.send(); // Triggers actual backend processing
+
+		// Production news the player hasn't seen is out of date. Other
+		// hotseat players keep theirs for their own turns.
 		if (controller != null) {
 			pendingProductionPopups.Remove(controller.id);
 			// So is a vote; the palace's upgrades can still be placed.
@@ -3013,7 +3005,7 @@ public partial class Game : Node {
 
 	// Whether every tile is drawn as known: in observer mode, or while the whole map is revealed.
 	public bool ShowsWholeMap(GameData gameData) {
-		return mapView?.ShowsWholeMap(gameData) ?? gameData.observerMode;
+		return mapView?.ShowsWholeMap(gameData) ?? gameData.ShowsEverything;
 	}
 
 	// Reveals the whole map, or puts the fog of war back. Only this client's drawing changes; the engine's map knowledge is untouched.
@@ -3226,7 +3218,7 @@ public partial class Game : Node {
 		if (MovesMapUnderPopup(@event)) {
 			return;
 		}
-		bool waiting = CurrentState == GameState.ComputerTurn && !LanSession.IsSpectator;
+		bool waiting = CurrentState == GameState.ComputerTurn && !OnlyWatching;
 		// While others move, the advisors and reports (F1 to F11) still open,
 		// to look at: in a LAN or server game that's much of the time.
 		if (waiting && !CurtainIsUp && IsModalSwitchEvent(@event)
@@ -3300,7 +3292,7 @@ public partial class Game : Node {
 	}
 
 	private void HandleMouseButtonInput(InputEventMouseButton eventMouseButton) {
-		if (CurrentState == GameState.ComputerTurn && !LanSession.IsSpectator) return;
+		if (CurrentState == GameState.ComputerTurn && !OnlyWatching) return;
 		if (eventMouseButton.ButtonIndex == MouseButton.Left) {
 			HandleLeftMouseButton(eventMouseButton);
 		} else if (eventMouseButton.ButtonIndex == MouseButton.Right && !eventMouseButton.IsPressed()) {
@@ -3420,7 +3412,7 @@ public partial class Game : Node {
 	private bool CanDoubleClick(InputEventMouseButton eventMouseButton) {
 		Tile tile = PositionToTile(eventMouseButton.Position);
 
-		return gotoInfo == null && tile?.cityAtTile != null && (tile.cityAtTile.owner == controller || LanSession.IsSpectator);
+		return gotoInfo == null && tile?.cityAtTile != null && (tile.cityAtTile.owner == controller || OnlyWatching);
 	}
 
 	// Called by the double click handler once a click turned out to be single.
@@ -3462,6 +3454,12 @@ public partial class Game : Node {
 	private void OnDoubleLeftMouseButtonClick(InputEventMouseButton eventMouseButton) {
 		Tile tile = pendingClickTile ?? PositionToTile(eventMouseButton.Position);
 		pendingClickTile = null;
+		if (WatchingAiGame) {
+			if (WatcherSeesCity(tile?.cityAtTile)) {
+				ViewCity(tile.cityAtTile);
+			}
+			return;
+		}
 		if (tile?.cityAtTile != null && LanSession.IsSpectator && LanSession.SpectatorMayLookAs(tile.cityAtTile.owner)) {
 			// A spectator looks at the game as the city's owner, so the city
 			// screen and the advisors show that civilization; the map stays
@@ -3479,7 +3477,7 @@ public partial class Game : Node {
 	}
 
 	private void HandleUnitSelectionTileClick(Tile tile) {
-		if (!Tile.IsTileValid(tile)) {
+		if (!Tile.IsTileValid(tile) || WatchingAiGame) {
 			return;
 		}
 
@@ -3543,6 +3541,22 @@ public partial class Game : Node {
 	}
 
 	private void HandleRightClickOnTile(Tile tile, InputEventMouseButton eventMouseButton) {
+		if (WatchingAiGame) {
+			// Any civ's units and cities can be looked at, as far as the view
+			// chosen shows them.
+			GameData gameData = EngineStorage.gameData;
+			bool seesUnits = ShowsWholeMap(gameData) || controller.tileKnowledge.isActiveTile(tile);
+			List<MapUnit> units = seesUnits ? UnitLayer.ShownUnits(gameData, controller, tile) : [];
+			City city = WatcherSeesCity(tile.cityAtTile) ? tile.cityAtTile : null;
+			if (units.Count > 0 || city != null) {
+				new RightClickWatcherMenu(this, tile, units, city).Open(eventMouseButton.Position);
+			} else {
+				ShowTileInfo(tile);
+			}
+			LogTileDetails(tile);
+			return;
+		}
+
 		bool shiftDown = Input.IsKeyPressed(Godot.Key.Shift);
 
 		var activeTile = controller.tileKnowledge.isActiveTile(tile);
@@ -3640,7 +3654,8 @@ public partial class Game : Node {
 		}
 
 		if (eventKeyDown.Keycode == Godot.Key.O && eventKeyDown.ShiftPressed && eventKeyDown.IsCommandOrControlPressed() && eventKeyDown.AltPressed) {
-			if (!LanSession.IsActive) {
+			// Not halfway through the AIs' turns.
+			if (!LanSession.IsActive && CurrentState == GameState.PlayerTurn && !eventKeyDown.Echo) {
 				ToggleObserverMode();
 			}
 		}
@@ -3875,14 +3890,20 @@ public partial class Game : Node {
 			} else {
 				SetObserverModeOff(gameData);
 			}
+			controller = gameData.GetUIControllerPlayer();
 		});
+		unitSelector.StartOver();
 		// Observers see the whole map.
 		mapView.InvalidateMap();
 	}
 
 	// Whether the user is watching the AIs play on this machine (observer
 	// mode outside a LAN game, whose spectators have their own news).
-	private static bool WatchingAiGame => EngineStorage.gameData?.observerMode == true && !LanSession.IsActive;
+	public static bool WatchingAiGame => EngineStorage.gameData?.observerMode == true && !LanSession.IsActive;
+
+	// Whether the user only watches, here or on a LAN, and so may look
+	// around at any time.
+	private static bool OnlyWatching => LanSession.IsSpectator || WatchingAiGame;
 
 	// The wars shown at each pause while watching, made when first needed.
 	private WarList warList;
@@ -3895,47 +3916,136 @@ public partial class Game : Node {
 		return warList;
 	}
 
-	// The most turns observer mode plays between pauses.
-	private const int MaxTurnsBetweenPauses = 2500;
-
 	// The human players to restore when observer mode is turned off.
 	private HashSet<ID> observerModeHumans = new();
 
+	// The watcher's controls, on a layer of their own over the advisors.
+	private CanvasLayer watchPanelLayer;
+
+	// Watching starts paused, seeing everything; the panel plays on.
 	private void SetObserverModeOn(GameData gameData) {
 		observerModeHumans = gameData.players.Where(p => p.isHuman).Select(p => p.id).ToHashSet();
 		foreach (Player player in gameData.players) {
 			player.isHuman = false;
 		}
 		animationController.SetAnimationsEnabled(false);
-		popupOverlay.ShowPopup(
-			new TextDialog($"Pause every how many turns? (up to {MaxTurnsBetweenPauses})",
-							"Turns: ", "100",
-							BoxContainer.AlignmentMode.Begin,
-							(string turns) => {
-								// Ignore what isn't a number of turns rather than throwing.
-								if (int.TryParse(turns, out int n) && n >= 0) {
-									n = Math.Min(n, MaxTurnsBetweenPauses);
-									fastForwardInterval = n;
-									turnsLeftToFastForward = n;
-								}
-								// Play on to the first pause straight away.
-								if (CurrentState == GameState.PlayerTurn) {
-									DoActualEndTurn();
-								}
-							}),
-				PopupOverlay.PopupCategory.Advisor);
+		TurnHandling.WatchAs(gameData, null);
+		// Nothing the turn opened with is the watcher's to answer.
+		turnOpening = false;
+		governmentPromptDue = false;
+
+		WatchPace = new WatchPace(gameData.turn);
+		watchPanelLayer = new CanvasLayer { Layer = 80 };
+		WatchPanel panel = new(this);
+		watchPanelLayer.AddChild(panel);
+		panel.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+		panel.GrowHorizontal = Control.GrowDirection.Begin;
+		panel.OffsetLeft = panel.OffsetRight = 0;
+		panel.OffsetTop = panel.OffsetBottom = 48;
+		AddChild(watchPanelLayer);
 	}
 
 	private void SetObserverModeOff(GameData gameData) {
-		fastForwardInterval = 0;
-		turnsLeftToFastForward = 0;
+		watchPanelLayer?.QueueFree();
+		watchPanelLayer = null;
 		warList?.HideAndContinue();
+		// Whoever was watched last, the civ played on is the one whose turn
+		// it is.
+		TurnHandling.WatchAs(gameData, null);
 		foreach (Player player in gameData.players) {
 			if (player.id == EngineStorage.uiControllerID || observerModeHumans.Contains(player.id)) {
 				player.isHuman = true;
 			}
 		}
 		animationController.ApplyPreferences();
+	}
+
+	// The screens that fill the window, and hiding the interface, hide the
+	// watcher's controls too.
+	public bool ShowsWatchPanel => !cityScreen.Visible && !civilopedia.Visible && !diplomacy.Visible
+		&& !EndOfGame.InProgress && GetNode<Control>("CanvasLayer/Control").Visible;
+
+	// Watches the game as the civilization, with its fog of war, or with
+	// null sees everything. Works at any time, also while the AIs move.
+	public void WatchAs(ID civ) {
+		if (!WatchingAiGame) {
+			return;
+		}
+		EngineStorage.ReadGameData((GameData gameData) => {
+			TurnHandling.WatchAs(gameData, civ);
+			controller = gameData.GetUIControllerPlayer();
+			// Goes to the civ if the map in front of us is unknown to it.
+			Tile middle = mapView.tileOnScreenAt(gameData.map, GetViewport().GetVisibleRect().Size / 2);
+			if (civ != null && !controller.tileKnowledge.isTileKnown(middle)
+				&& (controller.cities.Find(c => c.IsCapital())?.location ?? controller.units.FirstOrDefault()?.location) is Tile home) {
+				mapView.centerCameraOnTile(home);
+			}
+		});
+		mapView.InvalidateMap();
+		// What's open shows the civ now watched.
+		advisor.RefreshAfterGameReplaced();
+		gameViews.Refresh();
+	}
+
+	// The watcher's Play and Pause button. The turn under way is played out
+	// before the game pauses.
+	public void PlayOrPauseWatching() {
+		if (CurrentState == GameState.PlayerTurn) {
+			OnPlayerEndTurn();
+		} else {
+			WatchPace.PauseSoon();
+		}
+	}
+
+	// A turn starts while the user watches: the game plays on, or pauses for
+	// them to look around for as long as they like.
+	private void OnWatchedTurnStart() {
+		bool paused = false;
+		EngineStorage.ReadGameData((GameData gameData) => {
+			// The civ watched may have been destroyed.
+			if (controller?.id != EngineStorage.uiControllerID) {
+				controller = gameData.GetUIControllerPlayer();
+				mapView.InvalidateMap();
+			}
+			WarListForWatching().Track(gameData);
+			paused = WatchPace.PausesAt(gameData.turn);
+			if (!paused) {
+				new MsgEndTurn { playerID = EngineStorage.activePlayerID }.send();
+				return;
+			}
+			warList.ShowAtPause(gameData.turn);
+			CurrentState = GameState.PlayerTurn;
+		});
+		if (viewedCity != null) {
+			cityScreen.RefreshCity(viewedCity);
+		}
+		if (paused) {
+			EmitSignal(SignalName.PlayerTurnStart);
+		}
+	}
+
+	// The city a watcher has open on the city screen.
+	private City viewedCity;
+
+	// Whether a watcher sees the city on the map.
+	private bool WatcherSeesCity(City city) {
+		return city != null && (ShowsWholeMap(EngineStorage.gameData) || controller.tileKnowledge.isTileKnown(city.location));
+	}
+
+	// Shows a watcher any civ's city, to look at only. The land around it
+	// shows as it is, whatever the civ being watched knows of it: looking
+	// must not teach that civ anything.
+	public void ViewCity(City city) {
+		if (cityScreen.Visible) {
+			cityScreen.Hide();
+		}
+		bool revealed = mapView.revealWholeMap;
+		mapView.revealWholeMap = true;
+		viewedCity = city;
+		EngineStorage.ReadGameData((GameData gameData) => cityScreen.ShowForeignCity(gameData, city, () => {
+			viewedCity = null;
+			mapView.revealWholeMap = revealed;
+		}));
 	}
 
 	private void ToggleGridCoordinates() {
@@ -4841,6 +4951,10 @@ public partial class Game : Node {
 	}
 
 	public void ShowCityScreenForCity(GameData gameData, City city) {
+		if (WatchingAiGame) {
+			ViewCity(city);
+			return;
+		}
 		city.RecalculateCitizenMoods(gameData);
 		EmitSignal(SignalName.ShowCityScreen, new ParameterWrapper<City>(city));
 	}

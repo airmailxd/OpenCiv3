@@ -505,6 +505,55 @@ public partial class RightClickTileMenu : RightClickMenu {
 	}
 }
 
+// What someone watching the AIs play sees of a tile: every unit there and
+// the city, whoever they belong to, to look at but not to order about.
+public partial class RightClickWatcherMenu : RightClickMenu {
+	public RightClickWatcherMenu(Game game, Tile tile, List<MapUnit> units, City city) : base(game) {
+		AddItem("Terrain Info", () => {
+			CloseAndDelete();
+			game.ShowTileInfo(tile);
+		});
+
+		if (city != null) {
+			AddTreeSeparator();
+			AddItem($"Zoom to {city.name}", () => {
+				CloseAndDelete();
+				game.ViewCity(city);
+			});
+			AddCivilopediaItem(city);
+		}
+
+		if (units.Count > 0) {
+			AddTreeSeparator();
+			// Those aboard a transport or in an army come after it.
+			foreach (MapUnit unit in units
+				.GroupBy(u => u.CanCarryUnits() ? u.id : u.loadedOnUnitId ?? ID.None("Other"))
+				.SelectMany(g => g.OrderBy(u => u.CanCarryUnits() ? 0 : 1))) {
+				Civilization civ = unit.owner.civilization;
+				string whose = string.IsNullOrEmpty(civ.adjective) ? civ.noun : civ.adjective;
+				AddItem($"{(unit.IsLoaded() ? "    " : "")}{whose} {unit.Describe()}", () => {
+					CloseAndDelete();
+					Civilopedia.OpenFor(unit.unitType);
+				});
+			}
+		}
+
+		// The civs here, to watch the game as.
+		ID watchedAs = EngineStorage.gameData.watchedAs;
+		List<Player> civs = units.Select(u => u.owner).Prepend(city?.owner)
+			.Where(p => p != null && !p.IsIndependent && !p.defeated && p.id != watchedAs).Distinct().ToList();
+		if (civs.Count > 0) {
+			AddTreeSeparator();
+			foreach (Player civ in civs) {
+				AddItem($"Watch as {AdvisorUtils.CivTitle(civ)}", () => {
+					CloseAndDelete();
+					game.WatchAs(civ.id);
+				});
+			}
+		}
+	}
+}
+
 // A right click menu for the player's city when there are no units.
 public partial class RightClickCityMenu : RightClickMenu {
 	public RightClickCityMenu(Game game, Tile tile) : base(game) {

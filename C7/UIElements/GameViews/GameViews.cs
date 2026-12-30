@@ -71,6 +71,7 @@ public partial class GameViews : CenterContainer {
 	private void OnShowGameView(string gameView) {
 		log.Information("Showing {GameView}", gameView);
 		HideGameViews();
+		latest = gameView;
 
 		// As with the advisors, a view that fails to fill itself in is still
 		// shown, and the failure logged to the game's log rather than only to
@@ -83,6 +84,16 @@ public partial class GameViews : CenterContainer {
 
 		Show();
 	}
+
+	// Fills in the view on show again, as for another civilization being
+	// watched.
+	public void Refresh() {
+		if (Visible && latest != null) {
+			OnShowGameView(latest);
+		}
+	}
+
+	private string latest;
 
 	private void ShowGameViewScreen(string gameView) {
 		switch (gameView) {
@@ -111,6 +122,7 @@ public partial class GameViews : CenterContainer {
 	}
 
 	private void HideGameViews() {
+		latest = null;
 		wondersView.Hide();
 		victoryStatusView.Hide();
 		palaceView.Hide();

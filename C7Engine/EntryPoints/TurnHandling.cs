@@ -320,11 +320,14 @@ namespace C7Engine {
 			return false;
 		}
 
-		// In observer mode, follows the first civ still in the game, in turn
-		// order, if the one being followed has been destroyed.
+		// In observer mode, the game pauses at one civ's turn: if it has been
+		// destroyed, that of the first civ still in the game, in turn order.
+		// The one the game is watched as may be another; when that one is
+		// destroyed, the whole map is shown again.
 		private static void FollowAnotherCivIfFollowedOneFell(GameData gameData) {
 			Player followed = gameData.GetPlayer(EngineStorage.activePlayerID);
 			if (followed != null && !followed.defeated) {
+				ShowEverythingIfWatchedCivFell(gameData);
 				return;
 			}
 			Player next = PlayersInTurnOrder(gameData).FirstOrDefault(p => !p.defeated && !p.IsIndependent);
@@ -333,7 +336,24 @@ namespace C7Engine {
 			}
 			log.Information("{Followed} has been destroyed; now following {Next}", followed, next);
 			EngineStorage.activePlayerID = next.id;
-			EngineStorage.uiControllerID = next.id;
+			if (gameData.watchedAs == null) {
+				EngineStorage.uiControllerID = next.id;
+			}
+			ShowEverythingIfWatchedCivFell(gameData);
+		}
+
+		private static void ShowEverythingIfWatchedCivFell(GameData gameData) {
+			if (gameData.watchedAs != null && gameData.GetPlayer(gameData.watchedAs)?.defeated != false) {
+				WatchAs(gameData, null);
+			}
+		}
+
+		// Watches the game as the civ, or with null sees everything. The
+		// screens that are about one civ, like the advisors, then show the
+		// one whose turn the game pauses at.
+		public static void WatchAs(GameData gameData, ID civ) {
+			gameData.watchedAs = civ;
+			EngineStorage.uiControllerID = civ ?? EngineStorage.activePlayerID;
 		}
 
 		// Turns the turn under way, played in turn, into one the humans play

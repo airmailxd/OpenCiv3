@@ -34,17 +34,30 @@ public partial class UnitSelector : Node {
 
 	public override void _Ready() {
 		game.PlayerTurnEnd += () => {
-			game.LeaveUnitOrderModes();
-			NoMoreAutoselectableUnitsEmitted = false;
-			CurrentlySelectedUnit = MapUnit.NONE;
-			previousStack = null;
-			previousType = null;
+			StartOver();
 		};
+	}
+
+	// Forgets the selection, as when the user goes from playing to watching
+	// or back.
+	public void StartOver() {
+		game.LeaveUnitOrderModes();
+		NoMoreAutoselectableUnitsEmitted = false;
+		CurrentlySelectedUnit = MapUnit.NONE;
+		previousStack = null;
+		previousType = null;
 	}
 
 	public override void _Process(double delta) {
 		if (game.CurrentState != GameState.PlayerTurn) return;
 		if (NoMoreAutoselectableUnitsEmitted) return;
+		// Selecting a unit wakes it and stops its orders, so someone only
+		// watching selects none.
+		if (WatchingAiGame) {
+			NoMoreAutoselectableUnitsEmitted = true;
+			EmitSignal(SignalName.NoMoreAutoselectableUnits);
+			return;
+		}
 		if (EngineStorage.HasPendingAnimations()) return;
 		if (game.IsChoosingProduction) return;
 
@@ -125,6 +138,9 @@ public partial class UnitSelector : Node {
 	 * Returns whether the selected unit has remaining moves.
 	 **/
 	public bool SetSelectedUnit(MapUnit unit) {
+		if (WatchingAiGame) {
+			return false;
+		}
 		// Selecting a unit wakes it and stops its orders. Do that here so the
 		// UI responds at once, and in the engine, which on a LAN may be on
 		// the host's machine.

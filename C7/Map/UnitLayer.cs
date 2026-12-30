@@ -835,7 +835,7 @@ public partial class UnitLayer : LooseLayer {
 	}
 
 	private static bool SeesAllUnits(GameData gameData) {
-		return gameData.observerMode || C7Engine.DebugMode.IsOn(gameData);
+		return gameData.ShowsEverything || C7Engine.DebugMode.IsOn(gameData);
 	}
 
 	private bool UnitsVisible(GameData gameData, Player player, Tile t) {

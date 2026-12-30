@@ -205,6 +205,14 @@ namespace C7GameData {
 
 		public bool observerMode = false;
 
+		// In observer mode, the civilization the game is watched as, whose
+		// fog of war the map shows; null to see everything. Only changes
+		// what's shown, never what the players know or do.
+		public ID watchedAs;
+
+		// Whether the map shows everything there is, to someone watching.
+		public bool ShowsEverything => observerMode && watchedAs == null;
+
 		// Whether the scenario turned on Civ3's debug mode (its GAME "Debug
 		// Mode" flag), which unlocks the editing commands (see
 		// C7Engine.DebugMode). They never work in a LAN game.

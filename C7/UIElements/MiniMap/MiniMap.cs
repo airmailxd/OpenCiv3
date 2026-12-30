@@ -132,7 +132,7 @@ public partial class MiniMap : Control {
 
 	// Whether every tile is shown: in observer mode, or while the map view reveals the whole map.
 	private bool ShowsWholeMap(GameData gD) {
-		return mapView?.ShowsWholeMap(gD) ?? gD.observerMode;
+		return mapView?.ShowsWholeMap(gD) ?? gD.ShowsEverything;
 	}
 
 	private MapStamp ComputeStamp(GameData gD) {
