@@ -261,9 +261,6 @@ public partial class MapUnit {
 	private void MoveStraightTo(Tile destination) {
 		path = null;
 		isFortified = false;
-		if (WorkerJob != null) {
-			resetWorkerJob();
-		}
 		RelocateTo(destination);
 		if (owner.isHuman) {
 			new MsgUnitMoved(this).send();
@@ -706,6 +703,13 @@ public partial class MapUnit {
 	// movement points; callers handle those. `movedThere` is whether this
 	// is the unit's own move (see OnEnterTile).
 	private void RelocateTo(Tile newLoc, bool movedThere = false) {
+		// A worker that leaves gives up what it was doing there. (An AI's took
+		// its job along, and the work done on it, to be finished wherever its
+		// turn ended.)
+		if (WorkerJob != null) {
+			resetWorkerJob();
+		}
+
 		// Leave old tile
 		if (!location.unitsOnTile.Remove(this))
 			throw new System.Exception("Failed to remove unit from tile it's supposed to be on");
