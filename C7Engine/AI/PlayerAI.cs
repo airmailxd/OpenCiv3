@@ -106,7 +106,9 @@ namespace C7Engine {
 			// On trial: march on enemy cities in force (see WarCampaign).
 			await WarCampaign.PlayTurn(player, gameData);
 			// The Advanced AI's wars of conquest.
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await C7Engine.AI.Advanced.Conquest.PlayTurn(player, gameData);
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			C7Engine.AI.Advanced.Broker.AfterBlows(player, gameData);
 			// The Standard AI plots war as Civ3 does instead (see Civ3War).
 			Civ3War.PlayTurn(player, gameData);
@@ -129,15 +131,19 @@ namespace C7Engine {
 			// enemy cities they can take (see AirdropAI).
 			AirdropAI.PlayTurn(player, gameData);
 			// The Advanced AI's spare workers join its towns.
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await C7Engine.AI.Advanced.Joiners.PlayTurn(player);
 			await DoUnitActions(player);
 			// Units in enemy land pillage its improvements (see PillageAI).
 			await PillageAI.PlayTurn(player, gameData);
 			// Its idle soldiers stand by the workers near the front.
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await C7Engine.AI.Advanced.Conquest.CoverWorkers(player);
 			// The Advanced AI plans what all its cities build.
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			C7Engine.AI.Advanced.BuildPlanner.PlayTurn(player);
 			C7Engine.AI.Advanced.ResearchPlanner.Reconsider(player, gameData);
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			// A city under threat builds a defender, and gold goes first to
 			// hurrying what is needed; upgrades come after, with what's
 			// left (upgrading first spent the gold a threatened city's
@@ -159,6 +165,7 @@ namespace C7Engine {
 			// Before ending the turn, adjust our sliders. We do this after unit
 			// moves so that any worker moves that finished during the unit moves
 			// will be usable (like if a luxury got hooked up).
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			AdjustSliders(player);
 			AiExperiments.onTurnPlayed?.Invoke(player);
 

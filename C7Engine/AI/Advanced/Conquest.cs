@@ -309,8 +309,12 @@ namespace C7Engine.AI.Advanced {
 			if (Sails(player)) {
 				Scout(s, player);
 			}
+			// (It may take a while on a big map, so the window gets to draw now
+			// and then.)
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await RaiseArmies(s, player);
 			List<City> targets = Targets(s, player);
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			if (targets.Count == 0 && s.stacks.Count == 0) {
 				s.pool.ForEach(Release);
 				s.pool.Clear();
@@ -341,17 +345,23 @@ namespace C7Engine.AI.Advanced {
 					await Play(s, k, player);
 				}
 				LeaveGuards(s, player);
+				await EngineStorage.YieldIfFrameBudgetSpent();
 				await SendOut(s, player);
+				await EngineStorage.YieldIfFrameBudgetSpent();
 				// A leader who arose today doesn't spend the night in the open.
 				await RaiseArmies(s, player);
 				await Watch(s, player);
+				await EngineStorage.YieldIfFrameBudgetSpent();
 				await Wait(s, player);
 				await Breach(s, player);
 				s.stacks.RemoveAll(k => k.units.Count == 0);
 			}
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await PlaySea(s, player, targets);
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await SpareArmies(s, player);
 			await CoverGuns(s, player);
+			await EngineStorage.YieldIfFrameBudgetSpent();
 			await ParkGuns(s, player);
 		}
 
@@ -425,9 +435,10 @@ namespace C7Engine.AI.Advanced {
 		private static List<City> Within(Player us, Player them) {
 			HashSet<int> ours = us.cities.Select(c => c.location.continent).ToHashSet();
 			State s = states.GetOrCreateValue(us);
-			return them.cities.Where(c => ours.Contains(c.location.continent) && AIFogOfWar.KnowsTile(us, c.location)
-				&& !(s.noWayUntil.TryGetValue(c, out int until) && Turn < until)).ToList();
+			return them.cities.Where(c => ours.Contains(c.location.continent) && CanMarchOn(s, us, c)).ToList();
 		}
+
+		private static bool CanMarchOn(State s, Player us, City c) => AIFogOfWar.KnowsTile(us, c.location) && !(s.noWayUntil.TryGetValue(c, out int until) && Turn < until);
 
 		// The landmass the army keeps to, or -1: the one with most of our cities,
 		// while others live there too. Nobody is carried away from there then
@@ -1019,6 +1030,10 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					foreach ((TileDirection dir, Tile n) in t.neighbors) {
+						// (No step takes less than nothing.)
+						if (turns.TryGetValue(n, out float known) && known <= at) {
+							continue;
+						}
 						if (n == Tile.NONE || !n.IsLand() || (n.HasCity() && n.cityAtTile.owner != us) || !type.CanMoveBetween(n, t)) {
 							continue;
 						}
@@ -1073,6 +1088,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			await Reinforce(s, us, pool);
 			while (s.stacks.Count < MaxStacks && pool.Count > 0) {
+				await EngineStorage.YieldIfFrameBudgetSpent();
 				Move best = null;
 				foreach (City city in open) {
 					foreach (Gait gait in new[] { Gait.Wheels, Gait.Foot, Gait.Fast }) {
@@ -2096,9 +2112,12 @@ namespace C7Engine.AI.Advanced {
 			// Whether our soldiers in the open don't count as being in their way:
 			// they may be gone by tonight.
 			private readonly bool ride;
-			// The strongest attack that can reach each tile, and how many can.
-			private readonly Dictionary<Tile, float> attack = new(ReferenceEqualityComparer.Instance);
-			private readonly Dictionary<Tile, int> attackers = new(ReferenceEqualityComparer.Instance);
+			// The strongest attack that can reach each tile, and how many can, by
+			// the tiles' numbers.
+			private readonly GameMap map = EngineStorage.gameData.map;
+			private readonly float[] attack;
+			private readonly int[] attackers;
+			private bool any;
 
 			public static Danger Of(Player us) => cache.TryGetValue(us, out Danger d) && d.turn == Turn ? d : Refresh(us);
 
@@ -2133,10 +2152,12 @@ namespace C7Engine.AI.Advanced {
 				return d;
 			}
 
-			public bool Threatens(Tile t) => attack.ContainsKey(t);
+			private int NumberOf(Tile t) => map.tileCoordsToIndex(t.XCoordinate, t.YCoordinate);
 
-			public int Attackers(Tile t) => attackers.GetValueOrDefault(t);
-			public float Strength(Tile t) => attack.GetValueOrDefault(t);
+			public bool Threatens(Tile t) => Strength(t) > 0;
+
+			public int Attackers(Tile t) => t == null || t == Tile.NONE ? 0 : attackers[NumberOf(t)];
+			public float Strength(Tile t) => t == null || t == Tile.NONE ? 0 : attack[NumberOf(t)];
 
 			// The moves of the fastest attacker the civ knows how to build.
 			private static int MovesOf(Player other) => Math.Max(1, EngineStorage.gameData.unitPrototypes.Where(p => p.attack > 0 && Empire.IsSoldier(p) && !p.unproducible && p.IsProducibleBy(other.civilization)
@@ -2146,6 +2167,10 @@ namespace C7Engine.AI.Advanced {
 				this.us = us;
 				this.ride = ride;
 				turn = Turn;
+				attack = new float[map.tiles.Count];
+				attackers = new int[map.tiles.Count];
+				Trail trail = roads ? Trail.For(map) : null;
+				Dictionary<(Tile at, UnitPrototype type, float moves), (float strength, int count)> stacks = new();
 				foreach (Player other in EngineStorage.gameData.players) {
 					if (other == us || AIThreat.IsHostile(us, other) == atPeace || atPeace && (other.IsIndependent || other.defeated)) {
 						continue;
@@ -2155,71 +2180,159 @@ namespace C7Engine.AI.Advanced {
 					if (roads && !other.IsIndependent) {
 						float hidden = Empire.Of(us).EnemyAttack;
 						int moves = ride ? MovesOf(other) : 1;
+						trail.StartKind(other, null);
 						foreach (City c in other.cities) {
 							if (AIFogOfWar.KnowsTile(us, c.location) && !AIFogOfWar.SeesUnitsOn(us, c.location)) {
-								Spread(other, c.location, moves, hidden, null);
+								Spread(trail, c.location, moves, hidden, 1);
 							}
 						}
 					}
+					stacks.Clear();
 					foreach (MapUnit u in other.units) {
 						Tile at = u.location;
 						if (at == null || at == Tile.NONE || !u.IsLandUnit() || !u.CanAttack() || u.IsLoaded() || !AIFogOfWar.SeesUnitsOn(us, at) || !u.IsSeenBy(us)) {
 							continue;
 						}
 						float strength = (float)u.CombatBaseStrength(CombatRole.Attack);
+						int moves = Math.Max(1, u.MaxMovementPoints());
 						if (roads) {
-							Spread(other, at, Math.Max(1, u.MaxMovementPoints()), strength, u.unitType);
+							(float most, int count) = stacks.GetValueOrDefault((at, u.unitType, moves));
+							stacks[(at, u.unitType, moves)] = (Math.Max(most, strength), count + 1);
 							continue;
 						}
-						foreach (Tile t in at.GetTilesWithinRankDistance(Math.Max(1, u.MaxMovementPoints()))) {
-							if (t != Tile.NONE && t.IsLand() && strength > attack.GetValueOrDefault(t)) {
-								attack[t] = strength;
+						foreach (Tile t in at.GetTilesWithinRankDistance(moves)) {
+							if (t != Tile.NONE && t.IsLand()) {
+								Mark(NumberOf(t), strength);
 							}
 						}
 					}
+					foreach (var kind in stacks.GroupBy(k => k.Key.type)) {
+						trail.StartKind(other, kind.Key);
+						foreach (((Tile at, UnitPrototype _, float moves), (float strength, int count)) in kind) {
+							Spread(trail, at, moves, strength, count);
+						}
+					}
+				}
+				trail?.GiveBack();
+			}
+
+			private void Mark(int tile, float strength) {
+				if (strength > attack[tile]) {
+					attack[tile] = strength;
+					any = true;
 				}
 			}
 
-			// Marks every tile an enemy could attack next turn, by the roads it
-			// may use too: three tiles a move in its own land.
-			private void Spread(Player other, Tile from, float moves, float strength, UnitPrototype type) {
-				Dictionary<Tile, float> left = new(ReferenceEqualityComparer.Instance) { [from] = moves };
-				HashSet<Tile> struck = new(ReferenceEqualityComparer.Instance);
-				Queue<Tile> open = new();
-				open.Enqueue(from);
-				while (open.TryDequeue(out Tile t)) {
-					float have = left[t];
-					foreach ((TileDirection dir, Tile n) in t.neighbors) {
-						if (n == Tile.NONE || !n.IsLand() || (type != null && !type.CanMoveBetween(t, n))) {
+			// The searches of a map of dangers, by the tiles' numbers. What an
+			// earlier one left doesn't count.
+			private sealed class Trail {
+				public const int Ways = 8;
+
+				// One is kept to use again: each turn takes several.
+				[ThreadStatic] private static Trail spare;
+
+				private readonly int tiles;
+				// The moves left at a tile, the search that found it, and the last
+				// one that struck there.
+				public readonly float[] left;
+				public readonly int[] foundBy, struckBy;
+				public readonly Queue<int> open = new();
+				public int search;
+				// The steps from a tile for a kind of unit, looked up once: where to
+				// (-1: nowhere) and the moves it takes (infinitely many where it has
+				// to fight first). Late in the game hundreds of soldiers may go by
+				// the same railroads.
+				public readonly int[] to;
+				public readonly float[] cost;
+				public readonly int[] knownFor;
+				public int kind;
+				public Player other;
+				public UnitPrototype type;
+
+				private Trail(int tiles) {
+					this.tiles = tiles;
+					(left, foundBy, struckBy, knownFor) = (new float[tiles], new int[tiles], new int[tiles], new int[tiles]);
+					(to, cost) = (new int[Ways * tiles], new float[Ways * tiles]);
+				}
+
+				public static Trail For(GameMap map) {
+					Trail trail = spare?.tiles == map.tiles.Count ? spare : new(map.tiles.Count);
+					spare = null;
+					return trail;
+				}
+
+				public void StartKind(Player other, UnitPrototype type) {
+					++kind;
+					(this.other, this.type) = (other, type);
+				}
+
+				public void GiveBack() {
+					(other, type) = (null, null);
+					open.Clear();
+					spare = this;
+				}
+			}
+
+			// Marks every tile that so many enemies of the trail's kind could
+			// attack next turn from where they stand, by the roads they may use
+			// too: three tiles a move in their own land.
+			private void Spread(Trail trail, Tile from, float moves, float strength, int count) {
+				int search = ++trail.search, start = NumberOf(from);
+				trail.left[start] = moves;
+				trail.foundBy[start] = search;
+				trail.open.Enqueue(start);
+				while (trail.open.TryDequeue(out int t)) {
+					if (trail.knownFor[t] != trail.kind) {
+						LookUpSteps(trail, t);
+					}
+					float have = trail.left[t];
+					for (int way = Trail.Ways * t; way < Trail.Ways * (t + 1); ++way) {
+						int n = trail.to[way];
+						if (n < 0) {
 							continue;
 						}
-						if (strength > attack.GetValueOrDefault(n)) {
-							attack[n] = strength;
+						Mark(n, strength);
+						if (trail.struckBy[n] != search) {
+							trail.struckBy[n] = search;
+							attackers[n] += count;
 						}
-						if (struck.Add(n)) {
-							attackers[n] = attackers.GetValueOrDefault(n) + 1;
-						}
-						// It must fight whoever of ours is there first.
-						if (n.cityAtTile?.owner == us || !ride && n.unitsOnTile.Exists(o => o.owner == us && o.CanDefendOnLand())) {
-							continue;
-						}
-						float then = have - TilePath.GetMovementCost(other, t, dir, n, type);
-						if (then > .001f && then > left.GetValueOrDefault(n) + .001f) {
-							left[n] = then;
-							open.Enqueue(n);
+						float then = have - trail.cost[way];
+						if (then > .001f && then > (trail.foundBy[n] == search ? trail.left[n] : 0) + .001f) {
+							trail.left[n] = then;
+							trail.foundBy[n] = search;
+							trail.open.Enqueue(n);
 						}
 					}
 				}
 			}
 
-			public bool Any => attack.Count > 0 || EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && AtWar(us, p));
+			private void LookUpSteps(Trail trail, int tile) {
+				trail.knownFor[tile] = trail.kind;
+				Tile t = map.tiles[tile];
+				int way = Trail.Ways * tile, end = way + Trail.Ways;
+				foreach ((TileDirection dir, Tile n) in t.neighbors) {
+					if (n == Tile.NONE || !n.IsLand() || (trail.type != null && !trail.type.CanMoveBetween(t, n))) {
+						continue;
+					}
+					trail.to[way] = NumberOf(n);
+					// They must fight whoever of ours is there first.
+					trail.cost[way++] = n.cityAtTile?.owner == us || !ride && n.unitsOnTile.Exists(o => o.owner == us && o.CanDefendOnLand()) ? float.PositiveInfinity
+						: TilePath.GetMovementCost(trail.other, t, dir, n, trail.type);
+				}
+				for (; way < end; ++way) {
+					trail.to[way] = -1;
+				}
+			}
+
+			public bool Any => any || EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && AtWar(us, p));
 
 			public float Penalty(Tile t) => t.cityAtTile?.owner == us ? 0
-				: (attack.ContainsKey(t) ? 3 : 0) + (AIThreat.IsHostileTerritory(us, t) ? 2 : 0);
+				: (Threatens(t) ? 3 : 0) + (AIThreat.IsHostileTerritory(us, t) ? 2 : 0);
 
 			// Whether an enemy would likely beat the unit there.
 			public bool Catches(MapUnit u, Tile t, float risk = .4f) {
-				if (!attack.TryGetValue(t, out float strength)) {
+				float strength = Strength(t);
+				if (strength <= 0) {
 					return false;
 				}
 				float defence = (float)u.CombatBaseStrength(CombatRole.Defense) * (1 + (float)t.overlayTerrainType.defenseBonus.amount);

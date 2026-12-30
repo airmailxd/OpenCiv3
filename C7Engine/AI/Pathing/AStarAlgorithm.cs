@@ -86,11 +86,8 @@ namespace C7Engine.Pathing {
 
 		private int FindFirstReachable(Tile start, IReadOnlyList<Tile> candidates, MapUnit unit, ReachableTiles reachable, bool wantPath,
 				out TilePath path) {
-			// For human water units, whether land strips block movement depends
-			// on whether the destination was explored, so a single search can't
-			// answer for every candidate.
 			if (unit.IsWaterUnit() && unit.owner.PathsByExploredMap) {
-				return base.FindFirstReachable(start, candidates, unit, out path);
+				return FirstReachableByExploredMap(start, candidates, unit, wantPath, out path);
 			}
 
 			// Which water bodies a water unit can reach only depends on the
@@ -162,6 +159,53 @@ namespace C7Engine.Pathing {
 				path = SearchForPath(start, candidates[next], unit);
 			}
 			return next;
+		}
+
+		// The same for ships whose paths go by what their owner has explored.
+		// Whether land strips block them depends on whether the destination was
+		// explored, so it takes two searches to tell which candidates they can
+		// reach: a failed one for an explored tile answers for all explored
+		// ones, and one for an unexplored tile for the others.
+		private int FirstReachableByExploredMap(Tile start, IReadOnlyList<Tile> candidates, MapUnit ship, bool wantPath, out TilePath path) {
+			PathingShortcuts.WaterBodies waterBodies = null;
+			PathSearchContext toExplored = null, toUnexplored = null;
+			path = null;
+			try {
+				for (int i = 0; i < candidates.Count; ++i) {
+					Tile c = candidates[i];
+					if (c == null || c == Tile.NONE) {
+						continue;
+					}
+					if (c == start) {
+						path = TilePath.EmptyPath(start);
+						return i;
+					}
+					ref PathSearchContext failed = ref ship.owner.HasExploredTile(c) ? ref toExplored : ref toUnexplored;
+					if (failed != null) {
+						if (IsReachableFromExpanded(failed, start, c, ship, ref waterBodies)) {
+							path = wantPath ? SearchForPath(start, c, ship) : null;
+							return i;
+						}
+						continue;
+					}
+					PathSearchContext ctx = PathSearchContext.Rent(start.map);
+					int found = Search(ctx, start, c, ship, double.PositiveInfinity);
+					if (found >= 0) {
+						path = ctx.MakePath(found, c);
+						PathSearchContext.Return(ctx);
+						return i;
+					}
+					failed = ctx;
+				}
+				return -1;
+			} finally {
+				if (toExplored != null) {
+					PathSearchContext.Return(toExplored);
+				}
+				if (toUnexplored != null) {
+					PathSearchContext.Return(toUnexplored);
+				}
+			}
 		}
 
 		// After a failed search, the first candidate from index `from` on
@@ -288,6 +332,8 @@ namespace C7Engine.Pathing {
 			// which stays useful where railroads make steps free.
 			LandmarkHeuristic.Goal landmarks = UseLandmarks ? LandmarkHeuristic.ForSearch(unit, destination, movementPoints) : null;
 
+			bool extraCosts = OutsideTerritoryCost > 0 || StepPenalty != null;
+
 			// Note: ctx's arrays may be reallocated by ctx.Id, so they are
 			// always accessed through ctx.
 			int startId = ctx.Id(start);
@@ -320,33 +366,58 @@ namespace C7Engine.Pathing {
 
 				foreach (KeyValuePair<TileDirection, Tile> pair in currentTile.neighbors) {
 					Tile neighbor = pair.Value;
-					if (neighbor == Tile.NONE || !CanWalkOnto(neighbor, owner, byExploredMap, isLandUnit, isWaterUnit)) {
+					if (neighbor == Tile.NONE) {
 						continue;
 					}
-					if (applyLandStrip && GameMap.IsLandStrip(currentTile, neighbor)) {
-						continue;
-					}
-					if (checkSteps && !(byExploredMap && !owner.HasExploredTile(neighbor)) && !type.CanMoveBetween(currentTile, neighbor)) {
+					// No step costs less than nothing, so one that couldn't
+					// improve on what we know isn't looked at any further.
+					int id = ctx.Id(neighbor);
+					byte f = ctx.flags[id];
+					if ((f & PathSearchContext.CLOSED) != 0 || currentCost >= ctx.cost[id]) {
 						continue;
 					}
 
-					int id = ctx.Id(neighbor);
-					if ((ctx.flags[id] & PathSearchContext.CLOSED) != 0) {
+					// What doesn't depend on the tile we come from is found
+					// out once per search.
+					if ((f & PathSearchContext.LOOKED_UP) == 0) {
+						f = LookUp(ctx, id, neighbor, owner, byExploredMap, isLandUnit, isWaterUnit);
+					}
+					if ((f & PathSearchContext.WALKABLE) == 0) {
+						continue;
+					}
+					if (extraCosts && currentCost + (ctx.outside[id] + ctx.penalty[id]) >= ctx.cost[id]) {
+						continue;
+					}
+
+					if (applyLandStrip && GameMap.IsLandStrip(currentTile, neighbor)) {
+						continue;
+					}
+					if (checkSteps && (f & PathSearchContext.UNEXPLORED) == 0 && !type.CanMoveBetween(currentTile, neighbor)) {
 						continue;
 					}
 
 					float edgeCost = UnitWalker.EdgeCost(owner, currentTile, pair.Key, neighbor, movementPoints, type);
-					if (OutsideTerritoryCost > 0 && neighbor.OwningPlayer() != owner) {
-						edgeCost += OutsideTerritoryCost;
-					}
-					if (StepPenalty != null) {
-						edgeCost += StepPenalty(neighbor);
+					if (extraCosts) {
+						edgeCost += ctx.outside[id];
+						edgeCost += ctx.penalty[id];
 					}
 					Relax(ctx, current, id, neighbor, destination, currentCost + edgeCost, maxCost, heuristicScale, landmarks);
 				}
 			}
 
 			return -1;
+		}
+
+		// Notes whether the search may walk onto the tile and whether its owner
+		// has explored it, and what a step onto it costs on top of the moves.
+		private byte LookUp(PathSearchContext ctx, int id, Tile tile, Player owner, bool byExploredMap, bool isLandUnit, bool isWaterUnit) {
+			bool unexplored = byExploredMap && !owner.HasExploredTile(tile);
+			bool walkable = unexplored || CanWalkOnto(tile, owner, false, isLandUnit, isWaterUnit);
+			if (walkable) {
+				ctx.outside[id] = OutsideTerritoryCost > 0 && tile.OwningPlayer() != owner ? OutsideTerritoryCost : 0;
+				ctx.penalty[id] = StepPenalty?.Invoke(tile) ?? 0;
+			}
+			return ctx.flags[id] |= (byte)(PathSearchContext.LOOKED_UP | (walkable ? PathSearchContext.WALKABLE : 0) | (unexplored ? PathSearchContext.UNEXPLORED : 0));
 		}
 
 		private void Relax(PathSearchContext ctx, int from, int id, Tile neighbor, Tile destination, double newCost, double maxCost, double heuristicScale,

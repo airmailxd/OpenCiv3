@@ -43,7 +43,12 @@ namespace C7Engine.AI.Advanced {
 		private const int LeastFillers = 3;
 
 		// Whether someone else's cities are left there, for our soldiers to take.
-		private static bool HasFoes(Player us, int land) => EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && Within(us, p).Exists(c => c.location.continent == land));
+		// (See Within.)
+		private static bool HasFoes(Player us, int land) {
+			State s = states.GetOrCreateValue(us);
+			return us.cities.Exists(c => c.location.continent == land)
+				&& EngineStorage.gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && p.cities.Exists(c => c.location.continent == land && CanMarchOn(s, us, c)));
+		}
 
 		// With two in it, an army waits so many turns for more, if nobody can be
 		// found; with fewer it doesn't leave at all.

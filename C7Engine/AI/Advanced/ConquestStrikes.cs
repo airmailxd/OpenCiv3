@@ -50,11 +50,13 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					foreach ((TileDirection dir, Tile n) in t.neighbors) {
-						if (!CanStop(us, n) || !type.CanMoveBetween(n, t)) {
+						// (No step takes less than nothing.)
+						bool seen = found.TryGetValue(n, out var known);
+						if (seen && known.cost <= at || !CanStop(us, n) || !type.CanMoveBetween(n, t)) {
 							continue;
 						}
 						float then = at + Cost(us, enemy, n, dir.Reversed(), t, type);
-						if (then < most && (!found.TryGetValue(n, out var known) || then < known.cost - .0001f)) {
+						if (then < most && (!seen || then < known.cost - .0001f)) {
 							found[n] = (then, t);
 							open.Enqueue(n, then);
 						}

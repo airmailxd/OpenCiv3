@@ -35,17 +35,23 @@ namespace C7Engine.AI.Advanced {
 			float most = idle.Max(u => u.movementPoints.remaining), attack = empire.EnemyAttack;
 			List<Town> towns = empire.cities.Where(c => c.SoldiersNear > 0 || c.EnemyDistance <= WatchDistance)
 				.Select(c => new Town { facts = c, reach = new Reach(us, c.city.location, most: most) }).ToList();
+			List<MapUnit> byId = idle.OrderBy(u => u.id.ToString()).ToList();
 			foreach (Town t in towns) {
 				t.guards = t.facts.city.location.unitsOnTile.Where(u => u.owner == us && !u.IsLoaded() && u.CanDefendOnLand()).Sum(u => Holds(u, t.facts.city, attack));
+				t.volunteers = byId.Where(u => t.reach.CostOf(u) <= u.movementPoints.remaining).Select(u => (u, holds: Holds(u, t.facts.city, attack)))
+					.OrderByDescending(x => x.holds).ThenBy(x => t.reach.CostOf(x.u)).ToList();
 			}
+			HashSet<MapUnit> gone = new();
 			int sent = 0;
 			while (idle.Count > 0) {
 				Town best = null;
 				MapUnit who = null;
 				float bestWorth = LeastWatch;
 				foreach (Town t in towns) {
-					(MapUnit unit, float holds) = idle.Where(u => t.reach.CostOf(u) <= u.movementPoints.remaining).Select(u => (u, holds: Holds(u, t.facts.city, attack)))
-						.OrderByDescending(x => x.holds).ThenBy(x => t.reach.CostOf(x.u)).ThenBy(x => x.u.id.ToString()).FirstOrDefault();
+					while (t.next < t.volunteers.Count && gone.Contains(t.volunteers[t.next].unit)) {
+						++t.next;
+					}
+					(MapUnit unit, float holds) = t.next < t.volunteers.Count ? t.volunteers[t.next] : default;
 					float worth = unit == null ? 0 : care * Garrisons.NightWorth(t.facts, t.guards, holds);
 					if (worth > bestWorth) {
 						(best, who, bestWorth) = (t, unit, worth);
@@ -55,6 +61,7 @@ namespace C7Engine.AI.Advanced {
 					break;
 				}
 				idle.Remove(who);
+				gone.Add(who);
 				if (who.location != best.facts.city.location) {
 					await Go(us, who, best.facts.city.location, company: true);
 				}
@@ -74,6 +81,11 @@ namespace C7Engine.AI.Advanced {
 			public Reach reach;
 			// Its defenders, each counted by how well it would hold.
 			public float guards;
+			// The idle soldiers who get there today, the best and nearest first,
+			// and the first who isn't sent anywhere yet. (By rail that may be all
+			// of them for every town.)
+			public List<(MapUnit unit, float holds)> volunteers;
+			public int next;
 		}
 
 		// The chance that the unit beats off an attack on the city, beside that of

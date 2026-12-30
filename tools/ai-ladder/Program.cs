@@ -80,6 +80,9 @@ namespace AiLadder;
 //   --field NAME       Standard (default) or Advanced: who the rivals are
 //   --seat NAME        Advanced (default) or Standard: who plays the civ the
 //                      results are about (Standard: to compare with)
+//   --frames FILE      play as the game's window does, with 8 ms of the AIs' work
+//                      a frame, and append for every turn how many frames it
+//                      took and how long the longest were
 //   --log FILE         the engine's log
 //   --log-only A,B     only what these classes log
 public static class Program {
@@ -167,6 +170,9 @@ public static class Program {
 			await CreateGame.createGame(save, _ => mode.behaviors);
 			gameData = EngineStorage.gameData;
 			gameData.observerMode = true;
+			if (Option("frames") != null) {
+				EngineStorage.frameBudget = TimeSpan.FromMilliseconds(8);
+			}
 			if (Number("dice", 0) is > 0 and int dice) {
 				gameData.random = new GameRandom(seed + 1000003 * dice);
 			}
@@ -225,6 +231,7 @@ public static class Program {
 				LogSoldiers();
 				LogWorkers();
 				LogThreats();
+				LogFrames();
 				CheckWork(turn);
 				if (turn % every == 0 || gameData.gameOver) {
 					LogState();
@@ -428,7 +435,8 @@ public static class Program {
 		// the middle of a turn, so the end of the game is looked for too.
 		private void WaitForTurnOrGameOver() {
 			while (true) {
-				MessageToUI message = EngineWaits.WaitForMessageToUI<MessageToUI>(timeout: TimeSpan.FromMinutes(20), idleTimeout: TimeSpan.FromMinutes(2));
+				MessageToUI message = Option("frames") != null ? NextByFrames()
+					: EngineWaits.WaitForMessageToUI<MessageToUI>(timeout: TimeSpan.FromMinutes(20), idleTimeout: TimeSpan.FromMinutes(2));
 				if (message is MsgVictory victory) {
 					victoryType = victory.victory.Header();
 				}
@@ -442,6 +450,39 @@ public static class Program {
 				if (message is MsgStartTurn) {
 					return;
 				}
+			}
+		}
+
+		// How long the frames since the last turn took, in milliseconds: the
+		// window stands still for as long as the longest.
+		private readonly List<double> frames = new();
+
+		private MessageToUI NextByFrames() {
+			EngineFailures failures = EngineFailures.Watch();
+			while (true) {
+				if (EngineStorage.TryDequeueNextMessageToUI(out MessageToUI message)) {
+					return message;
+				}
+				long began = Stopwatch.GetTimestamp();
+				EngineStorage.ProcessNextMessageToEngine();
+				frames.Add(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+				failures.ThrowIfAny("playing by frames");
+			}
+		}
+
+		private void LogFrames() {
+			if (Option("frames") is string path && frames.Count > 0) {
+				File.AppendAllText(path, JsonSerializer.Serialize(new Dictionary<string, object> {
+					["seed"] = seed,
+					["turn"] = gameData.turn,
+					["frames"] = frames.Count,
+					["ms"] = Round(frames.Sum()),
+					["longest"] = Round(frames.Max()),
+					["over50"] = frames.Count(f => f > 50),
+					["over200"] = frames.Count(f => f > 200),
+					["over1000"] = frames.Count(f => f > 1000),
+				}) + "\n");
+				frames.Clear();
 			}
 		}
 

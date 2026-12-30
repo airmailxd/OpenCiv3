@@ -830,11 +830,10 @@ namespace C7GameData {
 		// must be unowned, ours, or a right of passage partner's: a road
 		// from a partner's land into a third civ's is no faster.
 		public static bool CanMoveFreely(Player player, Tile sourceTile, Tile targetTile) {
-			if (!player.HasExploredTile(targetTile))
-				return true;
-
-			return MayUseRoadsOn(player, sourceTile.OwningPlayer())
-				&& MayUseRoadsOn(player, targetTile.OwningPlayer());
+			// (What we haven't explored is taken to be open; looked up last, as
+			// path searches ask this for every step.)
+			return MayUseRoadsOn(player, sourceTile.OwningPlayer()) && MayUseRoadsOn(player, targetTile.OwningPlayer())
+				|| !player.HasExploredTile(targetTile);
 		}
 
 		private static bool MayUseRoadsOn(Player player, Player tileOwner) {

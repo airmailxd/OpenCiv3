@@ -75,8 +75,12 @@ to those rules.
 `--scenario EternalWar` (or another `GameScenario`) plays that game type under its
 own rules, `--accelerated 0` turns its accelerated production off (the Advanced AI's
 planners only play without it), and `--victory Regicide` adds a victory condition.
-The rules of these types have other techs, units, buildings and governments, so play
-a few such games after a change to the planners.
+The Advanced AI is made for the normal game, though: that is what counts.
+
+The game's window stands still for as long as one step of the AIs takes. With
+`--frames FILE` a game is played as the window does, and the file tells how long
+each turn and its longest frame took. Look there after a change to the planners,
+on the biggest map and with several Advanced AIs: `--world Huge --field Advanced`.
 
 The options are listed at the top of `Program.cs`. For a closer look at a run,
 `timeline.py DIR SEED` prints one game turn by turn, and `economy.py DIR ...`

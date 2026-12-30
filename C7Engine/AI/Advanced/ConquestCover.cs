@@ -183,11 +183,13 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						foreach ((TileDirection dir, Tile n) in t.neighbors) {
-							if (!MayPass(us, n) || !type.CanMoveBetween(n, t)) {
+							// (No step takes less than nothing.)
+							bool seen = used.TryGetValue(n, out float known);
+							if (seen && known <= Math.Max(0, at) || !MayPass(us, n) || !type.CanMoveBetween(n, t)) {
 								continue;
 							}
 							float then = at < 0 ? 0 : at + TilePath.GetMovementCost(us, n, dir.Reversed(), t, type);
-							if (then > moves - .001f || used.TryGetValue(n, out float known) && known <= then) {
+							if (then > moves - .001f || seen && known <= then) {
 								continue;
 							}
 							used[n] = then;
@@ -253,11 +255,14 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				foreach ((TileDirection dir, Tile n) in t.neighbors) {
-					if (!SafeWays.MayPass(us, n) || !unit.unitType.CanMoveBetween(t, n)) {
+					// (No step takes less than nothing. By rail a whole country is
+					// within reach.)
+					bool seen = found.TryGetValue(n, out var known);
+					if (seen && known.used <= at || !SafeWays.MayPass(us, n) || !unit.unitType.CanMoveBetween(t, n)) {
 						continue;
 					}
 					float then = at + TilePath.GetMovementCost(us, t, dir, n, unit.unitType);
-					if (!found.TryGetValue(n, out var known) || then < known.used) {
+					if (!seen || then < known.used) {
 						found[n] = (then, t);
 						open.Enqueue(n, then);
 					}
@@ -446,6 +451,7 @@ namespace C7Engine.AI.Advanced {
 			await LeaveTowns(s, us, war);
 			foreach (IGrouping<Tile, MapUnit> on in us.units.Where(u => IsPrize(u) && u.location != null && u.location != Tile.NONE && (u.location.cityAtTile == null || u.location.cityAtTile.owner == us && war.Threatens(u.location))).GroupBy(u => u.location)
 					.OrderByDescending(g => g.Sum(u => u.unitType.shieldCost)).ThenBy(g => g.Key.Id.ToString()).ToList()) {
+				await EngineStorage.YieldIfFrameBudgetSpent();
 				// (Lost to us, and won by them.)
 				await StandBy(s, us, on.Key, $"{on.Count()} siege engines", 2 * on.Sum(u => Math.Max(20, us.ShieldCost(u.unitType))), war, any, u => MayCover(s, us, u));
 			}
@@ -467,6 +473,7 @@ namespace C7Engine.AI.Advanced {
 			Danger war = Danger.Renew(us), any = Danger.OfStrangers(us);
 			foreach (IGrouping<Tile, MapUnit> on in us.units.Where(u => u.unitType.isWorker && u.location != null && u.location != Tile.NONE && u.location.cityAtTile == null && !u.IsLoaded()).GroupBy(u => u.location)
 					.Where(g => war.Threatens(g.Key) || NearOthers(s, us).GetValueOrDefault(g.Key)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Id.ToString()).ToList()) {
+				await EngineStorage.YieldIfFrameBudgetSpent();
 				await StandBy(s, us, on.Key, $"{on.Count()} workers", 2 * WorkerCost * on.Count(), war, any,
 					u => IsEscort(u) && Health(u) >= ReadyHealth(us) && MayCover(s, us, u) && !(u.location.cityAtTile == null && u.location.unitsOnTile.Exists(w => w.owner == us && w.unitType.isWorker)));
 			}
