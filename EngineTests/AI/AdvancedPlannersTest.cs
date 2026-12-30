@@ -2339,6 +2339,64 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(sails, sailed);
 	}
 
+	// Our towns with a neighbour's near them, and on another landmass a small one
+	// of ours with one of theirs near that. The army is at home.
+	private (City neighbour, City overseas) OnTwoLands() {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Found(us, home, 6);
+		Found(us, home.GetTilesWithinRankDistance(3).First(t => t.DistanceTo(home) == 3 && IsOpenLand(t) && t.IsAllowCities()));
+		City neighbour = FoundAt(third, home, 5, 4);
+		Tile away = Site(t => t.DistanceTo(home) > 25 && t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 60);
+		foreach (Tile t in away.GetTilesWithinRankDistance(6).Where(t => t != Tile.NONE)) {
+			t.continent = 99;
+		}
+		Found(us, away);
+		City overseas = FoundAt(them, away, 5, 4);
+		foreach (MapUnit u in us.units.Concat(them.units).Concat(third.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		foreach (City c in us.cities.Append(neighbour).Append(overseas)) {
+			gameData.SpawnUnit(c.owner, Unit("Warrior"), c.location).Fortify();
+			us.tileKnowledge.AddTilesToKnown(c.location);
+		}
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		Station(home, "Longbowman", 12);
+		gameData.turn = 200;
+		return (neighbour, overseas);
+	}
+
+	// So a civ the army doesn't get to is no victim for it either.
+	[Theory]
+	[InlineData("", false)]
+	[InlineData("HomeOnly=0", true)]
+	public async Task NobodyElsewhereIsAVictimWhileOthersLiveAtHome(string tuning, bool expected) {
+		OnTwoLands();
+		Strengthen(third, 60);
+		AdvancedTuning.Override(tuning);
+		for (int turn = 0; turn < 3; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.False(Conquest.IsVictim(us, third));
+		Assert.Equal((expected, expected), (Conquest.IsVictim(us, them), Conquest.KeepsFree(us, them)));
+	}
+
+	// A war in which the army gets to nobody any more makes room for the next
+	// after a few turns.
+	[Fact]
+	public async Task AWarWithNobodyInReachMakesRoomForTheNext() {
+		OnTwoLands();
+		DeclareWar(us, them, false, gameData.turn);
+		Conquest.Restore(us, gameData, new SaveConquest { wars = [new SaveConquestWar { enemy = them.id, chosen = 200, since = 200, lastGain = 200, atWar = true }] });
+		Assert.True(Conquest.IsVictim(us, them));
+		for (int turn = 0; turn < 5; ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		Assert.False(Conquest.IsVictim(us, them));
+		Assert.True(Conquest.IsVictim(us, third));
+	}
+
 	// On a war footing nothing but soldiers can be begun until there is peace
 	// or an enemy is no more. So we take it up only for a war at home that
 	// takes many more of them, and not for one overseas.
@@ -2749,6 +2807,64 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	private bool HavePact(Player a, Player b) => Pacts.HasDeal(a, b, DealSubType.MutualProtectionPact);
+
+	// An ally is safe from us for twenty turns: of two neighbours we could attack,
+	// neither is asked to join us against a third, even for nothing.
+	[Theory]
+	[InlineData(1, false)]
+	[InlineData(0, true)]
+	public async Task NobodyWeCouldAttackNextIsHired(int handsFree, bool hired) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		Player fourth = gameData.players.First(p => !p.isHuman && !p.IsIndependent && p != us && p != them && p != third);
+		List<City> towns = [Found(us, home, 6), FoundAt(them, home, 6, 4), FoundAt(third, home, 6, 4), Found(fourth, Site(t => t.DistanceTo(home) > 28), 4)];
+		foreach (MapUnit u in gameData.players.Where(p => !p.IsIndependent).SelectMany(p => p.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		foreach (City town in towns) {
+			town.owner.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+			us.tileKnowledge.AddTilesToKnown(town.location);
+			Muster(town, "Spearman", 2);
+			foreach (City other in towns.Where(t => t != town)) {
+				town.owner.EnsureRelationshipExists(other.owner);
+				town.owner.playerRelationships[other.owner.id].hasEmbassy = true;
+			}
+		}
+		Muster(towns[0], "Cavalry", 20);
+		gameData.turn = 200;
+		foreach (City town in towns.Take(3)) {
+			DeclareWar(fourth, town.owner, false, gameData.turn);
+		}
+		// (No war is begun yet.)
+		AdvancedTuning.Override("FirstWarTurn=300,HandsFree=" + handsFree);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.True(Conquest.IsNext(us, them) != Conquest.IsNext(us, third));
+		Player rest = Conquest.IsNext(us, them) ? third : them;
+		Assert.Equal(!hired, Conquest.KeepsFree(us, rest));
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(hired, Broker.Allied(gameData, us, rest));
+	}
+
+	// Nor do we sell it goods by the turn for what it gives at once: whoever owes
+	// something isn't rid of it by going to war.
+	[Theory]
+	[InlineData(5, true)]
+	[InlineData(30, false)]
+	public void NoDebtIsRunUpWithANeighbour(int distance, bool binds) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		Found(us, home, 6);
+		City theirs = distance < 10 ? FoundAt(them, home, distance, 4) : Found(them, Site(t => t.DistanceTo(home) > distance), 4);
+		us.tileKnowledge.AddTilesToKnown(theirs.location);
+		gameData.turn = 100;
+		TradeOffer goods = new() { resources = { "Wines" } }, gold = new() { gold = 200 }, byTheTurn = new() { goldPerTurn = 5 };
+		Assert.Equal(binds, Conquest.BindsUs(us, them, goods, gold));
+		Assert.Equal(binds, Conquest.BindsUs(us, them, byTheTurn, gold));
+		// What both give by the turn ends for both.
+		Assert.False(Conquest.BindsUs(us, them, goods, goods));
+		Assert.False(Conquest.BindsUs(us, them, goods, byTheTurn));
+		// To a person that would tell too much.
+		them.isHuman = true;
+		Assert.False(Conquest.BindsUs(us, them, goods, gold));
+	}
 
 	// How often a civ goes to war with us is reckoned from the rolls and scores
 	// by which it does.

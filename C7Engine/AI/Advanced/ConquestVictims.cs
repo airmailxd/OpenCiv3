@@ -61,7 +61,7 @@ namespace C7Engine.AI.Advanced {
 				s.quality.Clear();
 			}
 			if (!s.quality.TryGetValue(them, out float quality)) {
-				s.quality[them] = quality = QualityAgainst(s, us, Within(us, them).Select(c => (c, Distance(us, c))).Where(x => x.Item2 <= MaxDistance).OrderBy(x => x.Item2).Select(x => x.c), Arms(us).attacker);
+				s.quality[them] = quality = QualityAgainst(s, us, InReach(s, us, them).OrderBy(x => x.distance).Select(x => x.city), Arms(us).attacker);
 			}
 			return edge * Math.Clamp(MathF.Pow(UsualQuality / quality, care), .6f, 1.4f);
 		}
@@ -176,7 +176,24 @@ namespace C7Engine.AI.Advanced {
 		// twenty turns, again and again.)
 		public static bool MayTurnOn(Player us, Player them) => On(us)
 			&& (IsVictim(us, them) || IsNext(us, them)
-				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom) && Within(us, them).Exists(c => Distance(us, c) <= MaxDistance));
+				|| (!TooStrong(us, them) || Turn >= DebtsTellFrom) && InReach(states.GetOrCreateValue(us), us, them).Any());
+
+		public const string HandsFreeKnob = "HandsFree";
+
+		// Whether we sign nothing that would keep us from attacking them: with
+		// those we fight or mean to, and, once little is left to take in our wars,
+		// with all we could take on next. An ally is safe from us for twenty
+		// turns, and so is one we owe goods. (On one of the ladder's maps the last
+		// rival at home was hired five times in a row against a civ overseas,
+		// while up to two hundred of our soldiers had nobody to attack.)
+		public static bool KeepsFree(Player us, Player them) => IsVictim(us, them) || IsNext(us, them)
+			|| them != null && On(us) && states.TryGetValue(us, out State s) && s.prey.Contains(them) && AdvancedTuning.Get(us, HandsFreeKnob) >= .5;
+
+		// Whether a deal would leave us owing goods or gold by the turn to a civ
+		// we may attack before it is paid: we don't get out of a debt by going to
+		// war (see Broker.Owes).
+		public static bool BindsUs(Player us, Player them, TradeOffer weGive, TradeOffer weGet) => weGive.GivesOverTime() && !weGet.GivesOverTime()
+			&& !weGive.partOfPeaceTreaty && !weGet.partOfPeaceTreaty && (KeepsFree(us, them) || !them.isHuman && MayTurnOn(us, them));
 
 		private static bool ArmsAhead(Player us) => AdvancedTuning.Get(us, AheadKnob) >= .5;
 
@@ -189,7 +206,7 @@ namespace C7Engine.AI.Advanced {
 			List<Player> foes = s.wars.Select(w => w.enemy).ToList();
 			if (s.next != null && Races(us) && (Within(us, s.next).Count > 0 || IsOverseas(us, s.next))) {
 				foes.Add(s.next);
-			} else if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && Within(us, s.next).Exists(c => Distance(us, c) <= MaxDistance)) {
+			} else if (foes.Count == 0 && ArmsAhead(us) && s.next != null && Turn >= (int)AdvancedTuning.Get(us, FirstWarKnob) && InReach(s, us, s.next).Any()) {
 				foes.Add(s.next);
 			}
 			return foes;
@@ -201,7 +218,7 @@ namespace C7Engine.AI.Advanced {
 		// tenth of the land more for the biggest rival costs us about half as
 		// much as a tenth less for us).
 		private static float CitiesToWin(State s, Player us, Player them, UnitPrototype attacker) {
-			List<(City city, float distance)> near = Within(us, them).Select(c => (c, Distance(us, c))).Where(x => x.Item2 <= MaxDistance).OrderBy(x => x.Item2).ToList();
+			List<(City city, float distance)> near = InReach(s, us, them).OrderBy(x => x.distance).ToList();
 			if (near.Count == 0 || attacker == null) {
 				return 0;
 			}

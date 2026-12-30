@@ -1754,6 +1754,9 @@ namespace C7Engine {
 		// Offers them a deal in which we give weGive for weWant: a human is
 		// shown it to accept or change, another AI takes it if it would.
 		private static async Task Propose(GameData gD, Player us, Player them, TradeOffer weGive, TradeOffer weWant) {
+			if (C7Engine.AI.Advanced.Conquest.BindsUs(us, them, weGive, weWant)) {
+				return;
+			}
 			if (them.isHuman) {
 				// A LAN guest who has left can't answer, so isn't asked.
 				if (!EngineStorage.IsPlayerReachable(them.id)) {

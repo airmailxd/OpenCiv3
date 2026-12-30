@@ -32,7 +32,7 @@ namespace C7Engine.AI {
 				int theirValue, int ourValue) {
 			int price = ourValue;
 			// The Advanced AI signs nothing with a civ it means to conquer.
-			if (Advanced.Conquest.IsNext(us, them) && (TradeOffer.AllianceTarget(theirOffer, ourOffer) != null || TradeOffer.IncludesMutualProtectionPact(theirOffer, ourOffer))) {
+			if (Advanced.Conquest.KeepsFree(us, them) && (TradeOffer.AllianceTarget(theirOffer, ourOffer) != null || TradeOffer.IncludesMutualProtectionPact(theirOffer, ourOffer))) {
 				return false;
 			}
 			if (TradeOffer.IncludesMutualProtectionPact(theirOffer, ourOffer)) {

@@ -216,7 +216,7 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			float ours = Math.Max(1, us.CalculateMilitaryStrength());
-			List<(Player them, float strength, int distance)> others = partners.Where(p => !AtWar(us, p) && !Conquest.IsVictim(us, p) && !Conquest.IsNext(us, p))
+			List<(Player them, float strength, int distance)> others = partners.Where(p => !AtWar(us, p) && !Conquest.KeepsFree(us, p))
 				.Select(p => (p, p.CalculateMilitaryStrength() / ours, Distance(us, p))).Where(x => x.Item3 < int.MaxValue).ToList();
 			Menace menace = byRisk || feuds ? new(us, gameData) : null;
 			// What having it at our side is worth, by the towns it may take from us
@@ -349,10 +349,12 @@ namespace C7Engine.AI.Advanced {
 							: !MayFallOut(p) ? "has a pact" : PriceOf(gameData, us, wanted[0].them, p, foretold: true) is int price ? $"asks {price}, sends us {SentBy(gameData, us, p):0}" : WhyNot(gameData, us, wanted[0].them, p, foretold: true)))));
 				return null;
 			}
-			(Player first, int price) dearest = wanted.Where(x => x.them != best).Select(x => (x.them, PriceOf(gameData, us, x.them, best, foretold: true) ?? int.MaxValue)).First(x => x.Item2 < int.MaxValue);
-			if (Fee(gameData, us, dearest.first, dearest.price) == null) {
-				purse.saving = Math.Max(purse.saving, (dearest.price + 1) / 2);
-				log.Debug("{Player} would go to war with {Foe} to hire {Other}, but can't pay it {Price} gold, with {Gold}", us, best, dearest.first, dearest.price, us.gold);
+			// The first of them at least we must be able to pay.
+			(Player first, int asks) = wanted.Where(x => x.them != best).Select(x => (x.them, x.worth, price: PriceOf(gameData, us, x.them, best, foretold: true) ?? int.MaxValue))
+				.Where(x => x.price < x.worth - Fattens(x.them, best)).Select(x => (x.them, x.price)).First();
+			if (Fee(gameData, us, first, asks) == null) {
+				purse.saving = Math.Max(purse.saving, (asks + 1) / 2);
+				log.Debug("{Player} would go to war with {Foe} to hire {Other}, but can't pay it {Price} gold, with {Gold}", us, best, first, asks, us.gold);
 				return null;
 			}
 			log.Information("{Player} goes to war with {Foe} far away, to hire {Others} against it: worth {Gain:0} gold", us, best, string.Join(", ", wanted.Select(x => $"{x.them.civilization?.name} ({x.worth} gold)")), most);

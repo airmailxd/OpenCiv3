@@ -344,7 +344,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				// While others live where most of our cities are, the army is
 				// needed there.
-				if (AdvancedTuning.Get(us, HomeOnlyKnob) >= .5 && land == HomeLand(us) && HasFoes(us, land)) {
+				if (land == KeptTo(s, us)) {
 					continue;
 				}
 				List<MapUnit> free = FreeSoldiers(s, us, land);

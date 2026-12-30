@@ -155,6 +155,11 @@ namespace C7Engine.AI.Advanced {
 			public Player next;
 			// Whether that is one we can't be strong enough for soon.
 			public bool nextIsFar;
+			// All those we could take on then (see KeepsFree).
+			public readonly List<Player> prey = new();
+			// The landmass the army keeps to, as of this turn, or -1 (see KeptTo),
+			// and the turns in a row that everyone there was too strong for us.
+			public int keptTurn = -99, keptTo = -1, shutIn;
 			// The one the cities make soldiers against (see Foes).
 			public Player arming;
 			// The cities we lack for a domination victory, as of this turn (see
@@ -331,6 +336,9 @@ namespace C7Engine.AI.Advanced {
 				s.pool.Clear();
 				int fighters = player.units.Count(u => IsFighter(u) && CanJoin(player, u));
 				CountIdle(s, fighters, fighters);
+				if (fighters >= LeastIdle) {
+					log.Debug("{Player} has {Count} fighters and nobody to attack: {Why}", player, fighters, WhyNobody(s, player));
+				}
 				PlanRearming(s, player);
 				await WalkToArms(s, player);
 			} else {
@@ -440,6 +448,30 @@ namespace C7Engine.AI.Advanced {
 			return them.cities.Where(c => ours.Contains(c.location.continent) && AIFogOfWar.KnowsTile(us, c.location)
 				&& !(s.noWayUntil.TryGetValue(c, out int until) && Turn < until)).ToList();
 		}
+
+		// The landmass the army keeps to, or -1: the one with most of our cities,
+		// while others live there too. Nobody is carried away from there then
+		// (see PlanConvoy), and a civ elsewhere is no victim for us: once an army
+		// of two hundred stood at home for forty turns, meant for one overseas.
+		private static int KeptTo(State s, Player us) {
+			if (s.keptTurn != Turn) {
+				s.keptTurn = Turn;
+				double home = AdvancedTuning.Get(us, HomeOnlyKnob);
+				int land = HomeLand(us);
+				s.keptTo = home >= .5 && HasFoes(us, land) && !(home >= 1.5 && s.shutIn >= ShutInTurns) ? land : -1;
+			}
+			return s.keptTo;
+		}
+
+		// Everyone where the army is has been too strong for us for so many turns
+		// when it may look for others overseas.
+		private const int ShutInTurns = 15;
+
+		// The cities of theirs on the land the army keeps to, and those of them it
+		// gets to in time.
+		private static IEnumerable<City> Ashore(State s, Player us, Player them) => Within(us, them).Where(c => KeptTo(s, us) is int land && (land < 0 || c.location.continent == land));
+		private static IEnumerable<(City city, float distance)> InReach(State s, Player us, Player them) =>
+			Ashore(s, us, them).Select(c => (c, Distance(us, c))).Where(x => x.Item2 <= MaxDistance);
 
 		// Those to take now: the victims', and those near us of anyone else at
 		// war with us.
@@ -556,8 +588,8 @@ namespace C7Engine.AI.Advanced {
 				return new WarPlanner.Needs(urgency, empire.atWar ? 4 + cities / 3 : cities / 4, 0, 0, empire.atWar ? 1.4f : .8f);
 			}
 			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
-			List<City> next = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).SelectMany(p => Within(us, p))
-				.Select(c => (city: c, distance: Distance(us, c))).Where(x => x.distance <= MaxDistance).OrderBy(x => x.distance + (foes.Contains(x.city.owner) ? 0 : MaxDistance))
+			List<City> next = EngineStorage.gameData.players.Where(p => p != us && !p.IsIndependent && !p.defeated).SelectMany(p => InReach(s, us, p))
+				.OrderBy(x => x.distance + (foes.Contains(x.city.owner) ? 0 : MaxDistance))
 				.Select(x => x.city).Take(Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget))).ToList();
 			// And of those overseas, if we mean to sail.
 			int more = Math.Max(2, (int)Math.Ceiling(cities / CitiesATarget)) - next.Count;
@@ -648,7 +680,9 @@ namespace C7Engine.AI.Advanced {
 					s.barredUntil[w.enemy] = Turn + (Resolute(us) ? ShortBar : peaceMade ? 20 : BarTurns);
 				}
 				bool marching = s.stacks.Exists(k => k.enemy == w.enemy && k.phase is Phase.March or Phase.Siege) || s.convoys.Exists(c => c.enemy == w.enemy);
-				bool over = w.enemy.defeated || peaceMade || stuck || !MayFight(us, w.enemy) || (!marching && Within(us, w.enemy).Count == 0);
+				// (What it has left may be too far, or behind the land of others.)
+				bool away = !marching && (Within(us, w.enemy).Count == 0 || s.idle >= IdleTurns && !InReach(s, us, w.enemy).Any());
+				bool over = w.enemy.defeated || peaceMade || stuck || !MayFight(us, w.enemy) || away;
 				if (over) {
 					log.Information("{Player} is done with {Victim}: {Why}", us, w.enemy, w.enemy.defeated ? "defeated" : peaceMade ? "peace"
 						: stuck ? $"stuck, last gain {Turn - w.lastGain} turns ago, won {w.gains.Count(x => Turn - x.turn < BalanceTurns)} and lost {w.losses.Count(x => Turn - x.turn < BalanceTurns)} lately"
@@ -665,6 +699,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			(UnitPrototype attacker, UnitPrototype gun) = Arms(us);
 			WatchArmies(s, us);
+			CountShutIn(s, us, gameData, attacker);
 			LookAhead(s, us, gameData, attacker, gun);
 			bool enough = s.wars.Count(w => KeepsBusy(us, w)) >= Math.Max(1, (int)(us.cities.Count / AdvancedTuning.Get(us, CitiesAWarKnob)));
 			if (Turn < (int)AdvancedTuning.Get(us, FirstWarKnob) || s.wars.Count >= MaxWars || enough || (s.wars.Count > 0 && s.idle < IdleTurns)) {
@@ -699,7 +734,16 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// Whether the war keeps us from another: not with little left to take in it.
-		internal static bool KeepsBusy(Player us, War w) => !w.atWar || Within(us, w.enemy).Count > AdvancedTuning.GetInt(us, FewCitiesKnob);
+		internal static bool KeepsBusy(Player us, War w) => !w.atWar || InReach(states.GetOrCreateValue(us), us, w.enemy).Count() > AdvancedTuning.GetInt(us, FewCitiesKnob);
+
+		// Another turn on which everyone on the land the army keeps to is too
+		// strong for us. (An ally we are a match for isn't one for long.)
+		private static void CountShutIn(State s, Player us, GameData gameData, UnitPrototype attacker) {
+			int home = HomeLand(us);
+			bool open = gameData.players.Exists(p => p != us && !p.IsIndependent && !p.defeated && Within(us, p).Exists(c => c.location.continent == home && Distance(us, c) <= MaxDistance)
+				&& (s.WarOn(p) != null || !OutOfReach(s, us, p, attacker)));
+			s.shutIn = open ? 0 : s.shutIn + 1;
+		}
 
 		// Whether a war goes on while it can be won, and the next one is made
 		// ready before it ends (see IsHopeless and LookAhead).
@@ -764,13 +808,14 @@ namespace C7Engine.AI.Advanced {
 			Player before = s.next, later = null;
 			s.next = null;
 			s.nextIsFar = false;
-			if (!Resolute(us) || s.wars.Sum(w => Within(us, w.enemy).Count(c => Distance(us, c) <= MaxDistance)) > Math.Max(4, us.cities.Count / 5)) {
+			s.prey.Clear();
+			if (!Resolute(us) || s.wars.Sum(w => InReach(s, us, w.enemy).Count()) > Math.Max(4, us.cities.Count / 5)) {
 				return;
 			}
 			bool races = Races(us);
 			float best = 0, bestLater = 0;
 			foreach (Player p in gameData.players) {
-				bool near = p != us && Within(us, p).Count > 0;
+				bool near = p != us && Ashore(s, us, p).Any();
 				if (p == us || p.IsIndependent || p.defeated || s.WarOn(p) != null || !near && !(races && IsOverseas(us, p))) {
 					continue;
 				}
@@ -784,6 +829,9 @@ namespace C7Engine.AI.Advanced {
 				// We need the soldiers against one that attacks us anyway.
 				if (races && AtWar(us, p)) {
 					score *= 1.6f;
+				}
+				if (soon && InReach(s, us, p).Any()) {
+					s.prey.Add(p);
 				}
 				if (soon && score > best) {
 					(s.next, best) = (p, score);
@@ -1221,11 +1269,14 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
+		private static string WhyNobody(State s, Player us) => s.wars.Count == 0 ? "no victim"
+			: "no target left: " + string.Join("; ", s.wars.Select(w => $"{w.enemy.civilization.name} " + (Targets(s, us).Count(c => c.owner == w.enemy) is 0 ? "has none in reach"
+				: AtWar(us, w.enemy) ? "all taken care of" : !WarCampaign.CanDeclareWarOn(us, w.enemy) ? "can't be attacked yet" : Outmatched(us, w.enemy) ? $"is too strong yet ({Force(us, w.enemy):0.00})" : "all taken care of")));
+
 		// For the logs: why the soldiers left at home aren't sent out.
 		private static string WhyIdle(State s, Player us, List<City> open, List<MapUnit> pool, Func<City, Dictionary<MapUnit, float>> away) {
 			if (open.Count == 0) {
-				return s.wars.Count == 0 ? "no victim" : "no target left: " + string.Join("; ", s.wars.Select(w => $"{w.enemy.civilization.name} " + (Targets(s, us).Count(c => c.owner == w.enemy) is 0 ? "has none in reach"
-					: AtWar(us, w.enemy) ? "all taken care of" : !WarCampaign.CanDeclareWarOn(us, w.enemy) ? "can't be attacked yet" : Outmatched(us, w.enemy) ? $"is too strong yet ({Force(us, w.enemy):0.00})" : "all taken care of")));
+				return WhyNobody(s, us);
 			}
 			List<string> why = new();
 			bool any = false;
@@ -1547,15 +1598,19 @@ namespace C7Engine.AI.Advanced {
 				await Sortie(us, s.pool, t, SureOdds, (u, tile, chance) => PaysToHunt(s, us, u, tile, chance, u.location, 0));
 			}
 			DigIn(s.pool, us);
-			// Whether we could take on more (see ReviewWars).
-			int fighters = s.pool.Count(IsFighter) + s.stacks.Sum(k => k.units.Count(IsFighter));
-			s.idle = free >= Math.Max(6, fighters * .3f) ? s.idle + 1 : 0;
-			CountIdle(s, free, fighters);
+			// Whether we could take on more (see ReviewWars). Those on a landmass
+			// with nobody to attack aren't in the pool.
+			int left = us.units.Count(u => IsFighter(u) && u.location != null && u.currentAI is not WarCampaign.MemberAI && CanJoin(us, u));
+			CountIdle(s, free + left, left + s.pool.Count(IsFighter) + s.stacks.Sum(k => k.units.Count(IsFighter)));
 		}
+
+		// The fewest fighters with nothing to attack that count as idle.
+		private const int LeastIdle = 6;
 
 		// Another turn on which so many of our fighters had nothing to attack.
 		private static void CountIdle(State s, int free, int fighters) {
-			s.idleLately = Math.Clamp(s.idleLately + (free >= Math.Max(6, fighters * .5f) ? 1 : -1), 0, MostIdle);
+			s.idle = free >= Math.Max(LeastIdle, fighters * .3f) ? s.idle + 1 : 0;
+			s.idleLately = Math.Clamp(s.idleLately + (free >= Math.Max(LeastIdle, fighters * .5f) ? 1 : -1), 0, MostIdle);
 		}
 
 		private static bool Declare(State s, Player us, City first, int count) {
