@@ -1,7 +1,9 @@
 // GotmReader: reads Civ3 Conquests saves (CivFanatics GOTM/COTM submissions) with QueryCiv3 and prints
 // one JSON object per line per save. The saves are untrusted data: they are only parsed, never run.
 //
-// Usage: dotnet run --project tools/human-games/GotmReader -- <conquests.biq> <save.SAV>...
+// Usage: dotnet run --project tools/human-games/GotmReader -- [--every N] [--civs] <conquests.biq> <save.SAV>...
+//   --every N   a point of the series every N turns (25)
+//   --civs      and each civ's cities and land at each of them
 //
 // What it reads:
 // - The replay (RPLS): Civ3 records every city founded, captured and destroyed and every tile whose owner
@@ -9,7 +11,9 @@
 //   civ's cities and territory at any turn. A city belongs to whoever owns its tile, so culture flips and
 //   cities traded in deals count for the new owner too.
 // - The histograph (HIST): score and power (Civ3's military graph) per civ per turn.
-// - The final state: government, cities, units by type, victory.
+// - The final state: government, cities, units by type, victory, and what the human has in all.
+// - What the game was set up with (Setup): the map's seed and settings, the civs in their order with their
+//   starts, the level and the rules. tools/ai-ladder makes the same game again from them (--like).
 // Check: "citiesCheck" compares the cities the replay gives at the save's turn with LEAD.NumberOfCities.
 using System;
 using System.Collections.Generic;
@@ -22,9 +26,22 @@ using QueryCiv3.Sav;
 static class Program {
 	const int CityPlaced = 0, CityFounded = 1, CityDestroyed = 2, CityDestroyedKeepsTile = 3, CityCaptured = 4, TerritoryChanged = 6;
 
+	static int every = 25;
+	static bool eachCiv;
+
 	static int Main(string[] args) {
-		if (args.Length < 2) {
-			Console.Error.WriteLine("usage: GotmReader <conquests.biq> <save.SAV>...");
+		while (args.Length > 0 && args[0].StartsWith("--")) {
+			if (args[0] == "--civs") {
+				eachCiv = true;
+				args = args[1..];
+			} else if (args[0] == "--every" && args.Length > 1 && int.TryParse(args[1], out every) && every > 0) {
+				args = args[2..];
+			} else {
+				break;
+			}
+		}
+		if (args.Length < 2 || args[0].StartsWith("--")) {
+			Console.Error.WriteLine("usage: GotmReader [--every N] [--civs] <conquests.biq> <save.SAV>...");
 			return 2;
 		}
 		byte[] biq = Util.ReadFile(args[0]);
@@ -72,10 +89,12 @@ static class Program {
 				["alive"] = g.RemainingPlayers[i], ["cities"] = l.NumberOfCities,
 				["government"] = Safe(() => sav.Bic.Govt[l.Government].Name),
 				["military"] = l.NumberOfMilitaryUnits, ["units"] = l.NumberOfUnits,
+				["techs"] = Techs(sav, i), ["citizens"] = (sav.City ?? Array.Empty<CITY>()).Where(c => c.Owner == i).Sum(c => c.Popd.CitizenCount),
 			});
 		}
 		row["civs"] = civs;
 		row["human"] = human;
+		row["setup"] = Setup(sav);
 		if (human < 0) return row;
 		row["humanCiv"] = sav.Bic.Race[sav.Lead[human].RaceID].Name;
 		row["humanGovernment"] = Safe(() => sav.Bic.Govt[sav.Lead[human].Government].Name);
@@ -88,6 +107,7 @@ static class Program {
 			units[name] = units.GetValueOrDefault(name) + 1;
 		}
 		row["humanUnits"] = units;
+		row["have"] = Have(sav, human);
 
 		// Replay events
 		var evs = new List<Ev>();
@@ -169,15 +189,17 @@ static class Program {
 				perCiv[o] = perCiv.GetValueOrDefault(o) + 1;
 			}
 			var tiles = owner.Values.GroupBy(v => v).ToDictionary(x => x.Key, x => x.Count());
+			var land = owner.Where(o => IsLand(sav, o.Key.Item1, o.Key.Item2)).GroupBy(o => o.Value).ToDictionary(x => x.Key, x => x.Count());
 			var aiCities = civs.Where(c => !(bool)c["human"]).Select(c => perCiv.GetValueOrDefault((int)c["lead"])).Where(n => n > 0).ToList();
 			foreach (int n in thresholds) {
 				if (perCiv.GetValueOrDefault(human) >= n && !reachTurn.ContainsKey($"city{n}turn")) reachTurn[$"city{n}turn"] = cp;
 			}
-			if (cp % 25 != 0 && cp != last) continue;
+			if (cp % every != 0 && cp != last) continue;
 			var point = new Dictionary<string, object> {
 				["turn"] = cp,
 				["cities"] = perCiv.GetValueOrDefault(human),
 				["tiles"] = tiles.GetValueOrDefault(human),
+				["land"] = land.GetValueOrDefault(human),
 				["founded"] = founded,
 				["captured"] = captured,
 				["otherGained"] = otherGained,
@@ -187,6 +209,9 @@ static class Program {
 				["aiAlive"] = aiCities.Count,
 			};
 			AddHist(sav, human, cp, point);
+			if (eachCiv) {
+				point["each"] = civs.ToDictionary(c => ((int)c["lead"]).ToString(), c => new[] { perCiv.GetValueOrDefault((int)c["lead"]), land.GetValueOrDefault((int)c["lead"]) });
+			}
 			series.Add(point);
 		}
 		row["series"] = series;
@@ -200,6 +225,71 @@ static class Program {
 		int replayCities = (int)series[^1]["cities"];
 		row["citiesCheck"] = new { replay = replayCities, lead = sav.Lead[human].NumberOfCities };
 		return row;
+	}
+
+	// Whether the tile is land (Civ3's terrain numbers: 11 to 13 are water).
+	static bool IsLand(SavData sav, int x, int y) {
+		int i = y * (sav.Wrld.Width / 2) + x / 2;
+		return i >= 0 && i < sav.Tile.Length && sav.Tile[i].BaseTerrain < 11;
+	}
+
+	// What the game was set up with.
+	static Dictionary<string, object> Setup(SavData sav) {
+		GAME g = sav.Game;
+		WRLD w = sav.Wrld;
+		var players = new List<Dictionary<string, object>>();
+		for (int i = 1; i <= w.NumberOfCivs && i < sav.Lead.Length; i++) {
+			int race = sav.Lead[i].RaceID, start = w.StartLocation(i), half = w.Width / 2;
+			if (race < 0 || race >= sav.Bic.Race.Length) continue;
+			players.Add(new() {
+				["lead"] = i, ["civ"] = sav.Bic.Race[race].Name, ["human"] = (bool)g.HumanPlayers[i],
+				["start"] = start < 0 ? null : new[] { 2 * (start % half) + (start / half & 1), start / half },
+			});
+		}
+		return new() {
+			["seed"] = w.WorldSeed, ["width"] = w.Width, ["height"] = w.Height, ["wrapX"] = w.XWrapping, ["wrapY"] = w.YWrapping,
+			["landform"] = w.ActualLandform, ["ocean"] = w.ActualOceanCoverage, ["climate"] = w.ActualClimate, ["temperature"] = w.ActualTemperature,
+			["age"] = w.ActualAge, ["barbarians"] = w.ActualBarbarians, ["civs"] = w.NumberOfCivs, ["civDistance"] = w.CivDistance,
+			["level"] = Safe(() => sav.Bic.Diff[g.DifficultyID].Name), ["players"] = players,
+			["land"] = sav.Tile.Count(t => t.BaseTerrain < 11),
+			// The rules it brings along, if not the usual ones.
+			["rulesBytes"] = Safe(() => sav.Sav.ReadInt32(38)), ["scenario"] = Safe(() => sav.Bic.Game[0].ScenarioSearchFolders.Trim()),
+			["accelerated"] = g.AcceleratedProduction, ["regicide"] = g.Regicide || g.MassRegicide, ["cityElimination"] = g.CityElimination,
+			["victoryLocations"] = g.VictoryLocations, ["flips"] = g.AllowCulturalConversions, ["scientificLeaders"] = g.AllowScientificLeaders,
+			["respawn"] = g.RespawnAiPlayers, ["linkedStarts"] = g.CulturallyLinkedStart, ["preservedSeed"] = g.PreserveRandomSeed,
+			["victories"] = new[] { (g.DominationVictory, "Domination"), (g.SpaceRaceVictory, "SpaceRace"), (g.DiplomaticVictory, "Diplomatic"), (g.ConquestVictory, "Conquest"), (g.CulturalVictory, "Cultural"), (g.WonderVictory, "Wonder") }
+				.Where(v => v.Item1).Select(v => v.Item2).ToList(),
+			["turnLimit"] = g.TurnLimit,
+		};
+	}
+
+	static int Techs(SavData sav, int lead) => Enumerable.Range(0, sav.KnownTechFlags.Length).Count(k => sav.KnownTechFlags[k][lead]);
+
+	// What the civ has when the game was saved.
+	static Dictionary<string, object> Have(SavData sav, int lead) {
+		LEAD l = sav.Lead[lead];
+		var cities = (sav.City ?? Array.Empty<CITY>()).Where(c => c.Owner == lead).ToList();
+		int settlers = 0, workers = 0, soldiers = 0, ships = 0, others = 0;
+		foreach (UNIT u in (sav.Unit ?? Array.Empty<UNIT>()).Where(u => u.OwnerID == lead && u.UnitType >= 0 && u.UnitType < sav.Bic.Prto.Length)) {
+			var p = sav.Bic.Prto[u.UnitType];
+			// (By name: Civ3's strategy flags don't tell settlers from workers.)
+			if (p.Type == QueryCiv3.Biq.PRTO.TYPE_SEA) ships++;
+			else if (p.Name.Contains("Settler")) settlers++;
+			else if (p.Name.Contains("Worker") || p.Name.Contains("Slave")) workers++;
+			else if (p.Attack > 0 || p.Defense > 0 || p.BombardStrength > 0) soldiers++;
+			else others++;
+		}
+		HashSet<int> ids = cities.Select(c => c.ID).ToHashSet();
+		var wonders = new List<string>();
+		for (int w = 0; w < (sav.GreatWonderCityIDs?.Length ?? 0); w++) {
+			if (sav.GreatWondersBuilt != null && w < sav.GreatWondersBuilt.Length && sav.GreatWondersBuilt[w] && ids.Contains(sav.GreatWonderCityIDs[w]) && w < sav.Bic.Bldg.Length) wonders.Add(sav.Bic.Bldg[w].Name);
+		}
+		return new() {
+			["cities"] = cities.Count, ["citizens"] = cities.Sum(c => c.Popd.CitizenCount), ["settlers"] = settlers, ["workers"] = workers, ["soldiers"] = soldiers,
+			["ships"] = ships, ["others"] = others, ["techs"] = Techs(sav, lead), ["gold"] = l.Gold,
+			["land"] = sav.Tile.Count(t => t.Owner == lead && t.BaseTerrain < 11), ["anarchy"] = l.AnarchyTurnsLeft, ["era"] = l.Era, ["wonders"] = wonders,
+			["rates"] = new[] { l.TaxRate, l.ScienceRate, l.LuxuryRate },
+		};
 	}
 
 	// Score and power of the human and the strongest AI at the turn, from the histograph
