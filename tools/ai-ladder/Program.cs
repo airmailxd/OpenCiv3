@@ -41,6 +41,8 @@ namespace AiLadder;
 //   --settlers FILE    append what each of its settlers is about, every turn
 //   --soldiers FILE    append where each of its soldiers is, how hurt and on
 //                      what errand, every turn
+//   --workers FILE     append how many of its workers were at work, on their
+//                      way or idle, every turn
 //   --fights FILE      append every fight the Advanced civ has with another
 //   --threats FILE     append the soldiers it sees near its cities of civs at
 //                      peace with it, and who plots a war on it, every turn
@@ -202,6 +204,7 @@ public static class Program {
 				}
 				LogSettlers();
 				LogSoldiers();
+				LogWorkers();
 				LogThreats();
 				CheckWork(turn);
 				if (turn % every == 0 || gameData.gameOver) {
@@ -884,6 +887,34 @@ public static class Program {
 					C7Engine.AI.Advanced.Conquest.ErrandOf(u) ?? (Garrisons.HasPost(u) ? null : u.currentAI?.GetType().Name), goal == null ? -1 : goal.DistanceTo(u.location), u.location.cityAtTile?.owner == advanced ? 1 : 0, Garrisons.HasPost(u) ? 1 : 0, Round(u.movementPoints.remaining)]);
 			}
 			File.AppendAllLines(path, [JsonSerializer.Serialize(new Dictionary<string, object> { ["seed"] = seed, ["turn"] = gameData.turn, ["units"] = units })]);
+		}
+
+		// How the Advanced civ's workers spent the turn, for --workers: how many
+		// were at a job (or finished one), went somewhere, or did nothing, of its
+		// own people and of others'.
+		private readonly Dictionary<MapUnit, (Tile at, bool job)> workersBefore = new();
+
+		private void LogWorkers() {
+			if (Option("workers") is not string path) {
+				return;
+			}
+			int[] own = new int[4], others = new int[4];
+			foreach (MapUnit u in advanced.units.Where(u => u.unitType.isWorker && u.location != null)) {
+				bool job = u.WorkerJob != null;
+				int kind = !workersBefore.TryGetValue(u, out (Tile at, bool job) before) ? 3
+					: job || before.job && before.at == u.location ? 0 : before.at != u.location ? 1 : 2;
+				++(u.nationality == advanced.civilization ? own : others)[kind];
+			}
+			workersBefore.Clear();
+			foreach (MapUnit u in advanced.units.Where(u => u.unitType.isWorker && u.location != null)) {
+				workersBefore[u] = (u.location, u.WorkerJob != null);
+			}
+			File.AppendAllText(path, JsonSerializer.Serialize(new Dictionary<string, object> {
+				["seed"] = seed,
+				["turn"] = gameData.turn,
+				["own"] = own,
+				["others"] = others,
+			}) + "\n");
 		}
 
 		// The attackers of civs at peace with the Advanced civ that it sees near
