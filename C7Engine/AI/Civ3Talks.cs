@@ -205,8 +205,8 @@ namespace C7Engine.AI {
 		}
 
 		// Whether they may join our war on the enemy (Civ3 FUN_0050b6f0).
-		internal static bool CanAsk(GameData gameData, Player us, Player them, Player enemy) {
-			return Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy) == null
+		internal static bool CanAsk(GameData gameData, Player us, Player them, Player enemy, bool foretold = false) {
+			return Pacts.ProblemSigningMilitaryAlliance(gameData, us, them, enemy, foretold) == null
 				&& WarCampaign.CanDeclareWarOn(them, enemy)
 				&& !Pacts.HasDeal(us, them, DealSubType.MilitaryAlliance, enemy.id)
 				&& !StockWarPlotting.HasPeaceOrPact(gameData, them, enemy) && !StockWarPlotting.HasPeaceOrPact(gameData, us, enemy)
@@ -285,8 +285,11 @@ namespace C7Engine.AI {
 					|| Treaties(gameData, us) >= MostTreaties || Treaties(gameData, them) >= MostTreaties) {
 				return null;
 			}
-			return Math.Max(0, PactValue(gameData, us, them) - PactValue(gameData, them, us));
+			return CostOfPact(gameData, us, them);
 		}
+
+		// The same, whether they would sign one now or not.
+		internal static int CostOfPact(GameData gameData, Player us, Player them) => Math.Max(0, PactValue(gameData, us, them) - PactValue(gameData, them, us));
 
 		// The peace treaties and pacts from which a civ signs no other pact.
 		private const int MostTreaties = 2;
@@ -295,18 +298,19 @@ namespace C7Engine.AI {
 		// or needn't. (Where they gain more by it than we do, Civ3's AI signs
 		// nothing; we count that as a price of nothing, as in the alliances
 		// Civ3's AI offers a human, see Civ3Offers.Alliance.) As in Sign, all
-		// our gold does if it is half the price.
-		internal static int? PriceToJoin(GameData gameData, Player us, Player them, Player enemy) {
-			if (!AtWar(us, enemy) || AtWar(us, them) || AtWar(them, enemy) || !TryGetRelationship(them, enemy, out _)
-					|| Attitudes.Level(gameData, them, enemy) == AttitudeLevel.Gracious || !CanAsk(gameData, us, them, enemy)) {
+		// our gold does if it is half the price. (With foretold, what it would be
+		// once we have gone to war.)
+		internal static int? PriceToJoin(GameData gameData, Player us, Player them, Player enemy, bool foretold = false) {
+			if (!foretold && !AtWar(us, enemy) || AtWar(us, them) || AtWar(them, enemy) || !TryGetRelationship(them, enemy, out _)
+					|| Attitudes.Level(gameData, them, enemy) == AttitudeLevel.Gracious || !CanAsk(gameData, us, them, enemy, foretold)) {
 				return null;
 			}
-			return Math.Max(0, WarValue(gameData, us, them, enemy) - WarValue(gameData, them, us, enemy));
+			return Math.Max(0, WarValue(gameData, us, them, enemy, foretold) - WarValue(gameData, them, us, enemy));
 		}
 
 		// What the player gains by fighting the enemy at the partner's side,
 		// in gold (Civ3 FUN_0043a540).
-		internal static int WarValue(GameData gameData, Player player, Player partner, Player enemy) {
+		internal static int WarValue(GameData gameData, Player player, Player partner, Player enemy, bool foretold = false) {
 			int x = 2 * (Players(gameData) + StockWarPlotting.PowerRank(gameData, partner)) - 63;
 			if (player.cities.Find(c => c.IsCapital()) is City capital) {
 				int distance = enemy.cities.Where(c => c.location.continent == capital.location.continent)
@@ -321,7 +325,7 @@ namespace C7Engine.AI {
 				_ => 0,
 			};
 			int damage = Math.Max(0, PeaceAI.WarLosses(player, enemy) - PeaceAI.WarLosses(enemy, player)) / Math.Max(1, player.cities.Count);
-			if (AtWar(player, enemy)) {
+			if (foretold || AtWar(player, enemy)) {
 				return (x + damage) * Gold;
 			}
 			x /= 2;

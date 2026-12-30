@@ -116,42 +116,44 @@ namespace C7Engine.AI {
 		// a chance at the start of each turn to begin plotting war", and
 		// every roll must pass.
 		public static bool RollsToPlot(GameData gameData, Player player) {
+			bool atWar = gameData.players.Any(p => p != player && !p.IsIndependent && !p.defeated && AtWar(player, p));
 			// "Have a capital city"
-			City capital = player.cities.Find(c => c.IsCapital());
-			if (capital == null) {
-				return false;
-			}
+			return player.cities.Find(c => c.IsCapital()) is City capital && Rolls(gameData, player, capital, atWar).All(OneIn);
+		}
+
+		// The chance that it does, were it at war or at peace.
+		internal static double ChanceToPlot(GameData gameData, Player player, bool atWar) {
+			return player.cities.Find(c => c.IsCapital()) is City capital ? Rolls(gameData, player, capital, atWar).Aggregate(1.0, (chance, n) => chance / Math.Max(1, n)) : 0;
+		}
+
+		// The rolls in their order: each passes one time in so many.
+		private static IEnumerable<int> Rolls(GameData gameData, Player player, City capital, bool atWar) {
 			int cities = player.cities.Count;
 			// "Roll one in (32 - PowerRank)"
-			if (!OneIn(32 - PowerRank(gameData, player))) {
-				return false;
-			}
+			yield return 32 - PowerRank(gameData, player);
 			// "If the game is set to the lowest difficulty, roll one in 32"
-			if (DifficultyIndex(gameData) == 0 && !OneIn(32)) {
-				return false;
+			if (DifficultyIndex(gameData) == 0) {
+				yield return 32;
 			}
 			// "Roll one in (12 + -2 * EffectiveAggressionLevel)"
-			if (!OneIn(12 - 2 * EffectiveAggressionLevel(gameData, player))) {
-				return false;
-			}
+			yield return 12 - 2 * EffectiveAggressionLevel(gameData, player);
 			// "If already at war, roll one in 16"
-			if (gameData.players.Any(p => p != player && !p.IsIndependent && !p.defeated && AtWar(player, p)) && !OneIn(16)) {
-				return false;
+			if (atWar) {
+				yield return 16;
 			}
 			// "If in anarchy, roll one in 8"
-			if (player.government?.transitionType == true && !OneIn(8)) {
-				return false;
+			if (player.government?.transitionType == true) {
+				yield return 8;
 			}
 			// "If have fewer than 2 * OCN cities and there are any open city
 			// spots on the capital's continent, roll one in 2". UNVERIFIED:
 			// the open spots are those the capital's settlers could reach.
-			if (cities < 2 * player.GetAdjustedOptimalCityNumber(gameData)
-					&& ChooseProducible.NumberOfReachableOpenCitySpots(capital) > 0 && !OneIn(2)) {
-				return false;
+			if (cities < 2 * player.GetAdjustedOptimalCityNumber(gameData) && ChooseProducible.NumberOfReachableOpenCitySpots(capital) > 0) {
+				yield return 2;
 			}
 			// "If in a government that experiences war weariness, roll one in 2"
-			if (player.government != null && player.government.warWeariness > 0 && !OneIn(2)) {
-				return false;
+			if (player.government != null && player.government.warWeariness > 0) {
+				yield return 2;
 			}
 			// "If do not have at least one defensive unit per city and one
 			// offensive unit per two cities, roll one in 2", and likewise for
@@ -159,21 +161,20 @@ namespace C7Engine.AI {
 			// and for two defensive units and one offensive unit per city.
 			int defensive = player.units.Count(IsDefensive);
 			int offensive = player.units.Count(IsOffensive);
-			if (!(defensive >= cities && 2 * offensive >= cities) && !OneIn(2)) {
-				return false;
+			if (!(defensive >= cities && 2 * offensive >= cities)) {
+				yield return 2;
 			}
-			if (!(defensive >= 2 * cities && 2 * offensive >= cities) && !OneIn(2)) {
-				return false;
+			if (!(defensive >= 2 * cities && 2 * offensive >= cities)) {
+				yield return 2;
 			}
-			if (!(defensive >= 2 * cities && offensive >= cities) && !OneIn(2)) {
-				return false;
+			if (!(defensive >= 2 * cities && offensive >= cities)) {
+				yield return 2;
 			}
 			// "If treasury is too low, roll one in 2 (too low here means < 16
 			// per city", and more with a Wall Street; see HasGoldOver).
-			if (!HasGoldOver(player, LowTreasuryPerCity) && !OneIn(2)) {
-				return false;
+			if (!HasGoldOver(player, LowTreasuryPerCity)) {
+				yield return 2;
 			}
-			return true;
 		}
 
 		private static bool HumanRankedFirst(List<Player> byPower, Player target) {
@@ -218,16 +219,15 @@ namespace C7Engine.AI {
 				case RivalStance.Target:
 					return false;
 			}
+			return !OneIn(OddsAgainst(gameData, ai, target));
+		}
+
+		// The target stays in one time in so many.
+		internal static int OddsAgainst(GameData gameData, Player ai, Player target) {
 			if (HumanRankedFirst(ByPower(gameData), target)) {
-				return false;
+				return 1;
 			}
-			int x = 1;
-			if (HasPeaceTreaty(gameData, ai, target)) {
-				x += 2;
-			}
-			x += 2 * CommonEnemies(gameData, ai, target);
-			x += 2 * MilitaryAlliances(ai, target);
-			return !OneIn(x);
+			return 1 + (HasPeaceTreaty(gameData, ai, target) ? 2 : 0) + 2 * CommonEnemies(gameData, ai, target) + 2 * MilitaryAlliances(ai, target);
 		}
 
 		public const int PeaceCooldownTurns = 8;

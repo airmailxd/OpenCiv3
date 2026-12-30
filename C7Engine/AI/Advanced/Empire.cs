@@ -48,7 +48,7 @@ namespace C7Engine.AI.Advanced {
 			this.player = player;
 			this.gameData = gameData;
 			turn = gameData.turn;
-			atWar = PlayerRelationship.IsInAnyWar(player, gameData.players);
+			atWar = WarPlanner.IsAtWar(player);
 			foreach (City c in player.cities) {
 				CityFacts facts = new(this, c);
 				cities.Add(facts);

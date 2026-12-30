@@ -139,7 +139,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			worth -= lostFaces * .8f;
 			// Weariness: a tenth of everything for a low one, in a war.
-			bool warlike = PlayerRelationship.IsInAnyWar(player, gameData.players) || WarPlanner.IsPlanningWar(player);
+			bool warlike = WarPlanner.IsPlanningWar(player);
 			worth *= 1 - government.warWeariness * (warlike ? .1f : .03f) * (float)AdvancedTuning.Get(player, WearyKnob);
 			// Gold can finish what is urgent.
 			if (government.hurryingType != Government.HurryProductionType.PaidLabor) {

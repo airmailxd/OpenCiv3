@@ -135,7 +135,8 @@ namespace C7GameData {
 			return null;
 		}
 
-		public static string ProblemSigningMilitaryAlliance(GameData gameData, Player a, Player b, Player enemy) {
+		// (With foretold, whether they could once one of them has gone to war.)
+		public static string ProblemSigningMilitaryAlliance(GameData gameData, Player a, Player b, Player enemy, bool foretold = false) {
 			string problem = ProblemAgreeing(gameData, a, b, Save.SaveTech.Flag.EnablesMilitaryAlliances, eitherKnows: true) ?? ProblemWithThird(gameData, a, b, enemy);
 			if (problem != null) {
 				return problem;
@@ -143,7 +144,7 @@ namespace C7GameData {
 			if (HasDeal(a, b, DealSubType.MilitaryAlliance, enemy.id)) {
 				return "the civs are already allied against that civ";
 			}
-			if (!PlayerRelationship.AtWar(a, enemy) && !PlayerRelationship.AtWar(b, enemy)) {
+			if (!foretold && !PlayerRelationship.AtWar(a, enemy) && !PlayerRelationship.AtWar(b, enemy)) {
 				return "neither civ is at war with that civ";
 			}
 			if (gameData.AreInLockedPeace(a, enemy) || gameData.AreInLockedPeace(b, enemy)) {

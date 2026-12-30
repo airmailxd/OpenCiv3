@@ -2464,6 +2464,193 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	////////////////////////////////////////////////////////////////////////
+	// Neighbours that may attack us
+
+	// On Deity, a strong Standard AI with its town six tiles from ours, a weaker
+	// one further off, and one more near the strong one, if so wanted. All know
+	// each other and all techs, and there are no others.
+	private Player ADangerousNeighbour(bool another = false) {
+		gameData.gameDifficulty = gameData.difficulties.First(d => d.Name == "Deity");
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 80);
+		List<City> towns = [Found(us, home, 4), FoundAt(them, home, 6, 4), Found(third, Site(t => t.DistanceTo(home) > 28), 4)];
+		Player fourth = another ? gameData.players.First(p => !p.isHuman && !p.IsIndependent && p != us && p != them && p != third) : null;
+		if (another) {
+			towns.Add(Found(fourth, towns[1].location.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(towns[1].location) == 5 && t.DistanceTo(home) > 6
+				&& IsOpenLand(t) && t.IsAllowCities() && t.continent == home.continent), 4));
+		}
+		foreach (MapUnit u in gameData.players.Where(p => !p.IsIndependent).SelectMany(p => p.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		foreach (City town in towns) {
+			town.owner.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+			Muster(town, "Spearman", 3);
+			foreach (City other in towns.Where(t => t != town)) {
+				town.owner.EnsureRelationshipExists(other.owner);
+				town.owner.playerRelationships[other.owner.id].hasEmbassy = true;
+			}
+			town.owner.gold = 500;
+		}
+		Muster(towns[1], "Swordsman", 20);
+		Muster(towns[2], "Swordsman", 3);
+		us.gold = 3000;
+		gameData.turn = 200;
+		return fourth;
+	}
+
+	private void Muster(City town, string kind, int count) {
+		for (int i = 0; i < count; ++i) {
+			gameData.SpawnUnit(town.owner, Unit(kind), town.location);
+		}
+	}
+
+	private bool HavePact(Player a, Player b) => Pacts.HasDeal(a, b, DealSubType.MutualProtectionPact);
+
+	// How often a civ goes to war with us is reckoned from the rolls and scores
+	// by which it does.
+	[Fact]
+	public void TheChanceOfAnAttackIsForeseen() {
+		ADangerousNeighbour();
+		const int Turns = 8000;
+		gameData.random = new Random(7);
+		double share = Enumerable.Range(0, Turns).Count(_ => WarCampaign.PlotWar(them, gameData, out City _) == us) / (double)Turns;
+		double foreseen = Menace.ToPick(gameData, them, us);
+		Assert.True(share > .005, $"{share}");
+		Assert.InRange(foreseen, share * .7, share * 1.4);
+
+		// At war with others it plots less.
+		double peace = StockWarPlotting.ChanceToPlot(gameData, them, atWar: false);
+		DeclareWar(them, third, false, gameData.turn);
+		double war = StockWarPlotting.ChanceToPlot(gameData, them, atWar: true);
+		Assert.Equal(peace / 16, war, 1e-6);
+		share = Enumerable.Range(0, 5 * Turns).Count(_ => StockWarPlotting.RollsToPlot(gameData, them)) / (5.0 * Turns);
+		Assert.InRange(war, share * .6, share * 1.7);
+	}
+
+	// A pact with anybody makes us a worse victim than others.
+	[Fact]
+	public void APactWithAnyoneSparesUsAttacks() {
+		Player fourth = ADangerousNeighbour(another: true);
+		Menace menace = new(us, gameData);
+		double now = menace.Loss(), then = menace.Loss(third);
+		Assert.True(now > 0 && then < .8 * now, $"{now}, {then}");
+		Assert.Equal(now, menace.LossTo(them) + menace.LossTo(third) + menace.LossTo(fourth), 1e-6);
+		// So does a war the dangerous one fights at our side.
+		Assert.True(menace.LossTo(them, allied: true) < menace.LossTo(them) / 4);
+		Pacts.SignMutualProtectionPact(gameData, us, third);
+		// (What the partner's own enemies would do to us isn't counted here.)
+		Assert.InRange(new Menace(us, gameData).Loss(), 0, then);
+		Assert.True(Menace.TreatyTurns(gameData, us) >= 19);
+	}
+
+	// So does the peace treaty that ends a war, until it is about to run out: a
+	// pact beside it brings nothing more.
+	[Theory]
+	[InlineData(9, false)]
+	[InlineData(19, true)]
+	public void APeaceTreatyCoversUsAsWell(int turns, bool saves) {
+		Player fourth = ADangerousNeighbour(another: true);
+		DeclareWar(fourth, us, false, gameData.turn);
+		SignPeaceAfterWar(us, fourth, gameData);
+		gameData.turn += turns;
+		Assert.InRange(Menace.TreatyTurns(gameData, us), 1, 20 - turns);
+		Menace menace = new(us, gameData);
+		Assert.Equal(saves, menace.Loss(third) < .9 * menace.Loss());
+	}
+
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void AProtectionPactIsSignedForSafety(int safe) {
+		ADangerousNeighbour();
+		double now = new Menace(us, gameData).Loss();
+		AdvancedTuning.Override("SafePact=" + safe);
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(safe == 1, HavePact(us, them) || HavePact(us, third));
+		if (safe == 1) {
+			Assert.True(new Menace(us, gameData).Loss() < .8 * now);
+			// One is enough.
+			Broker.PlayTurn(us, gameData);
+			Assert.True(HavePact(us, them) != HavePact(us, third));
+		}
+	}
+
+	// With no enemy to hire a dangerous neighbour against, we go to war with a
+	// civ far off, never a person, and only if we can pay the neighbour.
+	[Theory]
+	[InlineData(1, 3000, false, true)]
+	[InlineData(0, 3000, false, false)]
+	[InlineData(1, 0, false, false)]
+	[InlineData(1, 3000, true, false)]
+	public void ANeighbourIsHiredAgainstSomeoneFarOff(int far, int gold, bool person, bool expected) {
+		ADangerousNeighbour();
+		us.gold = gold;
+		third.isHuman = person;
+		double now = new Menace(us, gameData).LossTo(them);
+		AdvancedTuning.Override("SellLuxuries=0,FarFoe=" + far);
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(expected, AtWar(us, third));
+		Assert.Equal(expected, AtWar(them, third));
+		Assert.Equal(expected, Broker.Allied(gameData, us, them));
+		if (expected) {
+			Assert.True(us.gold < gold);
+			Assert.True(new Menace(us, gameData).LossTo(them) < now / 4);
+			// The army has nothing to do there.
+			Assert.True(Broker.IsFarFoe(us, third));
+			Assert.False(WarPlanner.IsAtWar(us));
+			Assert.False(Empire.Refresh(us).atWar);
+			AdvancedTuning.Override("FarFoe=0");
+			Assert.True(WarPlanner.IsAtWar(us));
+		}
+	}
+
+	// A neighbour that hasn't met the civ far off is introduced to it.
+	[Fact]
+	public void ANeighbourIsIntroducedToTheOneFarOff() {
+		ADangerousNeighbour();
+		them.playerRelationships.Remove(third.id);
+		third.playerRelationships.Remove(them.id);
+		AdvancedTuning.Override("FarFoe=1");
+		Broker.PlayTurn(us, gameData);
+		Assert.True(TryGetRelationship(them, third, out _));
+		Assert.True(AtWar(us, third) && AtWar(them, third));
+	}
+
+	// We don't leave an ally alone with the one far off, however strong that is.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void AnAllyIsNotLeftAloneWithTheOneFarOff(int far) {
+		ADangerousNeighbour();
+		Muster(third.cities[0], "Swordsman", 40);
+		DeclareWar(us, third, false, gameData.turn);
+		Pacts.SignMilitaryAlliance(gameData, us, them, third);
+		gameData.turn += 15;
+		third.gold = 0;
+		AdvancedTuning.Override("FarFoe=" + far);
+		Conquest.SeekPeace(us, gameData);
+		Assert.Equal(far == 1, AtWar(us, third));
+	}
+
+	// Nobody is paid to join us that wouldn't attack us anyway.
+	[Theory]
+	[InlineData(0, false, true)]
+	[InlineData(1, false, true)]
+	[InlineData(0, true, true)]
+	[InlineData(1, true, false)]
+	public void OnlyThoseWhoMayAttackUsArePaid(int byRisk, bool pact, bool expected) {
+		ADangerousNeighbour();
+		if (pact) {
+			Pacts.SignMutualProtectionPact(gameData, us, them);
+		}
+		DeclareWar(us, third, false, gameData.turn);
+		AdvancedTuning.Override("SellLuxuries=0,HireByRisk=" + byRisk);
+		int price = Assert.NotNull(Broker.PriceOf(gameData, us, them, third));
+		Assert.True(price > 50, $"{price}");
+		Broker.PlayTurn(us, gameData);
+		Assert.Equal(expected, Broker.Allied(gameData, us, them));
+	}
+
+	////////////////////////////////////////////////////////////////////////
 	// The United Nations
 
 	// Five civs with a town each, the rival's with the United Nations, on the
