@@ -25,7 +25,6 @@ namespace C7Engine.AI.Advanced {
 		public const string HuntKnob = "Hunt";
 		public const string AfootKnob = "HuntAfoot";
 		public const string BatteryKnob = "Battery";
-		public const string BaitKnob = "BaitCare";
 
 		// The movement it takes from the tiles around to one next to the city,
 		// or within the range of siege engines, and the next step there.
@@ -470,8 +469,7 @@ namespace C7Engine.AI.Advanced {
 		// with a Warrior, to strike it there.) He strikes from the tile `from`,
 		// so many moves from where he is.
 		private static bool PaysToHunt(State s, Player us, MapUnit u, Tile tile, float chance, Tile from, float way) {
-			double care = Math.Max(AdvancedTuning.Get(us, BaitKnob), Empire.AmongPeople ? 1 : 0);
-			MapUnit victim = care <= 0 ? null : tile.FindTopDefender(u);
+			MapUnit victim = Empire.AmongPeople ? tile.FindTopDefender(u) : null;
 			if (!MapUnit.IsMapUnitValid(victim)) {
 				return true;
 			}
@@ -479,7 +477,7 @@ namespace C7Engine.AI.Advanced {
 			bool last = there.Count(o => o.CanDefendOnLand() && o.CombatBaseStrength(CombatRole.Defense) > 0) <= 1;
 			// (Whoever is with the last one falls to us as well.)
 			float prize = chance * ((last ? there.Sum(o => o.unitType.shieldCost) : victim.unitType.shieldCost) + (victim.CanAttack() ? LeftAlone : 0));
-			double stake = care * (u.unitType.shieldCost + (u.IsArmy() ? u.location.unitsOnTile.Where(o => o.IsLoadedIn(u)).Sum(o => o.unitType.shieldCost) : 0));
+			float stake = u.unitType.shieldCost + (u.IsArmy() ? u.location.unitsOnTile.Where(o => o.IsLoadedIn(u)).Sum(o => o.unitType.shieldCost) : 0);
 			if (prize >= stake) {
 				return true;
 			}

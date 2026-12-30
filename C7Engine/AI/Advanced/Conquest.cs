@@ -56,13 +56,11 @@ namespace C7Engine.AI.Advanced {
 		public const string HoldKnob = "HoldOdds";
 		public const string GiveUpKnob = "GiveUpTurns";
 		public const string NearPreyKnob = "NearPrey";
-		public const string EarlyArmyKnob = "EarlyArmy";
 		public const string WalkOnKnob = "WalkOn";
 		public const string FewCitiesKnob = "FewCities";
 		public const string SecondGuardKnob = "SecondGuard";
 		public const string ReadyHealthKnob = "ReadyHealth";
 		public const string GunShareKnob = "GunShare";
-		public const string GunlessKnob = "Gunless";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& !TideAI.IsOn() && !KingsAndNomadsAI.IsActive(EngineStorage.gameData);
@@ -590,7 +588,7 @@ namespace C7Engine.AI.Advanced {
 				guns = Math.Max(guns, Math.Clamp(cities / 3, LeastBattery, MostBattery)) + us.units.Count(u => IsGun(u) && u.unitType.bombardRange < 2);
 			}
 			int escorts = empire.turn < 80 ? 1 : 1 + (int)(SoldiersSoon(us, fighters + guns) * EscortShare(us));
-			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob) * Early(us, empire.turn));
+			return new WarPlanner.Needs(urgency, fighters, guns, escorts, (float)AdvancedTuning.Get(us, ArmyWorthKnob));
 		}
 
 		// The soldiers to have with nobody to arm against. (A bigger army at such
@@ -610,17 +608,6 @@ namespace C7Engine.AI.Advanced {
 		// rival's, they stood idle at home and were let go there, two a turn,
 		// while the cities went on building them; seen with tools/ai-ladder.)
 		private static int SoldiersSoon(Player us, int wanted) => InStep(us) ? Math.Min(wanted, us.units.Count(u => IsFighter(u) || IsGun(u)) * 5 / 4 + 6) : wanted;
-
-		// How many times more the army is worth in the turns when the near land
-		// is settled and the rivals still hold a city with one or two
-		// Spearmen: 1.7 of them at turn 100, 2.6 at 150 and 3.4 at 200, on
-		// Emperor (measured with tools/ai-ladder).
-		private const int EarlyFrom = 95, EarlyTo = 140, EarlyOver = 170;
-
-		private static float Early(Player us, int turn) {
-			float early = turn < EarlyFrom ? 0 : Math.Clamp((EarlyOver - turn) / (float)(EarlyOver - EarlyTo), 0, 1);
-			return 1 + early * ((float)AdvancedTuning.Get(us, EarlyArmyKnob) - 1);
-		}
 
 		////////////////////////////////////////////////////////////////////
 		// Whom to fight
@@ -1274,7 +1261,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				int muster = (int)force.Max(u => away[u]);
 				float turns = muster + march + (gait == Gait.Wheels ? 2 : .5f);
-				float worth = WorthOf(us, city) * HomeWeight(us, city) * Gaits[gait] * (gait == Gait.Wheels ? 1 : (float)AdvancedTuning.Get(us, GunlessKnob));
+				float worth = WorthOf(us, city) * HomeWeight(us, city) * Gaits[gait];
 				return new Move(city, from, force, Odds(force, garrison), garrison.Count, muster, march, worth / (turns + 3));
 			}
 			return null;

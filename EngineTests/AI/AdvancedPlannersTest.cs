@@ -298,30 +298,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.False(ResearchPlanner.RacesToRule(us));
 	}
 
-	// With nothing but Warriors to hold our towns, and a rival who could walk
-	// in, the tech for Spearmen comes before the way to a better government.
-	[Theory]
-	[InlineData(40, 45, 8, true)]
-	[InlineData(40, 35, 8, false)]
-	[InlineData(40, 45, 16, false)]
-	[InlineData(0, 45, 8, false)]
-	public void SpearmenComeBeforeAGovernmentWithARivalNear(int from, int turn, int distance, bool first) {
-		Tile home = Site(t => t.GetTilesWithinRankDistance(18).Count(IsOpenLand) > 250);
-		City ours = Found(us, home, 3);
-		FoundAt(them, home, distance, 2);
-		SeeAllAbout(ours);
-		Govern("Despotism");
-		us.knownTechs.Clear();
-		us.knownTechs.Add(gameData.techs.First(t => t.Name == "Alphabet").id);
-		gameData.turn = turn;
-		AdvancedTuning.Override($"GuardTech={from},GranaryTech=0");
-		Tech Next() => ResearchPlanner.Choose(us, gameData, us.GetAvailableTechsToResearch(gameData.techs).ToList());
-		Assert.Equal(first, Next().Name == "Bronze Working");
-		// Once we have them, all goes to the government again.
-		us.knownTechs.Add(Unit("Spearman").requiredTech.id);
-		Assert.Contains(Next(), ResearchPlanner.WayToRule(us, gameData, new ResearchPlanner.Values(us, gameData)).Append(ResearchPlanner.Gift(us, gameData)));
-	}
-
 	// And gold and trade go to science.
 	[Fact]
 	public void TheRaceForABetterGovernmentTakesTheWholeTreasury() {
@@ -1667,17 +1643,15 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// best and strike that one in the open then: nobody goes who would be lost for
 	// so little.
 	[Theory]
-	[InlineData("BaitCare=0", "Cavalry", 2, "Warrior", 3, true)]
-	[InlineData("BaitCare=1", "Cavalry", 2, "Warrior", 3, false)]
-	[InlineData("BaitCare=1", "Cavalry", 2, "Warrior", 0, true)]
-	[InlineData("BaitCare=1", "Cavalry", 2, "Artillery", 3, true)]
-	[InlineData("BaitCare=1", "Cavalry", 1, "Warrior", 3, true)]
-	[InlineData("BaitCare=1", "Marine", 1, "Warrior", 3, false)]
-	[InlineData("BaitCare=1", "Marine", 1, "Warrior", 0, true)]
-	[InlineData("", "Cavalry", 2, "Warrior", 3, false)]
-	public async Task NobodyIsLuredOutForLittle(string care, string soldier, int distance, string bait, int behind, bool expected) {
-		AdvancedTuning.Override(care);
-		ThePlayersAreAllAIs(but: care == "" ? them : null);
+	[InlineData(false, "Cavalry", 2, "Warrior", 3, true)]
+	[InlineData(true, "Cavalry", 2, "Warrior", 3, false)]
+	[InlineData(true, "Cavalry", 2, "Warrior", 0, true)]
+	[InlineData(true, "Cavalry", 2, "Artillery", 3, true)]
+	[InlineData(true, "Cavalry", 1, "Warrior", 3, true)]
+	[InlineData(true, "Marine", 1, "Warrior", 3, false)]
+	[InlineData(true, "Marine", 1, "Warrior", 0, true)]
+	public async Task NobodyIsLuredOutForLittle(bool person, string soldier, int distance, string bait, int behind, bool expected) {
+		ThePlayersAreAllAIs(but: person ? them : null);
 		(City ours, City theirs) = AtWarNear(8, 4, "Infantry", 6);
 		SeeAllAbout(ours);
 		bool IsFlat(Tile t) => t.IsLand() && !t.IsImpassable() && t.MovementCost() <= 1 && t.unitsOnTile.Count == 0 && !t.HasCity() && t.neighbors.Values.All(n => n.IsLand() && n.MovementCost() <= 1);
@@ -2107,29 +2081,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(quick, SecondCentre.Best(Empire.Refresh(us), palace, 1).Value.city.city);
 	}
 
-	// Gold finishes the army that the Academy's town is at, and taxes are raised
-	// until there is enough of it.
-	[Theory]
-	[InlineData(0, false)]
-	[InlineData(1, true)]
-	public void GoldFinishesAnArmy(int share, bool expected) {
-		(City ours, City _) = AtWarNear(6, 4, "Spearman", 1);
-		FoundMore(8);
-		Govern("Republic");
-		ours.AddBuilding(gameData.Buildings.First(b => b.allowsBuildArmy));
-		ours.SetItemBeingProduced(Unit("Army"));
-		ours.SetStoredShields(20);
-		AdvancedTuning.Override("ArmyGold=" + share);
-		us.gold = 100;
-		Assert.Equal(expected, Conquest.ArmyTaxes(us) > 0);
-		BudgetPlanner.Spend(us, gameData);
-		Assert.False(ours.hurriedThisTurn);
-		us.gold = 2000;
-		Assert.Equal(0, Conquest.ArmyTaxes(us));
-		BudgetPlanner.Spend(us, gameData);
-		Assert.Equal(expected, ours.hurriedThisTurn);
-	}
-
 	// Gold that would only pile up buys what brings less for it, but not while
 	// science could use it or while there is little more than we keep.
 	[Theory]
@@ -2173,17 +2124,15 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	private City SecondTown(City first, City theirs, int distance) => Found(us, first.location.GetTilesWithinRankDistance(distance).First(t => t.DistanceTo(first.location) == distance
 		&& t.IsAllowCities() && !t.HasCity() && t.unitsOnTile.Count == 0 && t.continent == first.location.continent && t.DistanceTo(theirs.location) >= first.location.DistanceTo(theirs.location)), 3);
 
-	// Siege engines with nothing to do don't pile up in a town by the border
-	// that one or two soldiers hold: those beyond what they can answer for go to
-	// the next town that is safe, at peace too. With a person in the game they
-	// always do.
+	// With a person in the game, siege engines with nothing to do don't pile up in
+	// a town by the border that one or two soldiers hold: those beyond what they
+	// can answer for go to the next town that is safe, at peace too.
 	[Theory]
-	[InlineData(0, false, 1, 9)]
-	[InlineData(0, true, 1, 1)]
-	[InlineData(2, false, 1, 1)]
-	[InlineData(2, false, 3, 5)]
-	[InlineData(2, false, 6, 9)]
-	public async Task SiegeEnginesDontPileUpInAWeakTown(int park, bool person, int soldiers, int stay) {
+	[InlineData(false, 1, 9)]
+	[InlineData(true, 1, 1)]
+	[InlineData(true, 3, 5)]
+	[InlineData(true, 6, 9)]
+	public async Task SiegeEnginesDontPileUpInAWeakTown(bool person, int soldiers, int stay) {
 		ThePlayersAreAllAIs(but: person ? them : null);
 		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
 		City ours = Found(us, home, 5), theirs = FoundAt(them, home, 4, 4);
@@ -2202,7 +2151,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			t.overlays.Add(gameData.terrainImprovements.First(ti => ti.key == Tile.TileOverlays.ROAD));
 		}
 		gameData.turn = 150;
-		AdvancedTuning.Override("GunPark=" + park);
 		for (int i = 0; i < 4; ++i) {
 			await Conquest.PlayTurn(us, gameData);
 			NextTurn();

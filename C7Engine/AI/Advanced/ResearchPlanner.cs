@@ -67,10 +67,6 @@ namespace C7Engine.AI.Advanced {
 				log.Debug("{Player} researches {Tech} for its granaries", player, first.Name);
 				return first;
 			}
-			if (TechForGuards(player, gameData, values) is Tech spears && PathTo(player, gameData, spears) is HashSet<Tech> toSpears && available.Find(toSpears.Contains) is Tech stand) {
-				log.Debug("{Player} researches {Tech} for its guards", player, stand.Name);
-				return stand;
-			}
 			if (Spaceship.Steps(player, gameData) is HashSet<Tech> toShip && NextStep(values, available, toShip) is Tech stage) {
 				log.Debug("{Player} researches {Tech} for its ship, {Count} to go", player, stage.Name, toShip.Count);
 				return stage;
@@ -234,30 +230,6 @@ namespace C7Engine.AI.Advanced {
 		// The most it may cost, in Civ3's units: Pottery costs 2.
 		private const int SmallTech = 6;
 
-		// The turn from which the tech for the first real guard comes before the
-		// way to a better government, once a rival lives near enough to attack;
-		// 0: never. (In one game in fourteen we had nothing but Warriors after
-		// turn 50, and lost the first towns to whoever came: only half of those
-		// games ended well, against three quarters of the others; seen with
-		// tools/ai-ladder.)
-		public const string GuardTechKnob = "GuardTech";
-		// How near.
-		private const int RivalsNear = 12;
-
-		// The cheapest tech that lets us build a soldier who can hold a town, if
-		// all we have are too weak for that and a rival is near; else null.
-		internal static Tech TechForGuards(Player player, GameData gameData, Values values) {
-			int from = AdvancedTuning.GetInt(player, GuardTechKnob);
-			if (from <= 0 || gameData.turn < from || !values.HasOnlyWarriors || !Empire.Of(player).cities.Exists(c => c.RivalDistance <= RivalsNear)) {
-				return null;
-			}
-			return gameData.unitPrototypes.Where(u => Empire.IsSoldier(u) && u.defense > 1 && !u.unproducible && u.IsProducibleBy(player.civilization) && u.requiredTech != null
-					&& !player.knownTechs.Contains(u.requiredTech.id) && u.requiredResources.Count == 0)
-				.Select(u => (u.requiredTech, path: PathTo(player, gameData, u.requiredTech))).Where(x => x.path != null && !x.path.Any(t => Conquest.HoldsOff(player, t)))
-				.Select(x => (x.requiredTech, cost: x.path.Sum(values.Cost))).Where(x => x.cost <= SmallTech * gameData.map.techRate / 10)
-				.OrderBy(x => x.cost).ThenBy(x => x.requiredTech.id.ToString()).Select(x => x.requiredTech).FirstOrDefault();
-		}
-
 		// The turns the beakers take us, as our science grows: by .3 a turn in
 		// the first hundred (measured likewise).
 		private static float TurnsToLearn(float cost, float beakers) => (float)(Math.Sqrt(beakers * beakers + .6 * cost) - beakers) / .3f;
@@ -326,9 +298,6 @@ namespace C7Engine.AI.Advanced {
 			}
 
 			public int Cost(Tech t) => cost.TryGetValue(t, out int c) ? c : cost[t] = Math.Max(1, gameData.TechCostFor(t, player));
-
-			// Whether none of the soldiers we could build can hold a town.
-			public bool HasOnlyWarriors => defenceNow <= 1;
 
 			// What the government would make a turn beyond the best we know; at
 			// least a tenth of that, as it is chosen for a bigger empire.

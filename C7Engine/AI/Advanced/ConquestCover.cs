@@ -22,8 +22,6 @@ namespace C7Engine.AI.Advanced {
 	// UNVERIFIED: the numbers here are the AI's judgement, tuned in games,
 	// not Civ3's rules.
 	internal static partial class Conquest {
-		public const string GunParkKnob = "GunPark";
-
 		// The siege engines in the open that one defender will do for.
 		private const int GunsACover = 6;
 		// How near another civ's land its soldiers may come out of nowhere: as
@@ -91,16 +89,15 @@ namespace C7Engine.AI.Advanced {
 		// that one to three soldiers held, 18 of them once; measured with
 		// tools/ai-ladder.)
 		private static int RoomForGuns(State s, Player us, Tile t) {
-			float each = GunsASoldier(us);
-			if (each <= 0 || !NearOthers(s, us).ContainsKey(t) && !Danger.ForGuns(us).Threatens(t)) {
+			if (!Empire.AmongPeople || !NearOthers(s, us).ContainsKey(t) && !Danger.ForGuns(us).Threatens(t)) {
 				return int.MaxValue;
 			}
 			int soldiers = t.unitsOnTile.Count(u => u.owner == us && !u.IsLoaded() && u.CanDefendOnLand() && Health(u) >= ReadyHealth(us));
-			return soldiers == 0 ? 0 : 1 + (int)(each * (soldiers - 1));
+			return soldiers == 0 ? 0 : 1 + GunsASoldier * (soldiers - 1);
 		}
 
-		// (With a person in the game there is always a limit.)
-		private static float GunsASoldier(Player us) => (float)AdvancedTuning.Get(us, GunParkKnob) is float each && each <= 0 && Empire.AmongPeople ? 2 : each;
+		// What each soldier after the first can answer for.
+		private const int GunsASoldier = 2;
 
 		private static int GunsAt(Player us, Tile t) => t.unitsOnTile.Count(u => u.owner == us && IsGun(u) && !u.IsLoaded());
 
@@ -114,7 +111,7 @@ namespace C7Engine.AI.Advanced {
 
 		// Takes those beyond that number to the nearest town that has room.
 		private static async Task ParkGuns(State s, Player us) {
-			if (GunsASoldier(us) <= 0) {
+			if (!Empire.AmongPeople) {
 				return;
 			}
 			HashSet<MapUnit> busy = s.stacks.SelectMany(k => k.units).Concat(s.convoys.SelectMany(c => c.units)).ToHashSet();

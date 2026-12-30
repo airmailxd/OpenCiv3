@@ -112,9 +112,6 @@ public sealed class VoyagesTest : IClassFixture<SaveGameFixture>, IDisposable {
 		Assert.False(Voyages.Reaches(us, port, [overseas]));
 		Assert.True(IsNear(gameData.map.tiles.First(t => t.continent == inland.continent && t.IsLand() && t.DistanceTo(inland) == 1)));
 
-		AdvancedTuning.Override("SailUntil=90");
-		Assert.False(IsNear(overseas));
-
 		AdvancedTuning.Override("TripTurns=0");
 		Assert.True(IsNear(overseas));
 		Assert.True(Voyages.Reaches(us, town, [overseas]));

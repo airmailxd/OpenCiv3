@@ -86,10 +86,6 @@ namespace C7Engine.AI.Advanced {
 			if (Conquest.RearmTaxes(player) is int arms and > 0) {
 				wanted = Math.Max(wanted, arms);
 			}
-			int army = Conquest.ArmyTaxes(player);
-			if (army > 0) {
-				wanted = Math.Max(wanted, army);
-			}
 			// So are those for guards (see GarrisonsAlarm.cs).
 			int guards = Garrisons.ArmsTaxes(player);
 			if (guards > 0) {
@@ -108,7 +104,7 @@ namespace C7Engine.AI.Advanced {
 				--science;
 			}
 			if (AdvancedTuning.Get(player, ExactKnob) >= .5) {
-				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0 && army <= 0 && guards <= 0
+				PayExactly(player, gameData, most, () => Conquest.RearmTaxes(player) <= 0 && guards <= 0
 					&& player.gold + fixedGold + PlayerAI.CityTaxesAndWealth(player) >= Math.Max(saving, reserve / 2));
 			}
 			player.ApplyGovernmentRateCap();
@@ -166,7 +162,6 @@ namespace C7Engine.AI.Advanced {
 		// SpendLeast for each gold is left, unless science has all it can take
 		// and the gold would only pile up.
 		public static void Spend(Player player, GameData gameData) {
-			Conquest.HurryArmy(player);
 			float least = LeastWorth(player, gameData);
 			List<(float value, int cost, bool planned, Action act)> options = new();
 			foreach (City city in player.cities) {
@@ -213,7 +208,7 @@ namespace C7Engine.AI.Advanced {
 				if (value < least && !planned) {
 					break;
 				}
-				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player) + Conquest.ArmyFund(player) + (guardsWant ??= Garrisons.ArmsFund(player)))) {
+				if (player.gold - cost >= (planned ? keepForArms : keep + Conquest.RearmFund(player) + (guardsWant ??= Garrisons.ArmsFund(player)))) {
 					act();
 				}
 			}

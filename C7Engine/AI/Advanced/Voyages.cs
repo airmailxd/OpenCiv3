@@ -21,7 +21,6 @@ namespace C7Engine.AI.Advanced {
 
 		public const string TripKnob = "TripTurns";
 		public const string DetourKnob = "DetourTurns";
-		public const string UntilKnob = "SailUntil";
 		public const string ShipsKnob = "SpareShips";
 
 		public static bool On(Player us) => BuildPlanner.On(us) && AdvancedTuning.GetInt(us, TripKnob) > 0;
@@ -131,9 +130,6 @@ namespace C7Engine.AI.Advanced {
 			if (us.cities.Exists(c => c.location.continent == site.continent && c.location.DistanceTo(site) * Winding <= longest)) {
 				return true;
 			}
-			if (EngineStorage.gameData.turn > AdvancedTuning.GetInt(us, UntilKnob)) {
-				return false;
-			}
 			sea ??= SeaRoutes.SailingDistances(us, out moves);
 			return moves > 0 && TurnsBySea(sea, moves, site, us) is (int turns, Tile _) && turns + PortTurns <= longest;
 		}
@@ -147,7 +143,7 @@ namespace C7Engine.AI.Advanced {
 			if (sites.Exists(t => t.continent == city.location.continent && t.DistanceTo(city.location) * Winding <= longest)) {
 				return true;
 			}
-			if (!city.location.NeighborsWater() || EngineStorage.gameData.turn > AdvancedTuning.GetInt(us, UntilKnob)) {
+			if (!city.location.NeighborsWater()) {
 				return false;
 			}
 			int wait = (int)Math.Min(longest, SeaRoutes.TurnsUntilTransportAt(us, city));

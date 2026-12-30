@@ -292,35 +292,6 @@ namespace C7Engine.AI.Advanced {
 			return rank is 0 or > 3 ? 0 : (b.allowsLargerArmies ? PentagonWorth : EpicWorth) * cost;
 		}
 
-		public const string ArmyGoldKnob = "ArmyGold";
-
-		// The town making an army that gold is to finish: only the one with the
-		// Academy can make them, and by itself it takes some twenty turns for each.
-		// "Army builds in the Military Academy city can be rushed with cash. If you
-		// can spare the gold this can be a very powerful investment" (SirPleb,
-		// https://forums.civfanatics.com/threads/the-basics-of-armies.99688/, #7).
-		private static City ArmyUnderWay(Player us) => !On(us) || !WithArmies(us) || AdvancedTuning.Get(us, ArmyGoldKnob) <= 0
-				|| us.government.hurryingType != Government.HurryProductionType.PaidLabor ? null
-			: us.cities.Find(c => c.itemBeingProduced is UnitPrototype { isArmy: true } && c.shieldsStored > 0 && !c.hurriedThisTurn && c.TurnsUntilProductionFinished() > 1);
-
-		// The gold that finishes it.
-		internal static int ArmyFund(Player us) => ArmyUnderWay(us) is City c ? c.HurryGoldCost() : 0;
-
-		// The taxes a turn that go into it.
-		internal static int ArmyTaxes(Player us) {
-			int missing = ArmyFund(us) is int cost and > 0 ? BudgetPlanner.KeepForArms(us) + cost - us.gold : 0;
-			return missing <= 0 ? 0 : Math.Min(missing, (int)(AdvancedTuning.Get(us, ArmyGoldKnob) * BudgetPlanner.MostTaxes(us)));
-		}
-
-		// Finishes it once the treasury can pay for the rest.
-		internal static void HurryArmy(Player us) {
-			if (ArmyUnderWay(us) is not City city || us.gold - city.HurryGoldCost() < BudgetPlanner.KeepForArms(us) || city.GetHurryProductionDetails() is not { errorMessage: null, goldCost: > 0 } details) {
-				return;
-			}
-			log.Information("{Player} finishes an army in {City} for {Gold} gold of {Treasury}", us, city.name, details.goldCost, us.gold);
-			city.HurryProduction();
-		}
-
 		// The cities that would make them, the best first: the one that has the
 		// Academy, or is at it, and then the most productive that no enemy is near.
 		private static List<CityFacts> ArmyCities(Empire empire) => empire.cities.Where(c => (c.SoldiersNear == 0 || c.Has(b => b.allowsBuildArmy)) && HasFoes(empire.player, c.city.location.continent))

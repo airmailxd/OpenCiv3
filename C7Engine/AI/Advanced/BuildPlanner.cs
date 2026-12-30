@@ -53,7 +53,6 @@ namespace C7Engine.AI.Advanced {
 			return rule > worth && ResearchPlanner.RacesToRule(player) ? rule : worth;
 		}
 
-		public const string LateHorizonKnob = "LateHorizon";
 		public const string ScienceWorthKnob = "ScienceWorth";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && AiExperiments.Has(player, Switch)
@@ -203,9 +202,7 @@ namespace C7Engine.AI.Advanced {
 				this.empire = empire;
 				player = empire.player;
 				gameData = empire.gameData;
-				float early = (float)AdvancedTuning.Get(player, HorizonKnob), late = (float)AdvancedTuning.Get(player, LateHorizonKnob);
-				float longer = Math.Clamp((empire.turn - LongerFrom) / (float)(LongerTo - LongerFrom), 0, 1);
-				horizon = early + (late - early) * longer;
+				horizon = (float)AdvancedTuning.Get(player, HorizonKnob);
 				scienceWorth = (float)AdvancedTuning.Get(player, ScienceWorthKnob);
 				commerceWorth = CommerceWorth(player);
 				freeing = (float)AdvancedTuning.Get(player, FreeingKnob);
@@ -221,9 +218,6 @@ namespace C7Engine.AI.Advanced {
 				boatsMissing = SeaExplorers.Missing(player);
 			}
 
-			// While there is land to settle, what pays soon counts most; later,
-			// a longer view can pay.
-			private const int LongerFrom = 100, LongerTo = 150;
 			private readonly float scienceWorth;
 
 			// Land counts for the victory at the end; early on, soldiers and
