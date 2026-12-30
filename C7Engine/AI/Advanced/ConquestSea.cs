@@ -735,7 +735,7 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				foreach (City c in p.cities.Where(c => c.location.continent == k.at.continent && AIFogOfWar.KnowsTile(us, c.location) && !(s.noWayUntil.TryGetValue(c, out int until) && Turn < until))) {
-					float score = Math.Min(2, Odds(k.units, GarrisonOf(s, us, c), OneDay ? -1 : 2)) * (3 + c.residents.Count) / (3 + c.location.DistanceTo(k.at)) * (c == k.target ? .5f : 1);
+					float score = Math.Min(2, Odds(k.units, GarrisonOf(s, us, c))) * (3 + c.residents.Count) / (3 + c.location.DistanceTo(k.at)) * (c == k.target ? .5f : 1);
 					if (score > bestScore) {
 						(best, bestScore) = (c, score);
 					}

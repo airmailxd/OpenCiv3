@@ -1593,6 +1593,47 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.Equal(overrun == 1 ? us : them, theirs.owner);
 	}
 
+	// As many siege engines go along as bring all of the garrison down to their
+	// last hit points in one turn: overnight they heal again.
+	[Theory]
+	[InlineData(1, 5)]
+	[InlineData(2, 10)]
+	public async Task SiegeEnginesGoAlongForOneDaysWork(int garrison, int expected) {
+		(City ours, City theirs) = AtWarNear(5, 4, "Spearman", garrison);
+		Station(ours.location, "Longbowman", 10);
+		Station(ours.location, "Infantry", 4);
+		Station(ours.location, "Catapult", 14);
+		// A Catapult hits one of these half of the time.
+		Conquest.Restore(us, gameData, new SaveConquest {
+			seen = [new SaveGarrison { city = theirs.id, turn = gameData.turn, strengths = Enumerable.Repeat(4f, garrison).ToList(), hitPoints = Enumerable.Repeat(3, garrison).ToList() }],
+		});
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected, Marching("Catapult"));
+	}
+
+	// Soldiers with nothing to attack spend the night in the towns an enemy may
+	// come for, and not all in the one they would set out from.
+	[Theory]
+	[InlineData(0, 1)]
+	[InlineData(1, 2)]
+	public async Task TheIdleWatchOverTheTownsInDanger(int watch, int expected) {
+		(City ours, City theirs) = AtWarNear(6, 7, "Infantry", 8);
+		List<City> near = new();
+		for (int i = 0; i < 2; ++i) {
+			near.Add(Found(us, ours.location.GetTilesWithinRankDistance(3).First(t => t.DistanceTo(ours.location) is 2 or 3 && t.DistanceTo(theirs.location) is 4 or 5 && IsOpenLand(t) && t.IsAllowCities()
+				&& near.TrueForAll(c => c.location.DistanceTo(t) is 2 or 3)), 3));
+		}
+		foreach (City c in near) {
+			gameData.SpawnUnit(us, Unit("Spearman"), c.location).Fortify();
+		}
+		Station(ours.location, "Cavalry", 6);
+		// We know that they can't take the town.
+		Conquest.Restore(us, gameData, new SaveConquest { seen = [new SaveGarrison { city = theirs.id, turn = gameData.turn, strengths = Enumerable.Repeat(20f, 8).ToList(), hitPoints = Enumerable.Repeat(4, 8).ToList() }] });
+		AdvancedTuning.Override("NightWatch=" + watch);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.Equal(expected, near.Count(c => c.location.unitsOnTile.Exists(u => u.unitType.name == "Cavalry")));
+	}
+
 	// While there is a town to conquer the attackers hold no town that has a
 	// guard, if only a Warrior.
 	[Theory]
@@ -2815,6 +2856,22 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		await Conquest.PlayTurn(us, gameData);
 		Assert.False(Conquest.IsVictim(us, them));
 		Assert.Equal(expected, Conquest.IsNext(us, them));
+		Assert.Equal(expected ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace, Conquest.NeedsOf(Empire.Refresh(us)).urgency);
+	}
+
+	// One we can't attack yet because we have just made peace is armed against
+	// until then.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(1, true)]
+	public async Task WeArmForTheWarAfterATreaty(int ahead, bool expected) {
+		AtWarNear(5, 4, "Spearman", 2);
+		SignPeaceAfterWar(us, them, gameData);
+		us.knownTechs.Add(Unit("Longbowman").requiredTech.id);
+		AdvancedTuning.Override("ArmAhead=" + ahead);
+		await Conquest.PlayTurn(us, gameData);
+		Assert.False(Conquest.IsVictim(us, them));
+		Assert.True(Conquest.IsNext(us, them));
 		Assert.Equal(expected ? WarPlanner.Urgency.Preparing : WarPlanner.Urgency.Peace, Conquest.NeedsOf(Empire.Refresh(us)).urgency);
 	}
 

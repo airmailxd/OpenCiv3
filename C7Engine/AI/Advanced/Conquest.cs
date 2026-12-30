@@ -67,7 +67,6 @@ namespace C7Engine.AI.Advanced {
 		public const string ReadyHealthKnob = "ReadyHealth";
 		public const string GunShareKnob = "GunShare";
 		public const string GunlessKnob = "Gunless";
-		public const string GunsAlongKnob = "GunsAlong";
 		public const string BuyPeaceKnob = "BuyPeace";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
@@ -335,7 +334,6 @@ namespace C7Engine.AI.Advanced {
 			}
 			AIFogOfWar.Refresh(player);
 			State s = states.GetOrCreateValue(player);
-			bombardment = (float)AdvancedTuning.Get(player, ShotsKnob);
 			tried.Clear();
 			s.barriers.Clear();
 			(s.watched, s.watch) = (s.watch, new());
@@ -533,29 +531,18 @@ namespace C7Engine.AI.Advanced {
 
 		private static float GunHits(UnitPrototype gun, float defence) => gun.bombard / (gun.bombard + Math.Max(.1f, defence)) * Math.Max(1, gun.rateOfFire);
 
-		// The turns of bombardment counted on before the assault. A unit in a
-		// city heals two hit points a turn, all of them where there are
-		// Barracks (see MapUnit.HealRateAt), so only what is fired on the day
-		// of the assault counts, whatever was fired before.
-		public const string ShotsKnob = "SiegeDays";
-		private static float bombardment = 1.5f;
-		private static bool OneDay => bombardment < 1.25f;
-		// The same for a siege that has begun, or is about to.
-		private static float LongBombardment => OneDay ? bombardment : 2.5f;
-
 		// The garrison a turn later.
-		private static List<Defender> Healed(List<Defender> garrison) => !OneDay ? garrison
-			: garrison.Select(d => d with { hp = Math.Max(d.hp, Math.Min(3, d.hp + 2)) }).ToList();
+		private static List<Defender> Healed(List<Defender> garrison) => garrison.Select(d => d with { hp = Math.Max(d.hp, Math.Min(3, d.hp + 2)) }).ToList();
 
 		// How many times over the units can expect to clear the garrison: the
-		// hits they'd deal over its hit points, after a bombardment that leaves
-		// each defender at least one.
-		private static float Odds(IEnumerable<MapUnit> units, List<Defender> garrison, float shots = -1) {
+		// hits they'd deal over its hit points, after a turn's bombardment that
+		// leaves each defender at least one. (A unit in a city heals two hit
+		// points a turn, all of them where there are Barracks, see
+		// MapUnit.HealRateAt: what is fired before the day of the assault doesn't
+		// count.)
+		private static float Odds(IEnumerable<MapUnit> units, List<Defender> garrison, float shots = 1) {
 			if (garrison.Count == 0) {
 				return 10;
-			}
-			if (shots < 0) {
-				shots = bombardment;
 			}
 			float defence = garrison.Average(d => d.strength), hits = 0, guns = 0;
 			foreach (MapUnit u in units) {
@@ -1339,7 +1326,7 @@ namespace C7Engine.AI.Advanced {
 				int escorts = (int)Math.Round(more.Count * EscortShare(us));
 				if (k.units.Exists(IsGun)) {
 					List<MapUnit> guns = pool.Where(u => IsGun(u) && InTime(u)).ToList();
-					more.AddRange(guns.Take(Math.Max(0, (OneDay ? GunsToSoften(GarrisonOf(s, us, k.target), k.units.Concat(guns)) : (int)Math.Ceiling(AdvancedTuning.Get(us, GunsAlongKnob) * defenders)) - k.units.Count(IsGun))));
+					more.AddRange(guns.Take(Math.Max(0, GunsToSoften(GarrisonOf(s, us, k.target), k.units.Concat(guns)) - k.units.Count(IsGun))));
 				}
 				more.AddRange(pool.Where(u => IsEscort(u) && InTime(u)).Take(escorts));
 			}
@@ -1455,7 +1442,7 @@ namespace C7Engine.AI.Advanced {
 					break;
 				}
 				guns.Add(gun);
-				hits += GunHits(gun.unitType, defence) * bombardment;
+				hits += GunHits(gun.unitType, defence);
 			}
 			if (gait == Gait.Wheels && guns.Count == 0) {
 				return null;
@@ -1481,7 +1468,7 @@ namespace C7Engine.AI.Advanced {
 			List<MapUnit> force = guns.ToList();
 			float defence = garrison.Count == 0 ? 1 : garrison.Average(d => d.strength);
 			// What is left of the garrison after the bombardment (see Odds).
-			float hp = garrison.Sum(d => d.hp) - Math.Min(garrison.Sum(d => d.hp - 1), guns.Sum(g => GunHits(g.unitType, defence)) * bombardment);
+			float hp = garrison.Sum(d => d.hp) - Math.Min(garrison.Sum(d => d.hp - 1), guns.Sum(g => GunHits(g.unitType, defence)));
 			float hits = 0;
 			int count = 0;
 			foreach (MapUnit u in fighters) {
@@ -1743,7 +1730,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			Look(s, us, EngineStorage.gameData);
 			bool seen = AIFogOfWar.SeesUnitsOn(us, k.target.location);
-			if (Turn - k.since > MaxMarchTurns + 1.5f * k.march || (seen && Odds(k.units.Concat(Helpers(s, k)), GarrisonOf(s, us, k.target), LongBombardment) < .8f)) {
+			if (Turn - k.since > MaxMarchTurns + 1.5f * k.march || (seen && Odds(k.units.Concat(Helpers(s, k)), GarrisonOf(s, us, k.target)) < .8f)) {
 				log.Information("{Player} turns back from {City}", us, k.target.name);
 				if (!GoOn(s, us, k)) {
 					await TurnBack(s, k, us);
@@ -1943,7 +1930,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			// Those we have, rested, and those on their way against those we see.
 			List<MapUnit> left = body.Where(u => PlayerAI.IsStillOurs(u, us)).ToList(), coming = Helpers(s, k).ToList();
-			float odds = Odds(left.Concat(coming), Healed(DefendersIn(us, k.target)), LongBombardment);
+			float odds = Odds(left.Concat(coming), Healed(DefendersIn(us, k.target)));
 			bool hopeless = odds < AdvancedTuning.Get(us, HoldKnob);
 			// (Nor does it get better for soldiers who do nothing and whom no one
 			// comes to help.)
