@@ -532,17 +532,31 @@ public class GoldPerTurnAndResourceDealsTest {
 		GiveAIIncome(10);
 		us.gold = 1000;
 		them.gold = 1000;
-		// 5 gold a turn for 20 turns is 100 gold, which costs a human 115,
-		// counted at 1/1.15 of what the human pays: about 132.
+		// 5 gold a turn for 20 turns is 100 gold, which costs a human 115.
 		TradeOffer gpt = new() { goldPerTurn = 5 };
-		Assert.False(them.WouldAcceptDealFrom(gameData, us, new TradeOffer { gold = 130 }, gpt));
-		Assert.True(them.WouldAcceptDealFrom(gameData, us, new TradeOffer { gold = 133 }, gpt));
+		Assert.False(them.WouldAcceptDealFrom(gameData, us, new TradeOffer { gold = 114 }, gpt));
+		Assert.True(them.WouldAcceptDealFrom(gameData, us, new TradeOffer { gold = 115 }, gpt));
 		Assert.Equal(115, C7Engine.AI.TradeMarkup.Asking(100, 15));
 		Assert.Equal(87, C7Engine.AI.TradeMarkup.Paying(100, 15));
 
 		// On Chieftain there's no markup.
 		SetDifficulty(0);
 		Assert.True(them.WouldAcceptDealFrom(gameData, us, new TradeOffer { gold = 100 }, gpt));
+	}
+
+	// TheNiceOne's own examples: on Emperor "for a luxury worth 100 gold the
+	// human must pay 112 to an AI with AL3", and one an AI buys at 9% brings
+	// 92.
+	[Theory]
+	[InlineData(12, 100, 0, 112, 112, 112)]
+	[InlineData(9, 92, 92, 100, 0, 92)]
+	// A swap of things, and gold for gold (UNVERIFIED).
+	[InlineData(15, 100, 0, 133, 0, 115)]
+	[InlineData(15, 100, 100, 115, 115, 115)]
+	public void TheMarkupIsTakenOnceOnWhatIsBoughtOrSold(int percent, int given, int goldGiven, int received, int goldReceived, int asks) {
+		(int asks, int pays) weighed = C7Engine.AI.TradeMarkup.Weigh(percent, given, goldGiven, received, goldReceived);
+		Assert.Equal(asks, weighed.asks);
+		Assert.InRange(weighed.pays - weighed.asks, 0, 1);
 	}
 
 	[Fact]

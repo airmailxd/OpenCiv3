@@ -1925,12 +1925,13 @@ namespace C7Engine {
 			int remainingDelta = Math.Max(0, CalculateWeGiveValue() - theirOfferValue);
 			weGive.gold -= Math.Min(remainingDelta, weGive.gold.Value);
 
-			// A human pays our markup (see TradeMarkup): we ask what we give
-			// is worth x (1 + markup), and count what they give at / (1 +
-			// markup), so we ask for more of their gold, if they have it.
+			// A human pays our markup, so we ask for more of their gold, if they
+			// have it.
 			int markup = TradeMarkup.Percent(gD, us, them);
+			(int asks, int pays) Weigh() => TradeMarkup.Weigh(markup, CalculateWeGiveValue(), weGive.gold ?? 0, CalculateWeWantValue(), weWant.gold ?? 0);
 			if (markup > 0) {
-				int shortfall = TradeMarkup.Asking(TradeMarkup.Asking(CalculateWeGiveValue(), markup), markup) - CalculateWeWantValue();
+				(int asks, int pays) = Weigh();
+				int shortfall = asks - pays;
 				if (shortfall > 0) {
 					weWant.gold = Math.Max(weWant.gold ?? 0, Math.Min((weWant.gold ?? 0) + shortfall, them.gold));
 				}
@@ -1952,7 +1953,8 @@ namespace C7Engine {
 			// of gold, abandon it. Otherwise we can execute the deal.
 
 			if (them.isHuman) {
-				if (TradeMarkup.Asking(CalculateWeGiveValue(), markup) > TradeMarkup.Paying(CalculateWeWantValue(), markup)) {
+				(int asks, int pays) = Weigh();
+				if (asks > pays) {
 					return null;
 				}
 			} else if (CalculateWeGiveValue() > AiBonuses.TradeRate(gD, us, them) / 100.0f * CalculateWeWantValue()) {

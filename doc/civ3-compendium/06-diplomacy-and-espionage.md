@@ -783,6 +783,11 @@ In this study a negative number is good.
   | Deity | 5% from AL1, +5% per AL, capped at 20% |
 
   Buying: price = base x (1 + bonus). Selling: price = base / (1 + bonus).
+  The bonus is taken once, on the thing bought or sold, and gold counts as gold:
+  on Emperor "for a luxury worth 100 gold the human must pay 112 to an AI with
+  AL3", and on Monarch an AI at 9% "will pay 100/1.09 = 92 gold" for one. The
+  study doesn't cover swaps or gold for gold per turn. (Until 2026-12-30 OpenCiv3
+  took it twice from a human paying gold, 25% instead of 12%.)
   Quote: "the AI-human trade bonus may be reduced by 1 or 2 %" (at Polite or
   Gracious).
 - **Tech price base.** The human's research cost is divided by the AI cost

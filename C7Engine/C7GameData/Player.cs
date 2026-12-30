@@ -1131,12 +1131,9 @@ namespace C7GameData {
 				if (C7Engine.AI.TradeGuards.Refuses(gameData, this, other, ourOffer)) {
 					return false;
 				}
-				// Civ3's hard-coded markup on deals with a human (see
-				// TradeMarkup): what we give costs base x (1 + markup), and
-				// what we're given is worth base / (1 + markup).
-				int markup = C7Engine.AI.TradeMarkup.Percent(gameData, this, other);
-				ourGoldValue = C7Engine.AI.TradeMarkup.Asking(ourGoldValue, markup);
-				theirGoldValue = C7Engine.AI.TradeMarkup.Paying(theirGoldValue, markup);
+				// Civ3's hard-coded markup on deals with a human.
+				(ourGoldValue, theirGoldValue) = C7Engine.AI.TradeMarkup.Weigh(C7Engine.AI.TradeMarkup.Percent(gameData, this, other),
+					ourGoldValue, ourOffer.GoldInAll(gameData), theirGoldValue, theirOffer.GoldInAll(gameData));
 				ourGoldValue += C7Engine.AI.TradeGuards.MonopolyPremium(gameData, this, ourOffer);
 				theirGoldValue -= C7Engine.AI.TradeGuards.RiskDiscount(gameData, other, theirOffer);
 			}

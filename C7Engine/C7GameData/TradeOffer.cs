@@ -96,6 +96,9 @@ namespace C7GameData {
 				&& (workers?.Count ?? 0) == 0;
 		}
 
+		// The gold this side pays, at once and by the turn.
+		public int GoldInAll(GameData gameData) => (gold ?? 0) + Math.Max(0, goldPerTurn) * DealDuration(gameData);
+
 		// A copy whose lists can be changed without changing this offer's.
 		public TradeOffer Copy() {
 			TradeOffer copy = (TradeOffer)MemberwiseClone();

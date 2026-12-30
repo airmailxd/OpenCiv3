@@ -82,6 +82,24 @@ namespace C7Engine.AI {
 			return Percents[difficulty][aggression][attitude];
 		}
 
+		// What the two sides of a deal come to for the AI: what it asks for
+		// what it gives, and what it counts what it's given as. It takes the
+		// markup once, on the thing that is bought or sold, and counts gold
+		// (a lump sum or by the turn) as gold: on Emperor "for a luxury worth
+		// 100 gold the human must pay 112 to an AI with AL3", and at 9% "It
+		// will pay 100/1.09 = 92 gold" for one of ours (the study's first
+		// post).
+		//
+		// UNVERIFIED, as the study has only things for gold: in a swap both
+		// things are marked up, and of gold for gold it asks its markup on
+		// what it gives.
+		public static (int asks, int pays) Weigh(int percent, int given, int goldGiven, int received, int goldReceived) {
+			if (given == goldGiven && received == goldReceived) {
+				return (Asking(given, percent), received);
+			}
+			return (goldGiven + Asking(given - goldGiven, percent), goldReceived + Paying(received - goldReceived, percent));
+		}
+
 		// What the AI asks for what it gives: value x (1 + markup).
 		public static int Asking(int value, int percent) {
 			return (int)Math.Round(value * (100.0 + percent) / 100.0);
