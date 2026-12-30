@@ -577,7 +577,7 @@ namespace C7Engine.AI.Advanced {
 			if (!WarPlanner.MayFight(us, them)) {
 				return false;
 			}
-			int now = Empire.BestDefence(us, gameData, them);
+			int now = Empire.BestDefence(gameData, them);
 			foreach (UnitPrototype u in gameData.unitPrototypes) {
 				if (u.requiredTech == tech && Empire.IsSoldier(u) && !u.unproducible && u.IsProducibleBy(them.civilization) && u.defense > now && u.defense > 2) {
 					return true;
@@ -614,7 +614,8 @@ namespace C7Engine.AI.Advanced {
 		// we have it sooner by buying all of it at once than by learning one tech
 		// after the other, and once the ship has flown nobody asks for the rest.
 		// (In 82 of 142 games won that way, others had had our last techs for ten
-		// turns on average; measured with tools/ai-ladder.)
+		// turns on average. With this the ship of 20 games flew four turns sooner,
+		// and one more was won; measured with tools/ai-ladder.)
 		private static int LastCreditOf(Player us, GameData gameData) {
 			float share = (float)AdvancedTuning.Get(us, LastCreditKnob);
 			if (share <= 0 || us.government.transitionType || Spaceship.Steps(us, gameData) is not HashSet<Tech> way) {

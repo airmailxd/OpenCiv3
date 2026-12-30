@@ -841,14 +841,12 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	// What a rival can build may need a resource, if it has it.
 	[Theory]
 	// Marines and Infantry need Rubber, Guerillas don't.
-	[InlineData(0, true, 6, 6)]
-	[InlineData(1, true, 12, 10)]
-	[InlineData(1, false, 1, 1)]
-	public void ARivalsBestSoldiersMayNeedAResource(int trueArms, bool rubber, int attack, int defence) {
+	[InlineData(true, 12, 10)]
+	[InlineData(false, 1, 1)]
+	public void ARivalsBestSoldiersMayNeedAResource(bool rubber, int attack, int defence) {
 		ATownHeldByASpearman(12, 5, rubber);
-		AdvancedTuning.Override("TrueArms=" + trueArms);
 		Assert.Equal(attack, Empire.Refresh(us).EnemyAttack);
-		Assert.Equal(defence, Empire.BestDefence(us, gameData, them));
+		Assert.Equal(defence, Empire.BestDefence(gameData, them));
 	}
 
 	// Better arms for such a guard cost a quarter of what a new one does: they are

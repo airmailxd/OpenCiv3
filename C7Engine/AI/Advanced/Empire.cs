@@ -267,9 +267,9 @@ namespace C7Engine.AI.Advanced {
 
 		private float? enemyAttack;
 		// And the attack of the attackers we'd meet in the open.
-		public float EnemyAttack => enemyAttack ??= OfNearerRivals(r => AdvancedTuning.Get(player, TrueArmsKnob) >= .5 ? AttackOf(r) : Best(gameData, r, p => p.attack, false)) ?? 2;
+		public float EnemyAttack => enemyAttack ??= OfNearerRivals(AttackOf) ?? 2;
 
-		private float FindEnemyDefence() => OfNearerRivals(r => BestDefence(player, gameData, r)) * 1.35f ?? 1.35f;
+		private float FindEnemyDefence() => OfNearerRivals(r => BestDefence(gameData, r)) * 1.35f ?? 1.35f;
 
 		private float? OfNearerRivals(Func<Player, int> what) {
 			List<(int distance, int value)> found = new();
@@ -287,26 +287,22 @@ namespace C7Engine.AI.Advanced {
 			return (float)found.Take((found.Count + 1) / 2).Average(f => f.value);
 		}
 
-		// Whether units that need a resource count among the best a rival has.
-		public const string TrueArmsKnob = "TrueArms";
-
 		// The best defence of a unit the civ can build.
-		public static int BestDefence(Player us, GameData gameData, Player rival) => Best(gameData, rival, p => p.defense, AdvancedTuning.Get(us, TrueArmsKnob) >= .5);
+		public static int BestDefence(GameData gameData, Player rival) => Best(gameData, rival, p => p.defense);
 
 		private readonly Dictionary<Player, int> attacks = new();
 
 		// Likewise the best attack.
 		public int AttackOf(Player rival) {
 			if (!attacks.TryGetValue(rival, out int best)) {
-				attacks[rival] = best = Best(gameData, rival, p => p.attack, true);
+				attacks[rival] = best = Best(gameData, rival, p => p.attack);
 			}
 			return best;
 		}
 
-		// The best of the units it knows how to build and has the resources for.
-		// (Until TrueArms none that needs a resource counted, so that a civ with
-		// Tanks passed for one with Guerillas.)
-		private static int Best(GameData gameData, Player rival, Func<UnitPrototype, int> strength, bool withResources) {
+		// The best of the units it knows how to build and has the resources for,
+		// going by its capital.
+		private static int Best(GameData gameData, Player rival, Func<UnitPrototype, int> strength) {
 			int best = 1;
 			Dictionary<Resource, int> has = null;
 			foreach (UnitPrototype p in gameData.unitPrototypes) {
@@ -315,7 +311,7 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				if (p.requiredResources.Count > 0) {
-					has ??= withResources ? (rival.cities.Find(c => c.IsCapital()) ?? rival.cities.FirstOrDefault())?.GetAvailableResources(gameData) ?? [] : [];
+					has ??= (rival.cities.Find(c => c.IsCapital()) ?? rival.cities.FirstOrDefault())?.GetAvailableResources(gameData) ?? [];
 					if (!p.requiredResources.All(has.ContainsKey)) {
 						continue;
 					}
