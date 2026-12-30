@@ -230,6 +230,13 @@ namespace C7Engine.AI.Advanced {
 			public readonly HashSet<City> shipyards = new();
 			public City scoutPort;
 			public int lookedOverseas = -99;
+			// The enemy warships we see and the ways over water, as of this turn,
+			// and since when each ship has waited in port (see
+			// ConquestHarbors.cs).
+			public int huntersTurn = -99, seaWaysTurn = -99;
+			public readonly List<MapUnit> hunters = new();
+			public readonly Dictionary<Tile, Sailing> seaWays = new(ReferenceEqualityComparer.Instance);
+			public readonly Dictionary<MapUnit, int> inPortSince = new(ReferenceEqualityComparer.Instance);
 
 			public War WarOn(Player enemy) => wars.Find(w => w.enemy == enemy);
 		}
@@ -1569,6 +1576,11 @@ namespace C7Engine.AI.Advanced {
 			return true;
 		}
 
+		// The turns a stack waits before a city for the others. A person sees it
+		// standing there and strikes first, or sends it home: before theirs it
+		// attacks on the turn after it has come.
+		internal static int PoiseBefore(Player us, Player them) => Math.Min(AdvancedTuning.GetInt(us, PoiseKnob), them.isHuman ? 1 : 99);
+
 		// Next to a city of a civ we are still at peace with: whether to
 		// strike now. In Civ3 a civ doesn't fight, or send away, another AI's
 		// soldiers in its land while at peace (see TerritoryDemands), and the
@@ -1576,7 +1588,7 @@ namespace C7Engine.AI.Advanced {
 		// stack waits until its siege engines can fire and the other stacks on
 		// their way are in place, and war comes with the first shot.
 		private static bool Strikes(State s, Stack k, Player us, List<MapUnit> body) {
-			int waited = Turn - k.since, poise = AdvancedTuning.GetInt(us, PoiseKnob);
+			int waited = Turn - k.since, poise = PoiseBefore(us, k.enemy);
 			if (waited == 0 && (poise > 0 || body.Exists(IsGun))) {
 				return false;
 			}

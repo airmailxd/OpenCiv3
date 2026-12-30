@@ -281,6 +281,30 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.False(ResearchPlanner.RacesToRule(us));
 	}
 
+	// With nothing but Warriors to hold our towns, and a rival who could walk
+	// in, the tech for Spearmen comes before the way to a better government.
+	[Theory]
+	[InlineData(40, 45, 8, true)]
+	[InlineData(40, 35, 8, false)]
+	[InlineData(40, 45, 16, false)]
+	[InlineData(0, 45, 8, false)]
+	public void SpearmenComeBeforeAGovernmentWithARivalNear(int from, int turn, int distance, bool first) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(18).Count(IsOpenLand) > 250);
+		City ours = Found(us, home, 3);
+		FoundAt(them, home, distance, 2);
+		SeeAllAbout(ours);
+		Govern("Despotism");
+		us.knownTechs.Clear();
+		us.knownTechs.Add(gameData.techs.First(t => t.Name == "Alphabet").id);
+		gameData.turn = turn;
+		AdvancedTuning.Override($"GuardTech={from},GranaryTech=0");
+		Tech Next() => ResearchPlanner.Choose(us, gameData, us.GetAvailableTechsToResearch(gameData.techs).ToList());
+		Assert.Equal(first, Next().Name == "Bronze Working");
+		// Once we have them, all goes to the government again.
+		us.knownTechs.Add(Unit("Spearman").requiredTech.id);
+		Assert.Contains(Next(), ResearchPlanner.WayToRule(us, gameData, new ResearchPlanner.Values(us, gameData)).Append(ResearchPlanner.Gift(us, gameData)));
+	}
+
 	// The free tech for the first to learn Philosophy is to be The Republic, not
 	// the cheap Code of Laws that one needs: we learn that before Philosophy.
 	[Fact]
@@ -1728,6 +1752,72 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			NextTurn();
 		}
 		Assert.Equal(6, us.units.Count(u => u.unitType.name == "Cavalry" && u.location.continent != port.location.continent));
+	}
+
+	// A Transport in a port of ours, at war, and a port to sail to that it can't
+	// reach in a turn; the steps to it are those over water.
+	private (MapUnit ship, City port, City goal) ALongWayByCoast() {
+		(City port, _) = AtWarOverseas("Warrior");
+		Station(port.location, "Transport", 1);
+		MapUnit ship = us.units.First(SeaRoutes.IsTransport);
+		Dictionary<Tile, int> steps = SeaRoutes.SailingDistances(ship);
+		City goal = Found(us, gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities() && t.continent == port.location.continent && StepsTo(steps, t) == ship.MaxMovementPoints() + 3));
+		return (ship, port, goal);
+	}
+
+	private static int StepsTo(Dictionary<Tile, int> steps, Tile land) => land.neighbors.Values.Where(steps.ContainsKey).Select(n => steps[n] + 1).DefaultIfEmpty(999).Min();
+
+	// In wartime a ship spends the night in a port on its way rather than at sea,
+	// where any warship can sink it.
+	[Fact]
+	public void InWartimeShipsSailFromPortToPort() {
+		AdvancedTuning.Override("ShipCare=1");
+		(MapUnit ship, City port, City goal) = ALongWayByCoast();
+		Assert.True(Conquest.NightStop(us, ship, goal.location).IsWater());
+		Dictionary<Tile, int> there = SeaRoutes.SailingDistances(ship), left = SeaRoutes.SailingDistances(us, out _, goal);
+		City between = Found(us, gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities() && StepsTo(there, t) <= ship.MaxMovementPoints() && StepsTo(left, t) < left[port.location]));
+		NextTurn();
+		Assert.Equal(between.location, Conquest.NightStop(us, ship, goal.location));
+	}
+
+	// It waits in port while a warship could get at it where it would have to
+	// spend the night, but not for ever.
+	[Fact]
+	public void AShipWaitsWhileAWarshipIsAbout() {
+		AdvancedTuning.Override("ShipCare=1");
+		(MapUnit ship, City port, City goal) = ALongWayByCoast();
+		Tile night = Conquest.NightStop(us, ship, goal.location);
+		Tile near = port.location.neighbors.Values.First(t => t != Tile.NONE && t.IsWater() && !t.isFreshWater && t.DistanceTo(night) <= Unit("Battleship").movement);
+		MapUnit warship = gameData.SpawnUnit(them, Unit("Battleship"), near);
+		AIFogOfWar.Refresh(us);
+		NextTurn();
+		Assert.Equal(port.location, Conquest.NightStop(us, ship, goal.location));
+		warship.RemoveFromPlay();
+		NextTurn();
+		Assert.Equal(night, Conquest.NightStop(us, ship, goal.location));
+	}
+
+	// The ships a convoy lacks are built where the army waits, and in the ports
+	// nearest to it if that would take long, not all along the coast.
+	[Fact]
+	public void ShipsAreBuiltWhereTheArmyWaits() {
+		(_, City port, City goal) = ALongWayByCoast();
+		Dictionary<Tile, int> steps = SeaRoutes.SailingDistances(us.units.First(SeaRoutes.IsTransport));
+		City far = Found(us, gameData.map.tiles.First(t => IsOpenLand(t) && t.IsAllowCities() && t.continent == port.location.continent && StepsTo(steps, t) is > 15 and < 99));
+		Assert.Equal([port], Conquest.YardsNear(us, port.location, 1));
+		Assert.Equal([port, goal], Conquest.YardsNear(us, port.location, 8 * port.CurrentProductionYield().useful + 1));
+		Assert.Equal([port, goal, far], Conquest.YardsNear(us, port.location, 9999));
+	}
+
+	// A person sees soldiers standing by their city, and strikes first or sends
+	// them home: there none wait for the others.
+	[Fact]
+	public void NobodyWaitsLongByAPersonsCity() {
+		Assert.Equal(8, Conquest.PoiseBefore(us, them));
+		them.isHuman = true;
+		Assert.Equal(1, Conquest.PoiseBefore(us, them));
+		AdvancedTuning.Override("Poise=0");
+		Assert.Equal(0, Conquest.PoiseBefore(us, them));
 	}
 
 	// While others have towns where most of ours are, the army is needed there

@@ -182,8 +182,12 @@ namespace C7Engine.AI.Advanced {
 			}
 		}
 
-		private static async Task SailTo(Player us, MapUnit ship, Tile to) {
+		private static async Task SailTo(State s, Player us, MapUnit ship, Tile to) {
 			if (ship.location == to || !ship.movementPoints.canMove) {
+				return;
+			}
+			if (MindsWarships(us)) {
+				await SailWarily(s, us, ship, to);
 				return;
 			}
 			TilePath path = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, to, ship);
@@ -395,7 +399,9 @@ namespace C7Engine.AI.Advanced {
 			}
 			// (The ships nearest to an island are those that brought them.)
 			s.convoys.Insert(returning ? 0 : s.convoys.Count, convoy);
-			s.shipyards.UnionWith(us.cities.Where(c => c.location.NeighborsOcean() && sea.reached.ContainsKey(c.location)));
+			if (!MindsWarships(us)) {
+				s.shipyards.UnionWith(us.cities.Where(c => c.location.NeighborsOcean() && sea.reached.ContainsKey(c.location)));
+			}
 			if (goal.landing != null && s.WarOn(goal.enemy) == null) {
 				s.wars.Add(new War { enemy = goal.enemy, chosen = Turn, atWar = AtWar(us, goal.enemy), lastGain = Turn, since = Turn });
 			}
@@ -449,6 +455,9 @@ namespace C7Engine.AI.Advanced {
 			if (!Sails(us)) {
 				return;
 			}
+			if (MindsWarships(us)) {
+				s.shipyards.Clear();
+			}
 			PlanConvoy(s, us, targets);
 			FetchSoldiers(s, us, targets);
 			foreach (Convoy c in s.convoys.ToList()) {
@@ -466,7 +475,7 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				if (ship.location.cityAtTile?.owner != us && HomePort(us, ship) is Tile home) {
-					await SailTo(us, ship, home);
+					await SailTo(s, us, ship, home);
 				}
 				if (!PlayerAI.IsStillOurs(ship, us) || ship.location.cityAtTile?.owner == us) {
 					s.homing.Remove(ship);
@@ -516,8 +525,11 @@ namespace C7Engine.AI.Advanced {
 			// (None is built for the way back, unless we have none at all.)
 			int missing = type == null ? 0 : c.returning ? (us.units.Exists(SeaRoutes.IsTransport) ? 0 : 1) : (int)Math.Ceiling(Math.Max(0, c.units.Count - room) / (float)Math.Max(1, type.capacity));
 			s.shipsWanted += missing;
+			if (missing > 0 && MindsWarships(us)) {
+				s.shipyards.UnionWith(YardsNear(us, port, missing * us.ShieldCost(type)));
+			}
 			foreach (MapUnit ship in c.ships) {
-				await SailTo(us, ship, port);
+				await SailTo(s, us, ship, port);
 			}
 			foreach (MapUnit u in c.units.ToList()) {
 				await Go(us, u, port);
@@ -578,6 +590,10 @@ namespace C7Engine.AI.Advanced {
 				Disperse(s, c);
 				return;
 			}
+			if (StaysInPort(s, us, c)) {
+				DigIn(c.units, us);
+				return;
+			}
 			// Some of each kind on every ship.
 			int next = 0;
 			foreach (MapUnit u in c.units.OrderBy(u => IsEscort(u) ? 0 : IsGun(u) ? 1 : 2)) {
@@ -608,7 +624,7 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			foreach (MapUnit ship in c.ships.ToList()) {
-				await SailTo(us, ship, c.water);
+				await SailTo(s, us, ship, c.water);
 			}
 			c.ships.RemoveAll(u => !PlayerAI.IsStillOurs(u, us));
 			c.units.RemoveAll(u => !PlayerAI.IsStillOurs(u, us));
