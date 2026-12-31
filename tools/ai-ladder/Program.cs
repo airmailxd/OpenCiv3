@@ -606,6 +606,13 @@ public static class Program {
 					}) + "\n");
 				}
 			};
+			AiExperiments.onSacked = (city, sack) => {
+				if (city.owner == advanced) {
+					string night = lastNight.GetValueOrDefault(city) ?? "new";
+					++Nights(night)[1];
+					Event("raid", $"{city.name} (size {city.residents.Count}), {night}: {sack.outcome} {sack.amount}");
+				}
+			};
 			AiExperiments.onTurnPlayed = player => {
 				if (player == advanced && (Option("events") ?? Option("state")) != null) {
 					NoteExposed();
@@ -632,7 +639,18 @@ public static class Program {
 		private readonly Dictionary<ID, Tile> stoodAt = new();
 		private Dictionary<string, int> bare = new();
 
+		// The nights our towns stood there with and without a guard, by how many
+		// turns off the first foreign soldier could be, and in how many of them
+		// barbarians got in.
+		private readonly SortedDictionary<string, int[]> nights = new(StringComparer.Ordinal);
+		private readonly Dictionary<City, string> lastNight = new();
+		private int[] Nights(string kind) => nights.TryGetValue(kind, out int[] n) ? n : nights[kind] = new int[2];
+
 		private void NoteExposed() {
+			foreach (City c in advanced.cities) {
+				string kind = $"{(c.location.unitsOnTile.Exists(u => u.CanDefendOnLand()) ? "held" : "bare")}, {Math.Min(9, Garrisons.TurnsOff(advanced, c))} off";
+				++Nights(lastNight[c] = kind)[0];
+			}
 			stood.Clear();
 			bare = new();
 			Conquest.Danger war = Conquest.Danger.ForWorkers(advanced), any = Conquest.Danger.OfStrangers(advanced);
@@ -775,6 +793,48 @@ public static class Program {
 			return (status.TerritoryPercent, status.PopulationPercent);
 		}
 
+		// The roads between its towns: how many hang together by them, the tiles
+		// that have one, and the turns someone with one move needs to the three
+		// nearest towns, with how many tiles off they are (a third of a turn for
+		// each step by road and one for any other).
+		private (int linked, int roads, double turns, double tiles) Links(Player p) {
+			static bool HasRoad(Tile t) => t.HasRoad() || t.HasRailroad() || t.HasCity();
+			Dictionary<Tile, double> From(Tile start, bool onlyRoads, double most) {
+				Dictionary<Tile, double> best = new() { [start] = 0 };
+				PriorityQueue<Tile, double> open = new();
+				open.Enqueue(start, 0);
+				while (open.TryDequeue(out Tile t, out double at)) {
+					if (at > best[t] + 1e-6) {
+						continue;
+					}
+					foreach (Tile n in t.neighbors.Values.Where(n => n != Tile.NONE && n.IsLand())) {
+						bool road = HasRoad(t) && HasRoad(n);
+						double then = at + (road ? 1.0 / 3 : 1);
+						if (onlyRoads && !road || then > most || best.TryGetValue(n, out double b) && b <= then + 1e-6) {
+							continue;
+						}
+						best[n] = then;
+						open.Enqueue(n, then);
+					}
+				}
+				return best;
+			}
+			int linked = p.cities.Take(12).Select(c => {
+				Dictionary<Tile, double> net = From(c.location, true, double.MaxValue);
+				return p.cities.Count(o => net.ContainsKey(o.location));
+			}).DefaultIfEmpty(0).Max();
+			List<(double turns, int tiles)> pairs = p.cities.SelectMany(c => {
+				Dictionary<Tile, double> reach = From(c.location, false, 14);
+				return p.cities.Where(o => o != c && reach.ContainsKey(o.location)).OrderBy(o => o.location.DistanceTo(c.location)).Take(3).Select(o => (reach[o.location], o.location.DistanceTo(c.location)));
+			}).ToList();
+			return (linked, gameData.map.tiles.Count(t => t.OwningPlayer() == p && HasRoad(t)), Round((float)pairs.Select(x => x.turns).DefaultIfEmpty(0).Average()), Round((float)pairs.Select(x => (double)x.tiles).DefaultIfEmpty(0).Average()));
+		}
+
+		// A tile by its terrain (* with the bonus shield), its resource and what has
+		// been built on it: m for a mine, i for irrigation, r for a road alone.
+		private static string KindOf(Tile t) => t.overlayTerrainType.Key + (t.isBonusShield ? "*" : "") + (t.Resource != null && t.Resource != Resource.NONE ? "+" + t.Resource.Name : "") + ":"
+			+ (t.overlays.ImprovementAtLayer(TerrainImprovement.Layer.ResourceDevelopment)?.key == Tile.TileOverlays.MINE ? "m" : t.HasIrrigation() ? "i" : t.HasRoad() ? "r" : "-");
+
 		private void LogState() {
 			if (Option("state") is not string path) {
 				return;
@@ -805,6 +865,7 @@ public static class Program {
 				row["leaders"] = gameData.gameHistory?.Events.Count(e => e.Type == ReplayEventType.GreatLeader && e.Civ == p.id.ToString()) ?? 0;
 				row["luxuries"] = p.defeated ? 0 : TradeReport.CapitalResources(gameData, p).Keys.Count(r => r.Category == ResourceCategory.LUXURY);
 				row["ownLuxuries"] = p.defeated ? 0 : TradeReport.LocalResources(gameData, p).Count(r => r.Value > 0 && r.Key.Category == ResourceCategory.LUXURY);
+				row["strategic"] = p.defeated || p.cities.Count == 0 ? null : Strategic(p);
 				row["rates"] = $"{p.scienceRate}/{p.luxuryRate}/{p.taxRate}";
 				row["upkeep"] = p.MaintenanceCosts();
 				row["support"] = p.defeated ? 0 : p.TotalUnitsAllowedUnitsAndSupportCost().Item3;
@@ -836,6 +897,9 @@ public static class Program {
 				row["workedIrrigated"] = worked.Count(w => w.t.HasIrrigation());
 				row["workedRoads"] = worked.Count(w => w.t.HasRoad());
 				row["workedWater"] = worked.Count(w => w.t.IsWater());
+				row["workedTiles"] = worked.GroupBy(w => KindOf(w.t)).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count());
+				row["idleTiles"] = gameData.map.tiles.Where(t => t.IsLand() && t.OwningPlayer() == p && !t.HasCity() && t.personWorkingTile == null && KindOf(t)[^1] != '-').GroupBy(KindOf).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count());
+				(row["linked"], row["roads"], row["nearTurns"], row["nearTiles"]) = Links(p);
 				row["commerce"] = p.cities.Sum(c => c.TotalCommerce());
 				if (p == advanced) {
 					row["builds"] = p.cities.GroupBy(c => c.itemBeingProduced?.ToString() ?? "nothing").OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count());
@@ -891,6 +955,21 @@ public static class Program {
 			File.AppendAllLines(path, rows);
 		}
 
+		// Of each strategic resource it knows: how many its capital can use, how many
+		// lie on its land, and how far from its cities the nearest free one and the
+		// nearest on others' land are (-: none on its landmasses).
+		private string Strategic(Player p) {
+			Dictionary<Resource, int> have = TradeReport.CapitalResources(gameData, p);
+			HashSet<int> lands = p.cities.Select(c => c.location.continent).ToHashSet();
+			List<string> all = new();
+			foreach (IGrouping<Resource, Tile> g in gameData.map.tiles.Where(t => t.Resource?.Category == ResourceCategory.STRATEGIC && p.KnowsAboutResource(t.Resource)).GroupBy(t => t.Resource).OrderBy(g => g.Key.Name)) {
+				string Nearest(Func<Player, bool> whose) => g.Where(t => lands.Contains(t.continent) && whose(t.OwningPlayer()))
+					.Select(t => (int?)p.cities.Where(c => c.location.continent == t.continent).Min(c => c.location.DistanceTo(t))).Min()?.ToString() ?? "-";
+				all.Add($"{g.Key.Name} {have.GetValueOrDefault(g.Key)}/{g.Count(t => t.OwningPlayer() == p)}/{Nearest(o => o == null)}/{Nearest(o => o != null && o != p)}");
+			}
+			return string.Join(", ", all);
+		}
+
 		private (double near, double nearer, double all) Unclaimed(Player p) {
 			List<Tile> free = gameData.map.tiles.Where(t => t.IsCountedForDomination() && t.OwningPlayer() == null).ToList();
 			double total = Math.Max(1, gameData.map.tiles.Count(t => t.IsCountedForDomination()));
@@ -918,6 +997,8 @@ public static class Program {
 					["seed"] = seed,
 					["turn"] = gameData.turn,
 					["city"] = c.name,
+					["at"] = $"{c.location.XCoordinate},{c.location.YCoordinate}",
+					["toCapital"] = advanced.cities.Find(o => o.IsCapital())?.location.DistanceTo(c.location) ?? -1,
 					["size"] = c.residents.Count,
 					["food"] = c.FoodGrowthPerTurn(),
 					["canGrow"] = c.CanGrowPopulationByOne(gameData),
@@ -985,6 +1066,8 @@ public static class Program {
 					["escort"] = ai?.data.escort is not MapUnit e ? "none" : e.location == u.location ? "here" : "coming",
 					["since"] = ai?.data.waitingSinceTurn ?? -1,
 					["sites"] = Empire.Of(advanced).SitesOn(u.location.continent).Count(x => x.worth >= .3f),
+					// Each open site, what it is worth and how far off it is.
+					["open"] = string.Join(" ", Empire.Of(advanced).SitesOn(u.location.continent).Where(x => x.worth >= .3f).Select(x => $"{x.tile.XCoordinate},{x.tile.YCoordinate}:{x.worth:0.00}:{x.tile.DistanceTo(u.location)}")),
 				}));
 			}
 			File.AppendAllLines(path, rows);
@@ -1163,24 +1246,17 @@ public static class Program {
 			Garrisons.Reach reach = Garrisons.Reach.Of(advanced);
 			row["reach"] = empire.cities.GroupBy(c => $"{Math.Min(3, reach.TurnsTo(c.city))}{(c.city.location.NeighborsOcean() ? "coast" : "")}").OrderBy(g => g.Key)
 				.ToDictionary(g => g.Key, g => new[] { g.Count(), g.Sum(c => c.Guards), g.Count(c => c.Guards == 0) });
-			// Of the towns deep in its land: why some have a guard all the same.
-			List<CityFacts> deep = empire.cities.Where(c => Garrisons.IsDeep(empire, c.city.location)).ToList();
-			double Flips(CityFacts c) => CultureFlip.ChanceUnguarded(gameData, c.city);
-			List<CityFacts> loyal = deep.Where(c => !c.city.IsCapital() && !c.city.IsInResistance && Flips(c) <= 0).ToList();
-			row["deep"] = new Dictionary<string, double> {
+			// Of the towns deep in its land: how many have a guard all the same, and who
+			// stands there.
+			List<City> deep = empire.cities.Where(c => Garrisons.IsDeep(empire, c.city.location)).Select(c => c.city).ToList();
+			List<MapUnit> there = deep.SelectMany(c => c.location.unitsOnTile.Where(u => u.owner == advanced)).ToList();
+			row["deep"] = new Dictionary<string, int> {
 				["towns"] = deep.Count,
-				["bare"] = deep.Count(c => c.Guards == 0),
-				["resist"] = deep.Count(c => c.city.IsInResistance),
-				["mayFlip"] = deep.Count(c => Flips(c) > 0),
-				["flipChance"] = Math.Round(deep.Sum(Flips), 4),
-				["mayFlipGuards"] = deep.Where(c => Flips(c) > 0).Sum(c => c.Guards),
-				["loyal"] = loyal.Count,
-				["loyalBare"] = loyal.Count(c => c.Guards == 0),
-				["loyalPosted"] = loyal.Count(c => c.city.location.unitsOnTile.Exists(u => u.owner == advanced && Garrisons.HasPost(u))),
-				["loyalGuards"] = loyal.Sum(c => c.Guards),
-				["loyalAttackers"] = loyal.Sum(c => c.city.location.unitsOnTile.Count(u => u.owner == advanced && Empire.IsAttacker(u.unitType))),
-				["loyalDefenders"] = loyal.Sum(c => c.city.location.unitsOnTile.Count(u => u.owner == advanced && !Empire.IsAttacker(u.unitType) && Empire.IsDefender(u.unitType))),
-				["loyalPolice"] = advanced.government.militaryPoliceLimit > 0 ? loyal.Count(c => c.Guards > 0) : 0,
+				["bare"] = deep.Count(c => empire[c].Guards == 0),
+				["resist"] = deep.Count(c => c.IsInResistance),
+				["posted"] = deep.Count(c => c.location.unitsOnTile.Exists(u => u.owner == advanced && Garrisons.HasPost(u))),
+				["attackers"] = there.Count(u => Empire.IsAttacker(u.unitType)),
+				["defenders"] = there.Count(u => !Empire.IsAttacker(u.unitType) && Empire.IsDefender(u.unitType)),
 			};
 			row["speed"] = empire.cities.Select(c => reach.Speed(c.city.location.continent)).DefaultIfEmpty(0).Max();
 			row["barracks"] = empire.cities.Count(c => c.Has(b => b.providesVeteranGroundUnits));
@@ -1363,6 +1439,8 @@ public static class Program {
 			result["homeTiles"] = gameData.map.ContinentSize(home);
 			result["warsStarted"] = wars[advanced];
 			result["kills"] = kills[advanced];
+			// Nights and raids.
+			result["nights"] = nights;
 			result["unitsLost"] = unitsLost[advanced];
 			result["end"] = Milestone();
 			result["milestones"] = milestones;
