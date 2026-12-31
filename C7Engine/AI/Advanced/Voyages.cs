@@ -146,9 +146,14 @@ namespace C7Engine.AI.Advanced {
 			if (!city.location.NeighborsWater()) {
 				return false;
 			}
-			int wait = (int)Math.Min(longest, SeaRoutes.TurnsUntilTransportAt(us, city));
-			Dictionary<Tile, int> sea = SeaRoutes.SailingDistances(us, out int moves, city);
-			return moves > 0 && sites.Exists(t => TurnsBySea(sea, moves, t, us) is (int turns, Tile _) && turns + wait <= longest);
+			Dictionary<Tile, int> sea = SeaRoutes.SailingDistances(us, out int moves, city, longest);
+			int least = moves <= 0 ? int.MaxValue : sites.Select(t => TurnsBySea(sea, moves, t, us)?.turns ?? int.MaxValue).DefaultIfEmpty(int.MaxValue).Min();
+			if (least > longest) {
+				return false;
+			}
+			// (Last, as it takes more searches of the sea. For an empire of fifty towns
+			// on a Huge map the window stood still for half a second.)
+			return least + (int)Math.Min(longest, SeaRoutes.TurnsUntilTransportAt(us, city)) <= longest;
 		}
 
 		////////////////////////////////////////////////////////////////////

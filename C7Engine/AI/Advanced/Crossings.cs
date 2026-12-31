@@ -53,6 +53,7 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// The way to the first of the places that the ship can get to, or null.
+		// (Once it has found the very first of them it needs to look no further.)
 		public static TilePath Route(MapUnit ship, IReadOnlyList<Tile> places, out int index) {
 			Dictionary<(Tile tile, int open), (Tile tile, int open)> before = new() { [(ship.location, 0)] = (null, 0) };
 			Dictionary<Tile, (Tile tile, int open)> found = new(ReferenceEqualityComparer.Instance) { [ship.location] = (ship.location, 0) };
@@ -60,7 +61,7 @@ namespace C7Engine.AI.Advanced {
 			seen.Add(ship.location, 0);
 			int widest = Widest(ship);
 			Queue<(Tile tile, int open)> line = new([(ship.location, 0)]);
-			while (line.TryDequeue(out var at)) {
+			while (places.Count > 0 && !found.ContainsKey(places[0]) && line.TryDequeue(out var at)) {
 				foreach ((Tile n, int open) in Onward(ship, at.tile, at.open, widest)) {
 					if (!MayEnter(ship, n) || !seen.Add(n, open)) {
 						continue;

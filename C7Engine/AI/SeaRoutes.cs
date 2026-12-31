@@ -126,8 +126,8 @@ namespace C7Engine.AI {
 		}
 
 		// How many tiles it is to each place the ship can get to from the nearest
-		// of these.
-		private static Dictionary<Tile, int> StepsFrom(MapUnit ship, IEnumerable<Tile> from) {
+		// of these, if no more than so many.
+		private static Dictionary<Tile, int> StepsFrom(MapUnit ship, IEnumerable<Tile> from, int most = int.MaxValue) {
 			Dictionary<Tile, int> steps = new();
 			Crossings.Seen seen = new();
 			Queue<(Tile tile, int open, int step)> line = new();
@@ -138,7 +138,7 @@ namespace C7Engine.AI {
 				}
 			}
 			int widest = Crossings.Widest(ship);
-			while (line.TryDequeue(out var at)) {
+			while (line.TryDequeue(out var at) && at.step < most) {
 				foreach ((Tile n, int open) in Crossings.Onward(ship, at.tile, at.open, widest)) {
 					if (seen.Add(n, open)) {
 						steps.TryAdd(n, at.step + 1);
@@ -151,8 +151,9 @@ namespace C7Engine.AI {
 
 		// How many tiles one of our transports, or one that we could build, sails
 		// to each place from the nearest of our ports, or from the given one, and
-		// the moves it has a turn. Empty if there is none.
-		internal static Dictionary<Tile, int> SailingDistances(Player player, out int moves, City from = null) {
+		// the moves it has a turn. Empty if there is none. Places more than so many
+		// turns off may be left out.
+		internal static Dictionary<Tile, int> SailingDistances(Player player, out int moves, City from = null, int mostTurns = 1000) {
 			moves = 0;
 			City firstPort = from ?? Ports(player).FirstOrDefault();
 			MapUnit ship = firstPort == null ? null : ExampleTransport(player, firstPort.location);
@@ -160,7 +161,7 @@ namespace C7Engine.AI {
 				return new();
 			}
 			moves = Math.Max(1, ship.unitType.movement);
-			return StepsFrom(ship, (from != null ? [from] : Ports(player)).Select(c => c.location));
+			return StepsFrom(ship, (from != null ? [from] : Ports(player)).Select(c => c.location), mostTurns * moves);
 		}
 
 		// Our cities a ship can sail from.
@@ -318,9 +319,11 @@ namespace C7Engine.AI {
 		// of ours sailing there, or one the port builds.
 		internal static double TurnsUntilTransportAt(Player player, City port) {
 			double best = double.MaxValue;
-			MapUnit nearest = TransportsReaching(player, port.location).FirstOrDefault();
-			if (nearest != null) {
-				best = Math.Ceiling((StepsTo(nearest, port.location) ?? 0) / (double)Math.Max(1, nearest.unitType.movement));
+			foreach (MapUnit ship in AvailableTransports(player).OrderBy(s => s.location.DistanceTo(port.location)).ToList()) {
+				if (StepsTo(ship, port.location) is int steps) {
+					best = Math.Ceiling(steps / (double)Math.Max(1, ship.unitType.movement));
+					break;
+				}
 			}
 			UnitPrototype type = BuildableTransport(player);
 			if (type != null) {
