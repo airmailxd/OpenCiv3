@@ -40,10 +40,27 @@ namespace C7Engine.AI.Advanced {
 		private static bool MakesOneInTime(CityFacts c) {
 			Player us = c.empire.player;
 			Reach reach = Reach.Of(us);
-			if (AdvancedTuning.Get(us, RaidKnob) < .5 || !reach.HasRaiders(c.city.location.continent) || IsLean(c.empire)) {
+			if (AdvancedTuning.Get(us, RaidKnob) < .5 || !reach.HasRaiders(c.city.location.continent)) {
 				return true;
 			}
 			return (reach.TurnsTo(c.city) - 2) * c.shields >= c.empire.PriceOfGuard;
+		}
+
+		// For the logs: what each town keeps its guards for.
+		private static void LogPosts(Player player, Plan plan) {
+			if (!log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
+				return;
+			}
+			Empire empire = Empire.Of(player);
+			bool ships = empire.Rivals.Any(empire.HasTransports);
+			string Why(CityFacts c) => c.city.IsCapital() ? "capital" : c.EnemiesNear > 0 ? "enemies near" : c.SoldiersNear > 0 ? "strangers near" : c.city.IsInResistance ? "resists"
+				: !MakesOneInTime(c) ? "raiders" : Reach.Of(player).TurnsTo(c.city) < 2 ? "a turn off" : ships && c.city.location.NeighborsOcean() ? "coast"
+				: KeepsOrder(c) ? "order" : "nothing";
+			(int total, int allowed, int cost) = player.TotalUnitsAllowedUnitsAndSupportCost();
+			ILookup<Tile, MapUnit> posts = plan.posts.ToLookup(p => p.Value, p => p.Key);
+			log.Debug("{Player} pays {Cost} for {Total} units, {Allowed} are free. Towns by what they need a guard for, and the guards they have: {Towns}. {Lent} lent, {Reserves} in reserve, {Free} with no post", player, cost, total, allowed,
+				string.Join("; ", empire.cities.GroupBy(Why).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}: {string.Join(", ", g.SelectMany(c => posts[c.city.location]).GroupBy(u => u.unitType.name).Select(u => $"{u.Count()} {u.Key}"))}")),
+				plan.lent.Count, plan.reserves.Count, string.Join(", ", player.units.Where(u => Empire.IsSoldier(u.unitType) && !Empire.IsSiege(u.unitType) && !plan.posts.ContainsKey(u)).GroupBy(u => $"{u.unitType.name} {u.currentAI?.GetType().Name}").Select(g => $"{g.Count()} {g.Key}")));
 		}
 
 		// The turns until the first soldier of others could be in the town: 1 if on

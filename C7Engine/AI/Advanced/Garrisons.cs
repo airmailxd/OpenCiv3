@@ -85,7 +85,6 @@ namespace C7Engine.AI.Advanced {
 			Plan plan = Assign(player);
 			LogPosts(player, plan);
 			await Trim(player, plan);
-			await LetScoutsGo(player);
 			await Voyages.LetShipsGo(player);
 			foreach ((MapUnit unit, Tile post) in plan.posts.ToList()) {
 				if (!PlayerAI.IsStillOurs(unit, player)) {
@@ -594,10 +593,9 @@ namespace C7Engine.AI.Advanced {
 					idle.Add((weakest, loss));
 				}
 			}
-			bool lean = IsLean(Empire.Of(player));
-			int reserve = 1 + player.cities.Count / CitiesAReserve / (lean ? 2 : 1), atOnce = lean ? MostLetGo(total - allowed) : MostATurn;
+			int reserve = 1 + player.cities.Count / CitiesAReserve;
 			int spare = keep ? idle.Count - reserve : idle.Count;
-			foreach ((MapUnit unit, float loss) in idle.OrderBy(i => i.loss).Take(Math.Min(Math.Min(atOnce, spare), total - allowed))) {
+			foreach ((MapUnit unit, float loss) in idle.OrderBy(i => i.loss).Take(Math.Min(Math.Min(MostATurn, spare), total - allowed))) {
 				log.Debug("{Player} lets {Unit} go, worth {Loss:0.0} a turn", player, unit, loss);
 				await unit.Disband();
 			}
@@ -606,7 +604,7 @@ namespace C7Engine.AI.Advanced {
 				// for the next cities: the danger has passed.
 				List<MapUnit> extra = plan.reserves.Concat(Conquest.IdleEscorts(player)).Where(u => PlayerAI.IsStillOurs(u, player) && u.location.cityAtTile?.owner == player).Distinct().ToList();
 				(total, allowed, _) = player.TotalUnitsAllowedUnitsAndSupportCost();
-				int most = Math.Min(Math.Min(atOnce, total - allowed), extra.Count - 1 - reserve);
+				int most = Math.Min(Math.Min(MostATurn, total - allowed), extra.Count - 1 - reserve);
 				if (most > 0) {
 					most = Math.Min(most, Conquest.EscortsToSpare(player, plan.spare));
 				}

@@ -233,23 +233,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		return (city.CurrentProductionYield().useful, city.FoodGrowthPerTurn(), city.TotalCommerce());
 	}
 
-	// Where corruption takes nearly all, a scientist brings more than a citizen in
-	// the fields. But if he is the only citizen, the town never has another.
-	[Theory]
-	[InlineData(0, true)]
-	[InlineData(1, false)]
-	public void ATownThatCouldGrowHasNoScientistBeforeItDoes(int first, bool idles) {
-		City capital = Found(us, Site(), 3);
-		City far = Found(us, Site(t => t.continent == capital.location.continent && t.DistanceTo(capital.location) > 25));
-		Govern("Despotism");
-		us.knownTechs.Clear();
-		AdvancedTuning.Override("GrowFirst=" + first);
-		Assert.True(Empire.Refresh(us)[far].kept < WorkerPlanner.Corrupt);
-		CitizenPlanner.Place(gameData, far);
-		Assert.Equal(idles, far.residents.Exists(r => !r.citizenType.IsDefaultCitizen));
-		Assert.Equal(!idles, far.FoodGrowthPerTurn() > 0);
-	}
-
 	// Shields beyond what the item takes are thrown away, so in its last turn
 	// the citizens make more of something else.
 	[Fact]
@@ -726,26 +709,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		AdvancedTuning.Override("BareTowns=2," + tuning);
 		++gameData.turn;
 		Assert.True(Garrisons.TurnsOff(us, town) > 2);
-		Assert.Equal(expected, IsHeld(town));
-	}
-
-	// Once units cost gold no town keeps a guard for fear of raiders alone: what
-	// they find there is a few coins or a citizen, and in a Republic he costs two
-	// gold every turn. Who comes for the town itself still counts.
-	[Theory]
-	[InlineData(0, "Republic", null, true)]
-	[InlineData(1, "Republic", null, false)]
-	[InlineData(1, "Despotism", null, true)]
-	[InlineData(1, "Republic", "Horseman", true)]
-	public void NobodyIsPaidToWaitForRaiders(int payroll, string government, string stranger, bool expected) {
-		City town = Heartland().town;
-		gameData.barbarianInfo.barbarianActivity = BarbarianActivity.Roaming;
-		Under(government);
-		if (stranger != null) {
-			them.knownTechs.Add(Unit(stranger).requiredTech.id);
-			gameData.SpawnUnit(them, Unit(stranger), StepsFrom(town.location, 2));
-		}
-		AdvancedTuning.Override("BareTowns=2,RaidGuards=1,Payroll=" + payroll);
 		Assert.Equal(expected, IsHeld(town));
 	}
 
@@ -1256,7 +1219,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		us.knownTechs.Add(gameData.techs.First(t => t.HasFlag(SaveTech.Flag.EnablesConscription)).id);
 		Learn("Musketman", big);
 		// (The big town can't feed itself here.)
-		AdvancedTuning.Override("BareTowns=0,GuardReach=10,GrowFirst=0,Levy=" + levy);
+		AdvancedTuning.Override("BareTowns=0,GuardReach=10,Levy=" + levy);
 		List<MapUnit> drafted = DraftAI.PlayTurn(us, gameData);
 		Assert.Equal(expected, drafted.Count > 0);
 		Assert.Equal(9 - drafted.Count, big.residents.Count);
@@ -1323,34 +1286,6 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		await Garrisons.PlayTurn(us);
 		Assert.Equal(expected, us.units.Count < defenders);
 		Assert.InRange(us.units.Count, defenders - 2, defenders);
-	}
-
-	// Scouts are on the payroll like any soldier: once units cost gold two go on
-	// looking, the quickest, as long as there is anyone left to meet, and then
-	// none does. One who is good for more than that comes home.
-	[Theory]
-	[InlineData(0, "Republic", true, 5, true)]
-	[InlineData(1, "Despotism", true, 5, true)]
-	[InlineData(1, "Republic", true, 1, true)]
-	[InlineData(1, "Republic", false, 0, false)]
-	public async Task FewScoutsStayOnThePayroll(int payroll, string government, bool strangers, int warriors, bool rides) {
-		City town = Heartland().town;
-		Under(government);
-		if (strangers) {
-			us.playerRelationships.Remove(them.id);
-		}
-		List<MapUnit> scouts = Enumerable.Range(0, 5).Select(_ => gameData.SpawnUnit(us, Unit("Warrior"), town.location)).ToList();
-		MapUnit rider = gameData.SpawnUnit(us, Unit("Horseman"), town.location);
-		foreach (MapUnit u in scouts.Append(rider)) {
-			u.currentAI = new ExplorerAI(new ExplorerAIData { explorer = u, destination = town.location });
-		}
-		AdvancedTuning.Override("LetGoSurplus=0,Payroll=" + payroll);
-		Empire.Refresh(us);
-		Assert.Equal(strangers, SeaExplorers.StrangersLeft(us));
-		await Garrisons.PlayTurn(us);
-		Assert.Equal(warriors, us.units.Count(scouts.Contains));
-		Assert.Contains(rider, us.units);
-		Assert.Equal(rides, rider.currentAI is ExplorerAI);
 	}
 
 	// But not those that cost more to build than to keep for a good while.
@@ -1500,38 +1435,11 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Station(capital.location, "Spearman", 4);
 		Station(far.location, "Spearman", 2);
 		Empire.NoWayTo(us, gameData.map.tiles);
-		AdvancedTuning.Override("GrowFirst=0," + knob);
+		AdvancedTuning.Override(knob);
 		BuildPlanner.PlayTurn(us);
 		Assert.True(Empire.Of(us)[far].kept < WorkerPlanner.Corrupt);
 		Assert.Equal(expected, far.itemBeingProduced is UnitPrototype { isWorker: true });
 		Assert.Equal(!expected, capital.itemBeingProduced is UnitPrototype { isWorker: true });
-	}
-
-	// While soldiers are missing for a war the towns that make them make no
-	// workers, but for the few there must be.
-	[Theory]
-	[InlineData(0, true, 1, true)]
-	[InlineData(1, true, 1, false)]
-	[InlineData(1, true, 0, true)]
-	[InlineData(1, false, 1, true)]
-	public async Task ArmsComeBeforeWorkers(int armsFirst, bool war, int workers, bool expected) {
-		City capital = TownOfSix(true, t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 100), theirs = FoundAt(them, capital.location, 7, 3);
-		foreach (Tile t in capital.GetWorkableTiles().Where(t => t.IsLand())) {
-			t.overlays.Clear();
-		}
-		us.tileKnowledge.AddTilesToKnown(theirs.location);
-		Station(capital.location, "Spearman", 4);
-		foreach (MapUnit worker in us.units.Where(u => u.unitType.isWorker).Skip(workers).ToList()) {
-			await worker.Disband();
-		}
-		Empire.NoWayTo(us, gameData.map.tiles);
-		gameData.turn = 100;
-		if (war) {
-			DeclareWar(us, them, false, gameData.turn);
-		}
-		AdvancedTuning.Override("Joiners=0,WorkerTurns=8,ArmsFirst=" + armsFirst);
-		BuildPlanner.PlayTurn(us);
-		Assert.Equal(expected, capital.itemBeingProduced is UnitPrototype { isWorker: true });
 	}
 
 	// Settlers come from a town that has one ready before long.

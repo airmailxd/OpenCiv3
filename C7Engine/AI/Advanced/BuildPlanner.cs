@@ -42,7 +42,6 @@ namespace C7Engine.AI.Advanced {
 		public const string FreeingKnob = "FreeingWorth";
 		public const string CultureWorthKnob = "CultureWorth";
 		public const string LandPlentyKnob = "LandPlenty";
-		public const string ArmsFirstKnob = "ArmsFirst";
 		public const string LandWorthKnob = "LandWorth";
 		public const string LandEarlyKnob = "LandEarly";
 		public const string SpareShieldKnob = "SpareShield";
@@ -228,11 +227,10 @@ namespace C7Engine.AI.Advanced {
 			private readonly float scienceWorth;
 
 			// Land counts for the victory at the end; early on, soldiers and
-			// settlers win more of it. (At 200 shields a tile two towns of five had a
-			// Temple by turn 200, where the project owner has one in seven. At 60 one in
-			// four did, and there were 2.5 towns more, give or take one, all of them
-			// taken, and two techs, over 256 games on their maps; measured with
-			// tools/ai-ladder --like.)
+			// settlers win more of it. (At 60 shields a tile for 200 one town in four had
+			// a Temple by turn 200, for two in five. A player without the AI's bonuses did
+			// better so, but with them it held .9% of the land less on turn 150, give or
+			// take .4: 480 games of tools/ai-ladder.)
 			private const int EarlyTurn = 100, LateTurn = 200;
 
 			private static float LandWorth(Player player, int turn) {
@@ -598,15 +596,12 @@ namespace C7Engine.AI.Advanced {
 				if (wanted <= 0) {
 					return;
 				}
-				// While we arm, the army's cities are left to it. (The Advanced AI put a
-				// quarter of its shields into attackers then. In the project owner's own
-				// games on Demigod and Deity they had 22 of them on turn 115, and it had
-				// nine. With this it had two towns more of 29 on turn 200 there, and one
-				// of 42 on all their maps: 256 games.)
-				bool armsFirst = !atOnce && war.urgency != WarPlanner.Urgency.Peace && attackersWanted > 0 && AdvancedTuning.Get(player, ArmsFirstKnob) >= .5;
+				// (Leaving the army's cities out while attackers are missing cost us half a
+				// town by turn 100, give or take .2, and brought nothing later: 480 games of
+				// tools/ai-ladder.)
 				List<(CityFacts city, float loss)> able = new();
 				foreach (CityFacts c in empire.cities) {
-					if (settling.Contains(c.city) && empire.cities.Count > 1 || makingWorkers.Contains(c.city) || guardFirst.Contains(c.city) || c.EnemyNear || armsFirst && armyCities.Contains(c.city)
+					if (settling.Contains(c.city) && empire.cities.Count > 1 || makingWorkers.Contains(c.city) || guardFirst.Contains(c.city) || c.EnemyNear
 							|| !options.TryGetValue(c, out List<IProducible> list) || list.Find(o => o is UnitPrototype { isWorker: true }) is not UnitPrototype worker) {
 						continue;
 					}
@@ -1124,10 +1119,9 @@ namespace C7Engine.AI.Advanced {
 
 			// Culture keeps cities from going over to a neighbour with more of
 			// it, soldiers and all (see CultureFlip: the chance goes by the
-			// two civs' totals), and pushes the borders out. (Worth three times as
-			// much, it alone paid for a Temple anywhere. Half of our towns had one, one
-			// in seven of the project owner's, and we had a town less of 42 by turn
-			// 200: 256 games on their own maps.)
+			// two civs' totals), and pushes the borders out. (Worth a third as much it
+			// took a tech from us by turn 200, give or take .4, and brought no town more:
+			// 480 games of tools/ai-ladder.)
 			private float CultureGain(CityFacts c, Building b) {
 				float worth = (float)AdvancedTuning.Get(player, CultureWorthKnob);
 				return b.culturePerTurn * worth + (landCounts ? LandGain(c, b) : 0);
