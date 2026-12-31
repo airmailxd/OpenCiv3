@@ -1230,7 +1230,7 @@ public partial class MapUnit {
 
 		await animateAsync(MapUnit.AnimatedAction.BUILD);
 
-		City city = CityInteractions.BuildCity(location, owner, cityName);
+		City city = CityInteractions.BuildCity(location, owner, cityName, nationality);
 		this.RemoveFromPlay();
 
 		return city;

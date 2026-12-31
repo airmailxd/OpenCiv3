@@ -886,7 +886,7 @@ namespace C7GameData {
 		//   from a Spearman (all resources cut off) to a Mechanized
 		//   Infantry", same thread), ties going to the attack, then the cost;
 		// - like hurrying, a city in disorder or resisting can't draft;
-		// - the citizen drafted is the last one, as for the whip.
+		// - the citizen drafted is the last one of our own nationality.
 		//
 		// The size test is the city's size level, not the number 7:
 		// "cities must be at least of level 2 size in order to draft." /
@@ -932,6 +932,13 @@ namespace C7GameData {
 			if (unitsDraftedThisTurn >= owner.government.draftLimit) {
 				return "The city has drafted all the citizens it can this turn.";
 			}
+			// "You can only draft the number of citizens that are of YOUR nationality
+			// in the city." (Toasty,
+			// https://forums.civfanatics.com/threads/how-do-i-draft-military.13697/;
+			// Civ3Conquests.exe 1.22: FUN_004bbdb0 counts them, FUN_004bbf50 takes one.)
+			if (!residents.Exists(IsOurOwn)) {
+				return "None of the city's citizens are of our nationality.";
+			}
 			if (DraftableUnit(gameData) == null) {
 				return "There is no unit for the draftees.";
 			}
@@ -947,7 +954,7 @@ namespace C7GameData {
 				return null;
 			}
 			UnitPrototype type = DraftableUnit(gameData);
-			RemoveLastCitizen();
+			TakeCitizensForUnit(1);
 			++unitsDraftedThisTurn;
 			turnsOfUnhappinessDueToDrafting += gameData.rules.TurnPenaltyForEachDraftedCitizen;
 
@@ -976,7 +983,7 @@ namespace C7GameData {
 			hurriedThisTurn = false;
 			unitsDraftedThisTurn = 0;
 			soldBuildingThisTurn = false;
-			IProducible producedItem = ComputeTurnProduction();
+			IProducible producedItem = ComputeTurnProduction(out Civilization foreigners);
 			if (producedItem == null) {
 				return;
 			}
@@ -987,7 +994,9 @@ namespace C7GameData {
 			}
 			if (producedItem is UnitPrototype prototype) {
 				owner.stats.RecordUnitBuilt(prototype);
-				SendToRallyPoint(AddUnit(prototype, gameData));
+				MapUnit unit = AddUnit(prototype, gameData);
+				unit.nationality = foreigners ?? unit.nationality;
+				SendToRallyPoint(unit);
 			} else if (producedItem is Building building) {
 				if (building.isCenterOfEmpire) {
 					owner.MovePalaceTo(this, building);
@@ -1397,7 +1406,12 @@ namespace C7GameData {
 		 * Computes turn production.  If the production queue finishes,
 		 * returns the item that is built.  Otherwise, returns null.
 		 */
-		public IProducible ComputeTurnProduction() {
+		public IProducible ComputeTurnProduction() => ComputeTurnProduction(out _);
+
+		// `foreigners`: the nationality of a unit made from others than the owner's
+		// own people, or null (see TakeCitizensForUnit).
+		private IProducible ComputeTurnProduction(out Civilization foreigners) {
+			foreigners = null;
 			int shieldsBefore = shieldsStored;
 			int cost = owner.ShieldCost(itemBeingProduced);
 			CorruptableValue production = CurrentProductionYield();
@@ -1412,7 +1426,7 @@ namespace C7GameData {
 				shieldsStored = 0;
 				// Wealth turns all its shields into gold every turn.
 				RecordProductionStats(production, overflowed: itemBeingProduced is Inflow ? 0 : excess, capped: 0);
-				RemoveCitizens(itemBeingProduced.populationCost);
+				foreigners = TakeCitizensForUnit(itemBeingProduced.populationCost);
 				return itemBeingProduced;
 			}
 
@@ -2292,6 +2306,29 @@ namespace C7GameData {
 		// (see StartResistance).
 		public void AddCitizen(CityResident cr) {
 			residents.Insert(residents.Count - ResistersInCity(), cr);
+		}
+
+		private bool IsOurOwn(CityResident r) => r.nationality == null || r.nationality == owner.civilization;
+
+		// Takes the citizens a unit costs: the owner's own people first, others
+		// only when there aren't enough of those, in the order of their civs. The
+		// unit is then of their nationality, which is returned: such a Worker works
+		// at half speed and costs no support, like a captive. (Civ3Conquests.exe
+		// 1.22: FUN_004c0210, with FUN_004c18a0 to take them away. "If the captured
+		// city has created 1 or 2 of your citizens, then the worker produced will
+		// be from your civ.",
+		// https://forums.civfanatics.com/threads/keeping-control-of-captured-cities.18499/)
+		private Civilization TakeCitizensForUnit(int number) {
+			Civilization foreigners = null;
+			for (int i = 0; i < number && residents.Count > 0; ++i) {
+				int index = residents.FindLastIndex(IsOurOwn);
+				if (index < 0) {
+					foreigners = EngineStorage.gameData.players.Select(p => p.civilization).FirstOrDefault(c => residents.Exists(r => r.nationality == c)) ?? residents[^1].nationality;
+					index = residents.FindLastIndex(r => r.nationality == foreigners);
+				}
+				RemoveCitizenAt(index);
+			}
+			return foreigners;
 		}
 
 		public void RemoveCitizens(int number) {

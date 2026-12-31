@@ -19,7 +19,10 @@ namespace C7Engine {
 			return gold;
 		}
 
-		public static City BuildCity(Tile tileWithNewCity, Player owner, string name) {
+		// Founds a city. Its first citizen is of the settlers' nationality: the
+		// owner's, unless they came from a town of foreigners (founders; as
+		// Civ3's FUN_005c1e10 has it, compendium 3.14).
+		public static City BuildCity(Tile tileWithNewCity, Player owner, string name, Civilization founders = null) {
 			GameData gameData = EngineStorage.gameData;
 
 			City newCity = new City(tileWithNewCity, owner, name, gameData.ids.CreateID("city"));
@@ -44,7 +47,7 @@ namespace C7Engine {
 
 			CityResident firstResident = new CityResident();
 			firstResident.city = newCity;
-			firstResident.nationality = owner.civilization;
+			firstResident.nationality = founders ?? owner.civilization;
 			firstResident.citizenType = gameData.citizenTypes.Find(x => x.IsDefaultCitizen);
 			newCity.AddCitizen(firstResident);
 

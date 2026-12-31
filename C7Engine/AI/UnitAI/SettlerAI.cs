@@ -264,7 +264,7 @@ namespace C7Engine {
 						}
 						log.Information("Building city with " + unit);
 						//TODO: This should use a message, and the message handler should cause the disbanding to happen.
-						CityInteractions.BuildCity(unit.location, player, unit.owner.GetNextCityName());
+						CityInteractions.BuildCity(unit.location, player, unit.owner.GetNextCityName(), unit.nationality);
 						unit.RemoveFromPlay();
 						return C7GameData.UnitAI.Result.Done;
 					}
