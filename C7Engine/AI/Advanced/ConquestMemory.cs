@@ -11,7 +11,9 @@ namespace C7Engine.AI.Advanced {
 	// saved is what is worked out anew each turn.
 	internal static partial class Conquest {
 		internal static SaveConquest Save(Player player) {
-			if (!states.TryGetValue(player, out State s)) {
+			// (A person has no plans, though the play log may have asked the
+			// planner what it would do in their place.)
+			if (player.isHuman || !states.TryGetValue(player, out State s)) {
 				return null;
 			}
 			List<ID> Ids(IEnumerable<MapUnit> units) => units.Where(u => PlayerAI.IsStillOurs(u, player)).Select(u => u.id).ToList();

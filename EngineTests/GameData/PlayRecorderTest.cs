@@ -57,7 +57,8 @@ public class PlayRecorderTest : IClassFixture<SaveGameFixture> {
 		};
 		new GameSetup {
 			playerCivilization = save.Civilizations.First(c => !c.isBarbarian && !c.IsIndependent),
-			difficulty = save.Difficulties[3],
+			// (The easiest, or its neighbours conquer a civ that plays by a script.)
+			difficulty = save.Difficulties[0],
 			worldCharacteristics = wc,
 			opponents = Enumerable.Repeat(new SelectedOpponent { isRandom = true }, 3).ToList(),
 			victoryConditions = new VictoryConditions(),
