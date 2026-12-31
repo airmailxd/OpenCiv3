@@ -15,8 +15,9 @@ public partial class CrashReportNotice : AcceptDialog {
 
 	public CrashReportNotice() {
 		Title = "Crash Reports";
-		DialogText = "If OpenCiv crashes, it sends a report to help fix the problem: what went wrong,\n"
-			+ "your system's version and the end of the game's log.\n"
+		// "Or runs into an error": those the game goes on after are sent too.
+		DialogText = "If OpenCiv crashes or runs into an error, it sends a report to help fix it:\n"
+			+ "what went wrong, your system's version and the end of the game's log.\n"
 			+ "Your name, computer name and addresses are taken out first.\n\n"
 			+ "You can change this at any time in a game's Preferences.";
 		Exclusive = true;
