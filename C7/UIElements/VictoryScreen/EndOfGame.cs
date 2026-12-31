@@ -16,8 +16,9 @@ using Godot;
 //
 // All the words come from the Civ3 install; without it (standalone mode),
 // they're OpenCiv3's own (OwnEndGameWording), and the screen is drawn in our
-// own art (see VictoryScreen). Each page goes on to the next with a click,
-// Enter or Space.
+// own art (see VictoryScreen). Each page goes on to the next with Enter or its
+// Next button, and those with nothing on them to use also with a click or
+// Space.
 public static class EndOfGame {
 	// The end-of-game replay (Civ3's REPLAY_WIN, FUN_00599be0), shown after
 	// the victory screen. Whoever provides it sets this: it's given the
@@ -26,7 +27,7 @@ public static class EndOfGame {
 	public static Action<Node, Action> ShowReplay;
 
 	// Above the hotseat curtain, below the LAN reconnecting one.
-	private const int ScreenLayer = 105;
+	public const int ScreenLayer = 105;
 
 	// Whether the end of the game is being shown, from the announcement
 	// until the Hall of Fame closes, so the game underneath takes no keys

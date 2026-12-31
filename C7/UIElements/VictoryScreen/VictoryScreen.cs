@@ -12,7 +12,7 @@ using Serilog;
 // seconds one of the other leaders has something to say in a speech
 // bubble (Civ3 FUN_005de580, FUN_005de5c0).
 //
-// With Modern graphics on, and always in standalone mode, it's drawn in our
+// It's drawn in our
 // own art (ArtGen/screens/victory.py): our backgrounds, with the leaders'
 // remade portraits (LeaderHeadTextures.Portrait) in frames that show their
 // moods, as the portraits have one face, and our own bubble and buttons.
@@ -86,7 +86,7 @@ public partial class VictoryScreen : Control {
 	}
 
 	// Whether the screen is drawn in our own art.
-	public static bool UsesOwnArt => ModernGraphics.Enabled || C7Settings.UseStandaloneMode();
+	public static bool UsesOwnArt => true;
 
 	private static VictoryScreen Create(GameData gameData, Player player, Player winner, GameEndReason reason,
 			Civ3EndGameText text) {
@@ -205,18 +205,22 @@ public partial class VictoryScreen : Control {
 		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		openedAt = Time.GetTicksMsec();
 
-		// Civ3 draws the screen's 1024x768 in the middle of a black one.
+		// Civ3 draws the screen's 1024x768 in the middle of a black one. We
+		// draw it as large as the window has room for; our own art is made
+		// at twice that size, so it stays sharp.
 		ColorRect black = new() { Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
 		black.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		AddChild(black);
-		CenterContainer center = new() { MouseFilter = MouseFilterEnum.Ignore };
-		center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-		AddChild(center);
+		if (ownArt) {
+			AddChild(MakeSurround());
+		}
 		board = new Control {
-			CustomMinimumSize = new Vector2(VictoryScreenLayout.Width, VictoryScreenLayout.Height),
+			Size = new Vector2(VictoryScreenLayout.Width, VictoryScreenLayout.Height),
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
-		center.AddChild(board);
+		AddChild(board);
+		Resized += FitBoard;
+		FitBoard();
 
 		if (background != null) {
 			board.AddChild(new TextureRect {
@@ -242,6 +246,54 @@ public partial class VictoryScreen : Control {
 		nextBubbleAt = Time.GetTicksMsec() + VictoryScreenLayout.FirstBubbleDelay + Jitter();
 	}
 
+	// The board's place: in the middle, with the window's height or width.
+	private void FitBoard() {
+		Vector2 full = new(VictoryScreenLayout.Width, VictoryScreenLayout.Height);
+		float scale = Math.Max(0.1f, Math.Min(Size.X / full.X, Size.Y / full.Y));
+		board.Scale = new Vector2(scale, scale);
+		board.Position = ((Size - full * scale) / 2).Round();
+	}
+
+	// What's beside our own art where the window is wider than it: its
+	// color, fading to black at the window's edges.
+	private TextureRect MakeSurround() {
+		Color glow = screen switch {
+			VictoryScreenLayout.RetirementScreen or VictoryScreenLayout.DefeatScreen or VictoryScreenLayout.WonderScreen => Color.Color8(44, 50, 62),
+			_ => Color.Color8(66, 52, 28),
+		};
+		Gradient fade = new() { Offsets = [0, 1], Colors = [glow, Colors.Black] };
+		TextureRect surround = new() {
+			Texture = new GradientTexture2D {
+				Gradient = fade,
+				Width = 512,
+				Height = 288,
+				Fill = GradientTexture2D.FillEnum.Radial,
+				FillFrom = new Vector2(0.5f, 0.5f),
+				FillTo = new Vector2(1.05f, 0.5f),
+			},
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.Scale,
+			TextureFilter = TextureFilterEnum.Linear,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		surround.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		return surround;
+	}
+
+	// The civ's name under its leader's head.
+	private void AddName(Player civ, Vector2 headAt, Vector2 headSize) {
+		const float room = 24;
+		Label name = EndGameStyle.MakeLabel(AdvisorUtils.CivTitle(civ), 14, EndGameStyle.Text, bold: true);
+		name.HorizontalAlignment = HorizontalAlignment.Center;
+		name.ClipText = true;
+		name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+		name.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.85f));
+		name.AddThemeConstantOverride("outline_size", 5);
+		name.Position = new Vector2(headAt.X - room / 2, headAt.Y + headSize.Y + 1);
+		name.Size = new Vector2(headSize.X + room, 20);
+		board.AddChild(name);
+	}
+
 	private void AddHead(Head head) {
 		(int x, int y) = VictoryScreenLayout.Place(screen, head.Place.Slot);
 		if (!ownArt) {
@@ -264,6 +316,7 @@ public partial class VictoryScreen : Control {
 		if (ModernGraphics.Load(frameName, null) is Texture2D frame) {
 			place.AddChild(Picture(frame, size));
 		}
+		AddName(head.Place.Player, new Vector2(x, y), size);
 		if (head.Loved != null) {
 			// The winner's face in a heart in the rival's lower right
 			// corner, as Civ3 draws it inside a heart over the rival.

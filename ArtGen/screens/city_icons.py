@@ -13,8 +13,7 @@ for luxuries, a flask for science, a stack of coins with one standing in
 front, a heater shield, a slice of bread, round faces, a quaver, a crate of
 grain and a chest of gold.
 
-It's used with the Modern graphics option (and in standalone mode with it),
-so the city screen's improvement list has its upkeep coins, culture notes
+It's used like all the remade art, so the city screen's improvement list has its upkeep coins, culture notes
 and faces in the remade style.
 """
 import os

@@ -19,6 +19,12 @@ public partial class HallOfFameScreen : Control {
 	// on, as on the pages before it, and its button says Next.
 	public bool EndOfGame { get; init; }
 
+	// The game just finished, whose row is picked out at the end of the
+	// game, or null.
+	public static HallOfFameEntry JustPlayed { get; set; }
+
+	private Control _screen;
+
 	// Clicks and keys this soon after the screen opens are the ones that
 	// opened it.
 	private const ulong InputGraceMsec = 300;
@@ -40,8 +46,8 @@ public partial class HallOfFameScreen : Control {
 		("Date", 90, HorizontalAlignment.Left),
 	];
 
-	// Where the list is on the background (Civ3's
-	// hall_o_fame_background.pcx), inside its scalloped border.
+	// Where the list is on the page, as on Civ3's
+	// hall_o_fame_background.pcx.
 	private static readonly Rect2 ListArea = new(165, 264, 700, 400);
 
 	public HallOfFameScreen() {
@@ -51,17 +57,20 @@ public partial class HallOfFameScreen : Control {
 	public override void _Ready() {
 		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-		// The screen is Civ3's 1024x768, centered over the menu.
-		CenterContainer center = new();
-		center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-		AddChild(center);
-		ColorRect dimmer = new() { Color = new Color(0, 0, 0, 0.75f), MouseFilter = MouseFilterEnum.Ignore };
+		ColorRect dimmer = new() {
+			Color = EndGameStyle.Page,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
 		dimmer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		AddChild(dimmer);
-		MoveChild(dimmer, 0);
 
-		Control screen = new() { CustomMinimumSize = new Vector2(1024, 768) };
-		center.AddChild(screen);
+		// The screen is laid out as Civ3's 1024x768, and drawn as large as
+		// the window has room for.
+		Control screen = new() { Size = new Vector2(1024, 768) };
+		_screen = screen;
+		AddChild(screen);
+		Resized += FitScreen;
+		FitScreen();
 		openedAt = Time.GetTicksMsec();
 		if (EndOfGame) {
 			screen.GuiInput += @event => {
@@ -72,17 +81,11 @@ public partial class HallOfFameScreen : Control {
 			};
 		}
 
-		ImageTexture art = TextureLoader.TryLoad("screens.hall_of_fame.background");
-		if (art != null) {
-			screen.AddChild(new TextureRect { Texture = art });
-		} else {
-			// Without Civ3's art, a parchment in a frame.
-			screen.AddChild(new ColorRect { Color = Color.Color8(196, 180, 140), Size = new Vector2(1024, 768), MouseFilter = MouseFilterEnum.Pass });
-			screen.AddChild(new ColorRect { Color = Color.Color8(240, 226, 190), Position = new Vector2(140, 60), Size = new Vector2(744, 630), MouseFilter = MouseFilterEnum.Pass });
-		}
+		AddPage(screen);
 
 		Label title = MakeLabel("HALL OF FAME", 28, 1024, HorizontalAlignment.Center);
-		title.Position = new Vector2(0, 8);
+		title.Position = new Vector2(0, 48);
+		title.AddThemeColorOverride("font_color", EndGameStyle.Gold);
 		screen.AddChild(title);
 
 		HBoxContainer filter = new() { Position = new Vector2(175, 130) };
@@ -91,11 +94,15 @@ public partial class HallOfFameScreen : Control {
 		_leaderChoice = new OptionButton { CustomMinimumSize = new Vector2(220, 0) };
 		_leaderChoice.ItemSelected += _ => Fill();
 		filter.AddChild(_leaderChoice);
+		EndGameStyle.Dress(_leaderChoice);
 		screen.AddChild(filter);
 
 		// The headings, in the band across the background.
 		HBoxContainer headings = MakeRow(Columns, c => c.heading, 14);
 		headings.Position = new Vector2(ListArea.Position.X, 218);
+		foreach (Node heading in headings.GetChildren()) {
+			(heading as Label)?.AddThemeColorOverride("font_color", EndGameStyle.Gold);
+		}
 		screen.AddChild(headings);
 
 		ScrollContainer scroll = new() {
@@ -111,11 +118,11 @@ public partial class HallOfFameScreen : Control {
 		screen.AddChild(scroll);
 
 		Button exit = new() {
-			Text = EndOfGame ? "Next  ▸" : "Exit",
-			Position = new Vector2(472, 700),
-			CustomMinimumSize = new Vector2(80, 30),
-			FocusMode = EndOfGame ? FocusModeEnum.None : FocusModeEnum.All,
+			Text = EndOfGame ? "Next" : "Exit",
+			Position = new Vector2(457, 696),
+			CustomMinimumSize = new Vector2(110, 36),
 		};
+		EndGameStyle.Dress(exit, prominent: true);
 		exit.Pressed += Close;
 		screen.AddChild(exit);
 
@@ -125,6 +132,27 @@ public partial class HallOfFameScreen : Control {
 			_leaderChoice.AddItem(leader);
 		}
 		Fill();
+	}
+
+	private void FitScreen() {
+		Vector2 full = new(1024, 768);
+		float scale = Math.Max(0.1f, Math.Min(Size.X / full.X, Size.Y / full.Y));
+		_screen.Scale = new Vector2(scale, scale);
+		_screen.Position = ((Size - full * scale) / 2).Round();
+	}
+
+	// The panel the list is on, with a band for the headings.
+	private static void AddPage(Control screen) {
+		Panel panel = EndGameStyle.MakePanel();
+		panel.Position = new Vector2(140, 110);
+		panel.Size = new Vector2(744, 568);
+		screen.AddChild(panel);
+		screen.AddChild(new ColorRect {
+			Color = EndGameStyle.Page,
+			Position = new Vector2(141, 208),
+			Size = new Vector2(742, 42),
+			MouseFilter = MouseFilterEnum.Ignore,
+		});
 	}
 
 	public override void _UnhandledInput(InputEvent @event) {
@@ -178,11 +206,26 @@ public partial class HallOfFameScreen : Control {
 				? $"Turn {entry.Turn}"
 				: $"Turn {entry.Turn}, {entry.GameDate}" + (entry.Winner.Length > 0 && !entry.Won ? $". Won by the {entry.Winner}." : "");
 			row.MouseFilter = MouseFilterEnum.Pass;
+			if (EndOfGame && JustPlayed != null && HallOfFame.IsSameGame(entry, JustPlayed)) {
+				PickOut(row);
+			}
 			_rows.AddChild(row);
 		}
 	}
 
-	private static HBoxContainer MakeRow((string heading, float width, HorizontalAlignment align)[] columns,
+	// Marks the row of the game just finished, and brings it into view.
+	private void PickOut(HBoxContainer row) {
+		row.Draw += () => row.DrawRect(new Rect2(-4, -1, row.Size.X + 4, row.Size.Y + 2),
+			EndGameStyle.Gold with { A = 0.28f });
+		// Once the rows have their places, a frame from now.
+		GetTree().Connect(SceneTree.SignalName.ProcessFrame, Callable.From(() => {
+			if (IsInstanceValid(row) && row.IsInsideTree() && row.GetParent()?.GetParent() is ScrollContainer scroll) {
+				scroll.EnsureControlVisible(row);
+			}
+		}), (uint)ConnectFlags.OneShot);
+	}
+
+	private HBoxContainer MakeRow((string heading, float width, HorizontalAlignment align)[] columns,
 			Func<(string heading, float width, HorizontalAlignment align), string> text, int fontSize) {
 		HBoxContainer row = new();
 		row.AddThemeConstantOverride("separation", 10);
@@ -194,7 +237,7 @@ public partial class HallOfFameScreen : Control {
 		return row;
 	}
 
-	private static Label MakeLabel(string text, int fontSize, float width = 0, HorizontalAlignment align = HorizontalAlignment.Left) {
+	private Label MakeLabel(string text, int fontSize, float width = 0, HorizontalAlignment align = HorizontalAlignment.Left) {
 		Label label = new() {
 			Text = text,
 			HorizontalAlignment = align,
@@ -203,7 +246,7 @@ public partial class HallOfFameScreen : Control {
 			CustomMinimumSize = new Vector2(width, 0),
 		};
 		label.AddThemeFontSizeOverride("font_size", fontSize);
-		label.AddThemeColorOverride("font_color", Colors.Black);
+		label.AddThemeColorOverride("font_color", EndGameStyle.Text);
 		return label;
 	}
 }

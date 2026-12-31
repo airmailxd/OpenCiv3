@@ -54,11 +54,16 @@ public partial class LogManager : Node {
 		// Verbose) along with widening the filter.
 		LogEventLevel minimumLevel = LogEventLevel.Information;
 
+		// Crash reports first (see GameReports): a last run that crashed is
+		// found, and its log read before this run adds to it.
+		GameReports.Start(LogPath);
+
 		Log.Logger = new LoggerConfiguration()
-			// C7_LOG picks another file, e.g. for running two instances side by side.
+			// The end of the log goes with a crash report, so it names no player.
+			.Enrich.With(new C7Engine.Network.PlayerNamesInLog())
 			// At 50 MB the log rolls over to log_001.txt and so on, keeping the
 			// newest few files, rather than stopping for good.
-			.WriteTo.File(System.Environment.GetEnvironmentVariable("C7_LOG") ?? System.IO.Path.Combine(C7Engine.C7Settings.WritableDirectory, "log.txt"), buffered: true, flushToDiskInterval: TimeSpan.FromMilliseconds(2500), fileSizeLimitBytes: 52428800, //50 MB
+			.WriteTo.File(LogPath, buffered: true, flushToDiskInterval: TimeSpan.FromMilliseconds(2500), fileSizeLimitBytes: 52428800, //50 MB
 						  rollOnFileSizeLimit: true, retainedFileCountLimit: 5,
 						  outputTemplate: "[{Level:u3}] {Timestamp:HH:mm:ss} {SourceContext}: {Message:lj} {NewLine}{Exception}")
 			.WriteTo.Console(consoleTemplate)
@@ -69,16 +74,29 @@ public partial class LogManager : Node {
 		// The file sink is buffered, so flush whenever the process goes away,
 		// however that happens: the window closing, GetTree().Quit() from a
 		// menu, or a crash.
-		AppDomain.CurrentDomain.ProcessExit += (_, _) => Flush();
+		AppDomain.CurrentDomain.ProcessExit += (_, _) => {
+			// A process ending as it should; a crash never gets here.
+			GameReports.Exit();
+			Flush();
+		};
 		AppDomain.CurrentDomain.UnhandledException += (_, e) => {
 			Log.ForContext<LogManager>().Fatal(e.ExceptionObject as Exception, "Unhandled exception");
 			if (e.IsTerminating) {
 				Flush();
 			}
 		};
+		// The crash reports' own handler after the one above, as handlers run
+		// in the order they're added: the log a report takes the end of then
+		// has the exception written out.
+		GameReports.Watch();
 
 		Log.ForContext<LogManager>().Debug("Hello!");
 	}
+
+	// The game's own log. C7_LOG picks another file, e.g. for running two
+	// instances side by side.
+	public static string LogPath => System.Environment.GetEnvironmentVariable("C7_LOG")
+		?? System.IO.Path.Combine(C7Engine.C7Settings.WritableDirectory, "log.txt");
 
 	private static void Flush() {
 		lock (configureLock) {
@@ -102,7 +120,9 @@ public partial class LogManager : Node {
 	}
 
 	public override void _ExitTree() {
-		// Autoloads leave the tree when the game quits, by any route.
+		// Autoloads leave the tree when the game quits, by any route: the
+		// run closed as it should, so it's no crash (see GameReports).
+		GameReports.Exit();
 		Flush();
 	}
 

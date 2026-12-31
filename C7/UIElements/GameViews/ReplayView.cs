@@ -5,26 +5,31 @@ using C7.Textures;
 using C7Engine;
 using C7GameData;
 using Godot;
+using Rgb = C7GameData.ReplayMapRenderer.Rgb;
 
-// Civ3's replay ("SUMMARY REPLAY", Conquests/Text/labels.txt), shown at the
-// end of the game (Civ3 FUN_004f9fb0 opens it after the end of game
-// announcement): the game played back turn by turn on a map of the world,
-// with each turn's events listed and the Histograph growing beside them.
+// The replay at the end of the game, Civ3's "SUMMARY REPLAY"
+// (Conquests/Text/labels.txt; Civ3 FUN_004f9fb0 opens it after the end of
+// game announcement): the game played back turn by turn on a map of the
+// world, with each turn's events listed and the Histograph.
 //
-// From Civ3 1.22 (module remarks_replay): a 1024x768 screen
-// (FUN_00599d00, art\Replay\replay_background.pcx) with the map at
-// (295, 142), 426 by 202; the buttons Rewind, Back One Turn, Stop, Play and
-// Forward One Turn (art\Replay\replay_nav.pcx); a bar of the turns played;
-// "View Histograph by" Power, Score, Culture and (with victory points)
-// Victory Points over the graph; the list of events; and "Show event
-// location", which shows each event as it is played in a box beside the map
-// with a line to its place, for a second (FUN_0059ba30, FUN_0059d030).
-// Playing goes on a turn every half second (the screen's idle handler at
-// 0x59aff0 waits 500 ms), and stops at the last turn.
+// What it plays, its words and its controls are Civ3 1.22's (FUN_00599d00,
+// FUN_0059ba30): Rewind, Back One Turn, Stop, Play and Forward One Turn; a
+// bar of the turns played; "View Histograph by" Power, Score, Culture and
+// (with victory points) Victory Points; the list of events; and "Show event
+// location", which stops at each event for a second to show it with a line
+// to its place. A turn takes half a second at the speed of 1 (the screen's
+// idle handler at 0x59aff0 waits 500 ms), and playing stops at the last one.
+//
+// The layout is our own: Civ3's is a
+// 1024x768 page with a map of 426 by 202. This one fills the window, most of
+// it the map (see ReplayMap); the bar and the Histograph are one timeline
+// (see ReplayTimeline), beside them the civs' standings. It starts playing
+// when it opens, at a speed that suits the length of the game.
 public partial class ReplayView : Control {
-	private static readonly Rect2 MapArea = new(295, 142, 426, 202);
-	private const float BarLeft = 299, BarWidth = 419, BarTop = 364, BarBottom = 372;
 	private const double TurnSeconds = 0.5, EventSeconds = 1.0;
+	private static readonly int[] Speeds = [1, 2, 4, 8, 16];
+	// The longest the whole game should take at the speed chosen for it.
+	private const double PlaySeconds = 45;
 
 	private ReplayPlayback playback;
 	private ReplayPlayback.State state;
@@ -38,44 +43,44 @@ public partial class ReplayView : Control {
 	private readonly Queue<ReplayEvent> eventsToShow = new();
 
 	private Action onExit;
-
-	// At the end of the game the replay is one of its pages (see
-	// EndOfGame): a click on it (off its controls), Enter, Space or its Next
-	// button goes on to the next one.
-	private bool EndOfGamePage => onExit != null;
-	private Button next;
 	private ulong shownAt;
 	private const ulong InputGraceMsec = 300;
 
 	// What is read from the game when the replay opens.
 	private readonly Dictionary<string, Color> civColors = new();
 	private readonly Dictionary<string, Player> civs = new();
-	private int mapWidth, mapHeight;
-	private bool[,] water;
-	private Func<int, string> dateOfTurn = turn => turn.ToString();
-	private Func<int, int> rawDateOfTurn = turn => turn;
-	private bool victoryPoints;
+	private readonly Dictionary<string, int> civIndexes = new();
+	private readonly Dictionary<HistographReport.Measure, List<ReplayTimeline.Line>> lines = new();
+	private int mapWidth = 1, mapHeight = 1, landTiles = 1;
+	private float mapAspect = 2;
+	private bool[] land = [];
+	private readonly Dictionary<int, string> dates = new();
 
-	private TextureRect background;
-	private TextureRect map;
-	private Label dateLabel;
-	private Control bar;
-	private HistographGraph graph;
-	private OptionButton measures;
-	private CheckBox showLocation;
-	private VBoxContainer eventList;
-	private ScrollContainer eventScroll;
+	private bool built;
+	private Label title, outcome, date, turnCount;
+	private Panel mapPanel, sidePanel;
+	private ReplayMap map;
+	private ReplayTimeline timeline;
+	private ReplayStandings standings;
+	private ScrollContainer standingsScroll;
+	private Label eventsTitle;
+	private RichTextLabel eventList;
+	private HBoxContainer controls;
+	private ReplayButton play;
+	private OptionButton speed, measures;
+	private Button showLocation, next;
 	private PanelContainer eventBox;
 	private Label eventBoxText;
 	private Line2D eventLine;
 
 	public ReplayView() {
 		MouseFilter = MouseFilterEnum.Stop;
-		CustomMinimumSize = new Vector2(1024, 768);
 	}
 
 	public override void _Ready() {
+		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		AdvisorUtils.CreateUI(this, CreateUI);
+		Resized += LayOut;
 		VisibilityChanged += () => {
 			if (!IsVisibleInTree()) {
 				playing = false;
@@ -87,263 +92,362 @@ public partial class ReplayView : Control {
 	}
 
 	private void CreateUI() {
-		const string backgroundPath = "Art/Replay/replay_background.pcx";
-		if (Util.HasCiv3Media(backgroundPath)) {
-			background = new TextureRect { Texture = TextureLoader.LoadByPath(backgroundPath) };
-			AddChild(background);
-		} else {
-			// Without Civ3's art (standalone mode), a parchment in a frame,
-			// as the Hall of Fame has, for the dark ink of the labels and
-			// the Histograph.
-			AddChild(new ColorRect { Color = Color.Color8(196, 180, 140), Size = new Vector2(1024, 768), MouseFilter = MouseFilterEnum.Pass });
-			AddChild(new ColorRect { Color = Color.Color8(240, 226, 190), Position = new Vector2(140, 12), Size = new Vector2(744, 700), MouseFilter = MouseFilterEnum.Pass });
-		}
+		ColorRect page = new() { Color = EndGameStyle.Page, MouseFilter = MouseFilterEnum.Ignore };
+		page.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		AddChild(page);
 
-		Label title = AdvisorUtils.CreateLabel(this, "SUMMARY REPLAY", new Rect2(247, 21, 530, 26), 20);
-		title.HorizontalAlignment = HorizontalAlignment.Center;
+		title = EndGameStyle.MakeLabel("SUMMARY REPLAY", 22, EndGameStyle.Gold, bold: true);
+		AddChild(title);
+		outcome = EndGameStyle.MakeLabel("", 14, EndGameStyle.Quiet);
+		AddChild(outcome);
+		date = EndGameStyle.MakeLabel("", 22, EndGameStyle.Text, bold: true);
+		date.HorizontalAlignment = HorizontalAlignment.Right;
+		AddChild(date);
+		turnCount = EndGameStyle.MakeLabel("", 14, EndGameStyle.Quiet);
+		turnCount.HorizontalAlignment = HorizontalAlignment.Right;
+		AddChild(turnCount);
 
-		// "Current Date:" (labels.txt) and the date.
-		dateLabel = AdvisorUtils.CreateLabel(this, "", new Rect2(402, 104, 300, 20), 14);
-
-		AddChild(new ColorRect { Position = MapArea.Position, Size = MapArea.Size, Color = new Color(0, 0, 0), MouseFilter = MouseFilterEnum.Pass });
-		map = new TextureRect {
-			Position = MapArea.Position,
-			Size = MapArea.Size,
-			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-			TextureFilter = TextureFilterEnum.Nearest,
-		};
+		mapPanel = EndGameStyle.MakePanel();
+		mapPanel.AddThemeStyleboxOverride("panel", EndGameStyle.Box(Color.Color8(22, 48, 78), EndGameStyle.Edge));
+		AddChild(mapPanel);
+		map = new ReplayMap { Describe = DescribeTile };
 		AddChild(map);
 
-		bar = new Control { Position = new Vector2(BarLeft, BarTop - 4), Size = new Vector2(BarWidth, BarBottom - BarTop + 8) };
-		bar.Draw += DrawBar;
-		AddChild(bar);
+		timeline = new ReplayTimeline { TurnPicked = PickTurn, DateOf = DateOf };
+		AddChild(timeline);
 
-		// Civ3's buttons, left to right, by their place in replay_nav.pcx.
-		AddNavButton("Rewind", 295, 61, 0xc6, Rewind);
-		AddNavButton("Back One Turn", 384, 52, 1, BackOneTurn);
-		AddNavButton("Stop", 460, 43, 99, () => playing = false);
-		AddNavButton("Play", 516, 44, 0x36, Play);
-		AddNavButton("Forward One Turn", 602, 54, 0x8f, () => { playing = false; StepForward(); });
+		sidePanel = EndGameStyle.MakePanel();
+		AddChild(sidePanel);
+		standingsScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+		standings = new ReplayStandings { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		standingsScroll.AddChild(standings);
+		AddChild(standingsScroll);
+		eventsTitle = EndGameStyle.MakeLabel("Events", 13, EndGameStyle.Gold, bold: true);
+		AddChild(eventsTitle);
+		eventList = new RichTextLabel { ScrollFollowing = true, SelectionEnabled = false, FocusMode = FocusModeEnum.None };
+		eventList.AddThemeFontOverride("normal_font", EndGameStyle.Regular);
+		eventList.AddThemeFontSizeOverride("normal_font_size", 13);
+		eventList.AddThemeColorOverride("default_color", EndGameStyle.Text);
+		eventList.AddThemeConstantOverride("line_separation", 3);
+		eventList.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
+		AddChild(eventList);
 
-		AdvisorUtils.CreateLabel(this, "View Histograph by", new Rect2(241, 442, 145, 20), 13);
-		measures = new OptionButton { Position = new Vector2(386, 436), Size = new Vector2(100, 22) };
-		measures.AddThemeFontSizeOverride("font_size", 12);
-		measures.ItemSelected += _ => RedrawGraph();
-		AddChild(measures);
+		CreateControls();
 
-		showLocation = new CheckBox { Position = new Vector2(532, 436), Text = "Show event location" };
-		showLocation.AddThemeFontSizeOverride("font_size", 13);
-		AddChild(showLocation);
-
-		graph = new HistographGraph { Position = new Vector2(166, 468), Size = new Vector2(320, 208), MouseFilter = MouseFilterEnum.Pass };
-		AddChild(graph);
-
-		eventScroll = new ScrollContainer { Position = new Vector2(530, 468), Size = new Vector2(320, 208), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, MouseFilter = MouseFilterEnum.Pass };
-		eventList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		eventScroll.AddChild(eventList);
-		AddChild(eventScroll);
-
-		eventLine = new Line2D { Width = 2, DefaultColor = new Color(1, 1, 1), Visible = false };
+		eventLine = new Line2D { Width = 2, DefaultColor = EndGameStyle.Gold, Visible = false };
 		AddChild(eventLine);
-		eventBox = new PanelContainer { Visible = false, Size = new Vector2(340, 0) };
-		eventBoxText = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(340, 0) };
+		eventBox = new PanelContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+		eventBox.AddThemeStyleboxOverride("panel", EndGameStyle.Box(EndGameStyle.Page with { A = 0.94f }, EndGameStyle.Gold, 6, 10));
+		eventBoxText = EndGameStyle.MakeLabel("", 15, EndGameStyle.Text);
+		eventBoxText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		eventBoxText.CustomMinimumSize = new Vector2(EventBoxWidth - 22, 0);
 		eventBox.AddChild(eventBoxText);
 		AddChild(eventBox);
 
-		TextureButton exit = AdvisorUtils.CreateExitButton(this);
-		exit.Pressed += Leave;
-
-		// labels.txt's "Next", beside the close button.
-		next = PlainButton("Next  ▸", 12);
-		next.Position = new Vector2(820, 724);
-		next.Size = new Vector2(118, 30);
-		next.FocusMode = FocusModeEnum.None;
-		next.Visible = EndOfGamePage;
-		next.Pressed += Leave;
-		AddChild(next);
+		built = true;
+		LayOut();
 	}
 
-	private void Leave() => GetParent<GameViews>().Hide();
+	private void CreateControls() {
+		controls = new HBoxContainer();
+		controls.AddThemeConstantOverride("separation", 6);
+		AddChild(controls);
 
-	public override void _GuiInput(InputEvent @event) {
-		if (EndOfGamePage && @event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
-				&& Time.GetTicksMsec() - shownAt >= InputGraceMsec) {
-			AcceptEvent();
-			Leave();
+		void AddButton(ReplayButton button, Action pressed) {
+			button.Pressed += pressed;
+			controls.AddChild(button);
 		}
-	}
+		// labels.txt's names for them.
+		AddButton(new ReplayButton(ReplayButton.Sign.Rewind, "Rewind"), Rewind);
+		AddButton(new ReplayButton(ReplayButton.Sign.Back, "Back One Turn"), BackOneTurn);
+		play = new ReplayButton(ReplayButton.Sign.Play, "Play");
+		AddButton(play, PlayOrStop);
+		AddButton(new ReplayButton(ReplayButton.Sign.Forward, "Forward One Turn"), ForwardOneTurn);
 
-	public override void _Input(InputEvent @event) {
-		if (EndOfGamePage && IsVisibleInTree() && @event is InputEventKey { Pressed: true, Keycode: Key.Enter or Key.KpEnter or Key.Space }) {
-			GetViewport().SetInputAsHandled();
-			if (Time.GetTicksMsec() - shownAt >= InputGraceMsec) {
-				Leave();
+		speed = new OptionButton { TooltipText = "How fast the game is played back" };
+		foreach (int times in Speeds) {
+			speed.AddItem($"{times}×", times);
+		}
+		EndGameStyle.Dress(speed);
+		controls.AddChild(speed);
+
+		controls.AddChild(new Control { CustomMinimumSize = new Vector2(8, 0) });
+		controls.AddChild(EndGameStyle.MakeLabel("View Histograph by", 14, EndGameStyle.Quiet));
+		measures = new OptionButton();
+		measures.ItemSelected += _ => ShowLines();
+		EndGameStyle.Dress(measures);
+		controls.AddChild(measures);
+
+		controls.AddChild(new Control { CustomMinimumSize = new Vector2(8, 0) });
+		// A button that stays lit, as the theme's checkbox is made for light
+		// pages.
+		showLocation = new Button { Text = "Show event location", ToggleMode = true };
+		EndGameStyle.Dress(showLocation);
+		foreach (string look in new[] { "pressed", "hover_pressed" }) {
+			showLocation.AddThemeStyleboxOverride(look, EndGameStyle.Box(Color.Color8(122, 92, 38), EndGameStyle.Gold, 5, 6));
+		}
+		showLocation.Toggled += on => {
+			if (!on) {
+				eventsToShow.Clear();
+				HideEventBox();
 			}
-		}
-	}
-
-	// A dark button edged in gold, with light text, as the replay's buttons
-	// are without Civ3's art.
-	private static Button PlainButton(string label, int fontSize) {
-		Button plain = new() { Text = label, ClipText = true, TooltipText = label };
-		plain.AddThemeFontSizeOverride("font_size", fontSize);
-		StyleBoxFlat Box(Color fill) => new() {
-			BgColor = fill,
-			BorderColor = Color.Color8(170, 140, 70),
-			BorderWidthLeft = 1,
-			BorderWidthTop = 1,
-			BorderWidthRight = 1,
-			BorderWidthBottom = 1,
-			CornerRadiusTopLeft = 3,
-			CornerRadiusTopRight = 3,
-			CornerRadiusBottomLeft = 3,
-			CornerRadiusBottomRight = 3,
 		};
-		plain.AddThemeStyleboxOverride("normal", Box(Color.Color8(70, 55, 35)));
-		plain.AddThemeStyleboxOverride("hover", Box(Color.Color8(95, 75, 45)));
-		plain.AddThemeStyleboxOverride("pressed", Box(Color.Color8(50, 40, 25)));
-		plain.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
-		foreach (string color in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" }) {
-			plain.AddThemeColorOverride(color, Color.Color8(245, 232, 200));
-		}
-		return plain;
+		controls.AddChild(showLocation);
+
+		controls.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+		// labels.txt's "Next".
+		next = new Button { Text = "Next", CustomMinimumSize = new Vector2(110, 0) };
+		EndGameStyle.Dress(next, prominent: true);
+		next.Pressed += Leave;
+		controls.AddChild(next);
 	}
 
-	// A button of replay_nav.pcx, whose rows are its looks (UNVERIFIED which
-	// row is which; Civ3 FUN_00599d00 crops rows 1, 31 and 61), or a plain
-	// button with its labels.txt name without Civ3's art.
-	private void AddNavButton(string label, int x, int width, int artX, Action pressed) {
-		const string navPath = "Art/Replay/replay_nav.pcx";
-		BaseButton button;
-		if (Util.HasCiv3Media(navPath)) {
-			Texture2D art = TextureLoader.LoadByPath(navPath);
-			AtlasTexture Crop(int y) => new() { Atlas = art, Region = new Rect2(artX, y, width, 29) };
-			button = new TextureButton {
-				TextureNormal = Crop(1),
-				TextureHover = Crop(31),
-				TexturePressed = Crop(61),
-				TooltipText = label,
-			};
-		} else {
-			// Dark buttons edged in gold, with light text, on the parchment.
-			button = PlainButton(label, 10);
+	// Gives the map all the window has room for: the full width beside the
+	// standings, or if the window is too low for that, all the height the
+	// rest can spare. What's left over goes to the timeline.
+	private void LayOut() {
+		if (!built || Size.X < 1 || Size.Y < 1) {
+			return;
 		}
-		button.Position = new Vector2(x, 392);
-		button.Size = new Vector2(width, 29);
-		button.Pressed += pressed;
-		AddChild(button);
+		const float margin = 14, header = 56, controlsHeight = 36, leastTimeline = 130, mostTimeline = 260;
+		float side = Mathf.Clamp(Size.X * 0.21f, 250, 400);
+		float left = Size.X - side - 3 * margin;
+		float room = Size.Y - header - controlsHeight - 3 * margin;
+		float mapHeightAtMost = Math.Max(1, room - leastTimeline);
+		float width = Math.Min(left, mapHeightAtMost * mapAspect);
+		float height = width / mapAspect;
+		float timelineHeight = Mathf.Clamp(room - height, leastTimeline, mostTimeline);
+		float panelHeight = Math.Max(1, room - timelineHeight);
+
+		void Place(Control control, float x, float y, float w, float h) {
+			control.Position = new Vector2(x, y);
+			control.Size = new Vector2(w, h);
+		}
+		Place(title, margin, 6, left / 2, 26);
+		Place(outcome, margin, 31, left / 2, 20);
+		Place(date, margin + left / 2, 6, left / 2, 26);
+		Place(turnCount, margin + left / 2, 31, left / 2, 20);
+		Place(mapPanel, margin, header, left, panelHeight);
+		Place(map, Mathf.Round(margin + (left - width) / 2), Mathf.Round(header + (panelHeight - height) / 2), Mathf.Round(width), Mathf.Round(height));
+		Place(timeline, margin, header + panelHeight + margin, left, timelineHeight);
+		Place(controls, margin, Size.Y - margin - controlsHeight, Size.X - 2 * margin, controlsHeight);
+
+		float sideX = 2 * margin + left, sideHeight = panelHeight + margin + timelineHeight;
+		Place(sidePanel, sideX, header, side, sideHeight);
+		float standingsHeight = Math.Min(standings.CustomMinimumSize.Y + 4, sideHeight * 0.5f);
+		Place(standingsScroll, sideX + 8, header + 8, side - 16, standingsHeight);
+		Place(eventsTitle, sideX + 12, header + 8 + standingsHeight + 4, side - 24, 22);
+		float eventsTop = 8 + standingsHeight + 28;
+		Place(eventList, sideX + 12, header + eventsTop, side - 20, Math.Max(1, sideHeight - eventsTop - 8));
+		HideEventBox();
+	}
+
+	private void Leave() => Hide();
+
+	// Every key is the replay's while it's up, so none reach the game
+	// underneath. Space plays and stops rather than going on, as this page
+	// has something to play.
+	public override void _Input(InputEvent @event) {
+		if (!IsVisibleInTree() || @event is not InputEventKey { Pressed: true } key) {
+			return;
+		}
+		GetViewport().SetInputAsHandled();
+		if (Time.GetTicksMsec() - shownAt < InputGraceMsec) {
+			return;
+		}
+		switch (key.Keycode) {
+			case Key.Enter or Key.KpEnter or Key.Escape when !key.Echo:
+				Leave();
+				break;
+			case Key.Space when !key.Echo:
+				PlayOrStop();
+				break;
+			case Key.Left:
+				BackOneTurn();
+				break;
+			case Key.Right:
+				ForwardOneTurn();
+				break;
+			case Key.Home:
+				Rewind();
+				break;
+			case Key.End:
+				if (playback != null) {
+					PickTurn(playback.lastTurn);
+				}
+				break;
+		}
 	}
 
 	// Opens the replay of the game; onExit runs once it is closed.
 	public void ShowView(Action onExit) {
 		this.onExit = onExit;
 		shownAt = Time.GetTicksMsec();
-		if (next != null) {
-			next.Visible = EndOfGamePage;
-		}
 		Show();
-		if (map == null) {
+		if (!built) {
 			return;
 		}
 		EngineStorage.ReadGameData(ReadGame);
-		Rewind();
+		LayOut();
+		ShowLines();
+		int turns = playback.lastTurn - playback.firstTurn + 1;
+		int suits = Array.FindIndex(Speeds, s => turns * TurnSeconds / s <= PlaySeconds);
+		speed.Select(suits < 0 ? Speeds.Length - 1 : suits);
+		GoTo(playback.firstTurn - 1);
+		PlayOrStop();
 	}
 
 	private void ReadGame(GameData gameData) {
 		playback = new ReplayPlayback(gameData.gameHistory, gameData.turn);
 		civColors.Clear();
 		civs.Clear();
+		civIndexes.Clear();
+		List<Rgb> colors = new();
 		foreach (Player p in gameData.players) {
 			string key = GameHistory.KeyOf(p);
+			Color color = TextureLoader.LoadColor(p.GetPlayerColor());
 			civs[key] = p;
-			civColors[key] = TextureLoader.LoadColor(p.GetPlayerColor());
+			civColors[key] = color;
+			civIndexes[key] = colors.Count;
+			colors.Add(new Rgb((byte)color.R8, (byte)color.G8, (byte)color.B8));
 		}
+		outcome.Text = gameData.winner == null ? "" : $"Won by the {AdvisorUtils.CivName(gameData.winner)}";
+
 		mapWidth = gameData.map.numTilesWide;
 		mapHeight = gameData.map.numTilesTall;
-		water = new bool[mapWidth, mapHeight];
+		land = new bool[mapWidth * mapHeight];
+		landTiles = 0;
 		foreach (Tile t in gameData.map.tiles) {
-			if (t.XCoordinate >= 0 && t.XCoordinate < mapWidth && t.YCoordinate >= 0 && t.YCoordinate < mapHeight) {
-				water[t.XCoordinate, t.YCoordinate] = t.baseTerrainType?.IsWater ?? false;
+			if (t.baseTerrainType?.IsWater == false && InMap(t.XCoordinate, t.YCoordinate)) {
+				land[t.YCoordinate * mapWidth + t.XCoordinate] = true;
+				++landTiles;
 			}
 		}
+		landTiles = Math.Max(1, landTiles);
+		ReplayMapRenderer renderer = new(gameData.map);
+		mapAspect = renderer.Aspect;
+		map.SetWorld(renderer, mapWidth, colors);
+
+		dates.Clear();
+		// The turn of each date, to place the Histograph's points, which are
+		// kept by date.
+		Dictionary<int, int> turnOfDate = new();
 		TimeOptions time = gameData.timeOptions;
-		Dictionary<int, string> dates = new();
 		for (int turn = playback.firstTurn; turn <= playback.lastTurn; ++turn) {
 			dates[turn] = time.GetDisplayTime(turn);
+			turnOfDate.TryAdd(time.GetRawNumber(turn), turn);
 		}
-		dateOfTurn = turn => dates.TryGetValue(turn, out string d) ? d : turn.ToString();
-		Dictionary<int, int> raw = new();
-		for (int turn = playback.firstTurn; turn <= playback.lastTurn; ++turn) {
-			raw[turn] = time.GetRawNumber(turn);
-		}
-		rawDateOfTurn = turn => raw.TryGetValue(turn, out int r) ? r : int.MaxValue;
-		victoryPoints = gameData.victoryConditions?.VictoryLocations == true;
 
+		lines.Clear();
 		measures.Clear();
-		measures.AddItem("Power", (int)HistographReport.Measure.Power);
-		measures.AddItem("Score", (int)HistographReport.Measure.Score);
-		measures.AddItem("Culture", (int)HistographReport.Measure.Culture);
-		if (victoryPoints) {
-			measures.AddItem("Victory Points", (int)HistographReport.Measure.VictoryPoints);
+		void AddMeasure(string label, HistographReport.Measure measure) {
+			measures.AddItem(label, (int)measure);
+			lines[measure] = HistographReport.AllSeries(gameData, measure, int.MaxValue)
+				.Select(s => new ReplayTimeline.Line(
+					civColors.GetValueOrDefault(GameHistory.KeyOf(s.player), Colors.White),
+					s.points.Where(p => turnOfDate.ContainsKey(p.date)).Select(p => (turnOfDate[p.date], p.value)).ToList()))
+				.ToList();
+		}
+		AddMeasure("Power", HistographReport.Measure.Power);
+		AddMeasure("Score", HistographReport.Measure.Score);
+		AddMeasure("Culture", HistographReport.Measure.Culture);
+		if (gameData.victoryConditions?.VictoryLocations == true) {
+			AddMeasure("Victory Points", HistographReport.Measure.VictoryPoints);
 		}
 		measures.Select(0);
+		standings.SetRows(StandingsOf(new ReplayPlayback.State()));
+	}
+
+	private bool InMap(int x, int y) => x >= 0 && x < mapWidth && y >= 0 && y < mapHeight;
+
+	private string DateOf(int turn) => dates.TryGetValue(turn, out string d) ? d : turn.ToString();
+
+	private void ShowLines() {
+		if (playback != null && lines.TryGetValue((HistographReport.Measure)measures.GetSelectedId(), out List<ReplayTimeline.Line> shown)) {
+			timeline.SetLines(shown, playback.firstTurn, playback.lastTurn);
+		}
 	}
 
 	private void Rewind() {
-		playing = false;
-		if (playback == null) {
-			return;
-		}
-		GoTo(playback.firstTurn - 1);
-	}
-
-	private void Play() {
-		if (playback == null) {
-			return;
-		}
-		if (shownTurn >= playback.lastTurn) {
+		if (playback != null) {
+			SetPlaying(false);
 			GoTo(playback.firstTurn - 1);
 		}
-		playing = true;
-		sinceStep = TurnSeconds;
+	}
+
+	private void SetPlaying(bool on) {
+		playing = on;
+		sinceStep = 0;
+		play.Show(on ? ReplayButton.Sign.Stop : ReplayButton.Sign.Play, on ? "Stop" : "Play");
+	}
+
+	private void PlayOrStop() {
+		if (playback == null) {
+			return;
+		}
+		if (!playing && shownTurn >= playback.lastTurn) {
+			GoTo(playback.firstTurn - 1);
+		}
+		SetPlaying(!playing);
 	}
 
 	private void BackOneTurn() {
-		playing = false;
-		if (playback != null && shownTurn >= playback.firstTurn) {
-			GoTo(shownTurn - 1);
+		if (playback != null) {
+			SetPlaying(false);
+			GoTo(Math.Max(playback.firstTurn - 1, shownTurn - 1));
 		}
 	}
 
-	// Plays the next turn's events.
-	private void StepForward() {
-		if (playback == null || shownTurn >= playback.lastTurn) {
-			playing = false;
-			return;
+	private void ForwardOneTurn() {
+		if (playback != null) {
+			SetPlaying(false);
+			PlayOn(1);
 		}
-		int turn = shownTurn + 1;
-		List<ReplayEvent> events = playback.EventsOf(turn).ToList();
-		foreach (ReplayEvent e in events) {
-			if (ReplayPlayback.IsListed(e.Type)) {
+	}
+
+	// A turn picked on the timeline. Playing goes on from there.
+	private void PickTurn(int turn) {
+		if (playback != null && turn != shownTurn) {
+			GoTo(turn);
+		}
+	}
+
+	// Plays the events of the next turns.
+	private void PlayOn(int turns) {
+		int turn = Math.Min(shownTurn + turns, playback.lastTurn);
+		if (turn > shownTurn) {
+			shownTurn = turn;
+			foreach (ReplayEvent e in playback.Advance(state, turn)) {
+				if (!ReplayPlayback.IsListed(e.Type)) {
+					continue;
+				}
 				AddEventLine(e);
+				map.AddRing(e.X, e.Y, RingColor(e));
 				if (showLocation.ButtonPressed) {
 					eventsToShow.Enqueue(e);
 				}
 			}
+			Redraw();
 		}
-		shownTurn = turn;
-		state = playback.StateAt(turn);
-		Redraw();
+		if (shownTurn >= playback.lastTurn) {
+			SetPlaying(false);
+		}
 	}
+
+	private Color RingColor(ReplayEvent e) => e.Type switch {
+		ReplayEventType.CityDestroyed or ReplayEventType.CityDestroyedOwnerKeepsTile or ReplayEventType.KingKilled => Color.Color8(255, 90, 70),
+		ReplayEventType.CityFounded or ReplayEventType.CityCaptured => (e.Civ == null ? Colors.White : civColors.GetValueOrDefault(e.Civ, Colors.White)).Lightened(0.35f),
+		_ => Color.Color8(255, 214, 110),
+	};
 
 	// Shows the world after the given turn, without playing it.
 	private void GoTo(int turn) {
 		eventsToShow.Clear();
 		HideEventBox();
+		map.ClearRings();
 		shownTurn = turn;
 		state = playback.StateAt(turn);
-		AdvisorUtils.ClearList(eventList);
+		eventList.Clear();
 		foreach (ReplayEvent e in state.listed) {
 			AddEventLine(e);
 		}
@@ -351,7 +455,7 @@ public partial class ReplayView : Control {
 	}
 
 	public override void _Process(double delta) {
-		if (!IsVisibleInTree() || playback == null) {
+		if (!IsVisibleInTree() || playback == null || state == null) {
 			return;
 		}
 		if (eventBoxLeft > 0) {
@@ -369,87 +473,76 @@ public partial class ReplayView : Control {
 			return;
 		}
 		sinceStep += delta;
-		if (sinceStep >= TurnSeconds) {
-			sinceStep = 0;
-			StepForward();
+		double turnSeconds = TurnSeconds / Math.Max(1, speed.GetSelectedId());
+		if (sinceStep >= turnSeconds) {
+			int turns = (int)(sinceStep / turnSeconds);
+			sinceStep -= turns * turnSeconds;
+			// One at a time with the events shown, so none is passed over; and
+			// no great leap after a moment the game was held up.
+			PlayOn(showLocation.ButtonPressed ? 1 : Math.Min(turns, 4));
 		}
 	}
 
 	private void Redraw() {
 		int turn = Math.Max(shownTurn, playback.firstTurn);
-		dateLabel.Text = $"Current Date: {dateOfTurn(turn)}";
-		map.Texture = ImageTexture.CreateFromImage(DrawMap());
-		bar.QueueRedraw();
-		RedrawGraph();
-	}
+		date.Text = $"Current Date: {DateOf(turn)}";
+		turnCount.Text = $"Turn {turn} of {playback.lastTurn}";
+		timeline.ShowTurn(shownTurn);
+		standings.SetRows(StandingsOf(state));
 
-	private void DrawBar() {
-		int span = Math.Max(1, playback?.lastTurn - playback?.firstTurn ?? 1);
-		int done = playback == null ? 0 : Math.Clamp(shownTurn - playback.firstTurn, 0, span);
-		bar.DrawRect(new Rect2(0, 4, BarWidth, BarBottom - BarTop), new Color(0, 0, 0, 0.4f));
-		bar.DrawRect(new Rect2(0, 4, BarWidth * done / span, BarBottom - BarTop), new Color(0.85f, 0.75f, 0.35f));
-	}
-
-	// The world at the shown turn: water and land, each tile its owner's
-	// color, and the cities. Civ3's map coordinates are a diamond grid, in
-	// which a row holds every other column, so each tile fills two pixels.
-	private Image DrawMap() {
-		int w = Math.Max(1, mapWidth), h = Math.Max(1, mapHeight);
-		Image image = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
-		Color sea = new(0.1f, 0.18f, 0.35f), land = new(0.35f, 0.3f, 0.2f);
-		for (int y = 0; y < mapHeight; ++y) {
-			for (int x = 0; x < mapWidth; ++x) {
-				int tileX = (x + y) % 2 == 0 ? x : x - 1;
-				if (tileX < 0) {
-					tileX = x + 1 < mapWidth ? x + 1 : x;
-				}
-				bool isWater = water[Math.Clamp(tileX, 0, mapWidth - 1), y];
-				Color color = isWater ? sea : land;
-				if (state != null && state.owners.TryGetValue((tileX, y), out string owner) && civColors.TryGetValue(owner, out Color civ)) {
-					color = isWater ? civ.Darkened(0.5f) : civ;
-				}
-				image.SetPixel(x, y, color);
+		int[] owners = new int[mapWidth * mapHeight];
+		Array.Fill(owners, -1);
+		foreach (((int x, int y), string owner) in state.owners) {
+			if (InMap(x, y) && civIndexes.TryGetValue(owner, out int index)) {
+				owners[y * mapWidth + x] = index;
 			}
 		}
-		if (state != null) {
-			foreach ((int x, int y) in state.cities.Keys) {
-				for (int dx = 0; dx < 2; ++dx) {
-					if (x + dx >= 0 && x + dx < w && y >= 0 && y < h) {
-						image.SetPixel(x + dx, y, new Color(1, 1, 1));
-					}
-				}
-			}
-		}
-		// A row of the diamond grid is half a tile tall and a column half a
-		// tile wide, a tile being twice as wide as it is tall: twice as wide
-		// keeps the map's shape.
-		image.Resize(w * 2, h, Image.Interpolation.Nearest);
-		return image;
+		List<ReplayMap.City> cities = state.cities.Select(c => new ReplayMap.City(c.Key.x, c.Key.y, c.Value,
+			state.owners.TryGetValue(c.Key, out string owner) ? civColors.GetValueOrDefault(owner, Colors.White) : Colors.White)).ToList();
+		map.ShowTurn(owners, cities);
 	}
 
-	private void RedrawGraph() {
-		if (playback == null || measures.ItemCount == 0) {
-			return;
+	private IEnumerable<ReplayStandings.Row> StandingsOf(ReplayPlayback.State at) {
+		Dictionary<string, (int tiles, int land)> held = new();
+		foreach (((int x, int y), string owner) in at.owners) {
+			(int tiles, int onLand) = held.GetValueOrDefault(owner);
+			held[owner] = (tiles + 1, onLand + (InMap(x, y) && land[y * mapWidth + x] ? 1 : 0));
 		}
-		HistographReport.Measure measure = (HistographReport.Measure)measures.GetSelectedId();
-		int upTo = shownTurn < playback.firstTurn ? int.MinValue : rawDateOfTurn(shownTurn);
-		EngineStorage.ReadGameData(gameData => {
-			List<HistographSeries> all = HistographReport.AllSeries(gameData, measure, int.MaxValue);
-			List<HistographSeries> sofar = HistographReport.AllSeries(gameData, measure, upTo);
-			int lastIndex = Math.Max(1, all.Select(s => s.points.Count).DefaultIfEmpty(0).Max() - 1);
-			graph.fixedTurns = (0, lastIndex);
-			List<(Color, List<HistographPoint>)> lines = sofar
-				.Select(s => (civColors.GetValueOrDefault(GameHistory.KeyOf(s.player), Colors.White), s.points))
-				.ToList();
-			graph.SetLines(lines, HistographReport.MaxValue(all), false, null);
+		Dictionary<string, int> cities = new();
+		foreach ((int x, int y) in at.cities.Keys) {
+			if (at.owners.TryGetValue((x, y), out string owner)) {
+				cities[owner] = cities.GetValueOrDefault(owner) + 1;
+			}
+		}
+		return civs.Where(c => !c.Value.IsIndependent).Select(c => {
+			(int tiles, int onLand) = held.GetValueOrDefault(c.Key);
+			return new ReplayStandings.Row(AdvisorUtils.CivTitle(c.Value), civColors[c.Key], cities.GetValueOrDefault(c.Key), tiles,
+				(float)onLand / landTiles);
 		});
 	}
 
+	// A line of the list, with a patch of the civ's color before it. The
+	// newest is at the bottom, kept in view.
 	private void AddEventLine(ReplayEvent e) {
-		Label line = AdvisorUtils.MakeWrappedLabel(Describe(e), 12, 300);
-		eventList.AddChild(line);
-		// Newest at the bottom, kept in view.
-		Callable.From(() => eventScroll.ScrollVertical = (int)eventScroll.GetVScrollBar().MaxValue).CallDeferred();
+		if (e.Civ != null && civColors.TryGetValue(e.Civ, out Color color)) {
+			eventList.PushBgcolor(color);
+			eventList.AddText("\u00a0\u00a0");
+			eventList.Pop();
+			eventList.AddText("\u00a0\u00a0");
+		}
+		eventList.AddText(Describe(e) + "\n");
+	}
+
+	// The city or the owner of a tile, for the map's tooltip.
+	private string DescribeTile(int x, int y) {
+		if (state == null) {
+			return null;
+		}
+		string owner = state.owners.TryGetValue((x, y), out string key) && civs.TryGetValue(key, out Player civ) ? AdvisorUtils.CivTitle(civ) : null;
+		if (!state.cities.TryGetValue((x, y), out string city)) {
+			return owner;
+		}
+		return owner == null ? city : $"{city} ({owner})";
 	}
 
 	private string CivNoun(string key) => key != null && civs.TryGetValue(key, out Player p) ? AdvisorUtils.CivName(p) : "";
@@ -458,7 +551,7 @@ public partial class ReplayView : Control {
 	// The event's line of the list, in the wording of Civ3's labels.txt
 	// that Civ3 FUN_0059be00 picks for it.
 	private string Describe(ReplayEvent e) {
-		string date = dateOfTurn(e.Turn);
+		string date = DateOf(e.Turn);
 		string text = e.Text ?? "";
 		return e.Type switch {
 			ReplayEventType.CityFounded => $"{text} founded in {date}",
@@ -477,27 +570,18 @@ public partial class ReplayView : Control {
 		};
 	}
 
-	// The map pixel, in this screen, of a tile.
-	private Vector2 PointOf(int x, int y) {
-		if (map?.Texture == null) {
-			return MapArea.GetCenter();
-		}
-		Vector2 tex = map.Texture.GetSize();
-		float scale = Math.Min(MapArea.Size.X / tex.X, MapArea.Size.Y / tex.Y);
-		Vector2 offset = MapArea.Position + (MapArea.Size - tex * scale) / 2;
-		return offset + new Vector2((x + 1) * 2, y + 0.5f) * scale;
-	}
+	private const float EventBoxWidth = 320;
 
-	// The event's box (script.txt's REPLAY_WIN, "$String0."), placed as
-	// Civ3 FUN_0059ba30 places it: at the left for an event in the left part
-	// of the map (less than 176 pixels in), otherwise at the right, with a
-	// line from the box to the event's place.
+	// The event's box (script.txt's REPLAY_WIN, "$String0."), in the upper
+	// corner of the map on the side away from the event, with a line from it
+	// to the event's place.
 	private void ShowEventBox(ReplayEvent e) {
 		eventBoxText.Text = Describe(e) + ".";
-		Vector2 at = PointOf(e.X, e.Y);
-		bool left = at.X - MapArea.Position.X < 176;
-		eventBox.Position = left ? new Vector2(10, 30) : new Vector2(665, 30);
-		eventLine.Points = [left ? new Vector2(80, 80) : new Vector2(735, 80), at];
+		Vector2 at = map.Position + map.PointOf(e.X, e.Y);
+		bool onLeft = at.X > map.Position.X + map.Size.X / 2;
+		eventBox.Size = new Vector2(EventBoxWidth, 0);
+		eventBox.Position = new Vector2(onLeft ? mapPanel.Position.X + 12 : mapPanel.Position.X + mapPanel.Size.X - EventBoxWidth - 12, mapPanel.Position.Y + 12);
+		eventLine.Points = [eventBox.Position + new Vector2(onLeft ? EventBoxWidth : 0, 20), at];
 		eventBox.Visible = true;
 		eventLine.Visible = true;
 		eventBoxLeft = EventSeconds;
@@ -508,6 +592,55 @@ public partial class ReplayView : Control {
 		if (eventBox != null) {
 			eventBox.Visible = false;
 			eventLine.Visible = false;
+		}
+	}
+}
+
+// A button of the replay's, with its sign drawn on it.
+public partial class ReplayButton : Button {
+	public enum Sign { Rewind, Back, Play, Stop, Forward }
+
+	private Sign sign;
+
+	public ReplayButton() { }
+
+	public ReplayButton(Sign sign, string name) {
+		CustomMinimumSize = new Vector2(44, 36);
+		EndGameStyle.Dress(this);
+		Show(sign, name);
+	}
+
+	public void Show(Sign sign, string name) {
+		this.sign = sign;
+		TooltipText = name;
+		QueueRedraw();
+	}
+
+	public override void _Draw() {
+		Vector2 c = Size / 2;
+		Color ink = EndGameStyle.Text;
+		void Triangle(float x, float width) => DrawColoredPolygon([c + new Vector2(x, -7), c + new Vector2(x + width, 0), c + new Vector2(x, 7)], ink);
+		void Bar(float x) => DrawRect(new Rect2(c + new Vector2(x, -7), new Vector2(3, 14)), ink);
+		switch (sign) {
+			case Sign.Rewind:
+				Bar(-10);
+				Triangle(1, -8);
+				Triangle(9, -8);
+				break;
+			case Sign.Back:
+				Triangle(3, -10);
+				Bar(5);
+				break;
+			case Sign.Play:
+				Triangle(-5, 12);
+				break;
+			case Sign.Stop:
+				DrawRect(new Rect2(c - new Vector2(6, 6), new Vector2(12, 12)), ink);
+				break;
+			case Sign.Forward:
+				Bar(-8);
+				Triangle(-3, 10);
+				break;
 		}
 	}
 }

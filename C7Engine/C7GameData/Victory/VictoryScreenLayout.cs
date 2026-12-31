@@ -151,7 +151,7 @@ public static class VictoryScreenLayout {
 		return keys;
 	}
 
-	// The style a head's frame is drawn in on our own (Modern graphics)
+	// The style a head's frame is drawn in on our own
 	// screen, for its face's mood: our portraits have one face, so the
 	// frame shows the mood. Glory for the winners (happy and gloating),
 	// love for the kisses and hearts, anger for the sore losers, and hurt

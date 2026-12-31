@@ -1,11 +1,11 @@
 # ArtGen: the remade ("modern") map art
 
-These scripts draw the art for the **Graphics Overhaul** setting (Main Menu →
-Settings → Graphics). The art is drawn with code (procedural textures,
-lighting, and a small software 3D renderer for units and cities) and written
-to `C7/ModernArt/`, laid out like the game's media folders. With the setting
-on, the game uses a remade file wherever one exists and falls back to the
-original Civ3 art everywhere else. See `C7/Textures/ModernGraphics.cs`.
+These scripts draw the game's remade art (the "Graphics Overhaul"). The art is
+drawn with code (procedural textures, lighting, and a small software 3D
+renderer for units and cities) and written to `C7/ModernArt/`, laid out like
+the game's media folders. The game uses a remade file wherever one exists and
+falls back to the original Civ3 art everywhere else. See
+`C7/Textures/ModernGraphics.cs`.
 
 Build everything: `python ArtGen/build_all.py`. Each area can also be built on
 its own: `python ArtGen/<area>/build.py`.
@@ -33,13 +33,11 @@ style: the Wonders of the World screen's background and box
 (`Art/Advisors/wonders_background.png`, `wondersBOX.png`), and the city
 screen's icons, draft button and governor button (`Art/city screen/CityIcons.png`,
 `draftButton.png`, `govern.png`). Like the map art they keep Civ3's layout at
-twice the size, so they're used with the Modern graphics option, and in
-standalone mode for whatever the asset pack lacks. It also draws the
+twice the size, so they're used like the map art. It also draws the
 end-of-game screen (`screens/victory.py`, into `Art/VictoryScreen/`): a
 background for each kind of ending with niches where Civ3 puts the heads,
 the speech bubble, and our own frames, heart badge, close and Next buttons
-for the remade portraits, which that screen uses with Modern graphics on and
-always in standalone mode. See its `build.py`.
+for the remade portraits, which that screen uses. See its `build.py`.
 
 ## The contract with the game
 
@@ -84,7 +82,7 @@ always in standalone mode. See its `build.py`.
   of each flic) in place of its `.INI` and `.flc` files, and shows
   `<unit>_32.png` (64x64, `ArtGen/units/thumbnails.py`) in place of its spot
   in `units_32.pcx`. In standalone mode everything under `Art/Units` comes
-  from here whatever the Graphics Overhaul setting.
+  from here.
 * **Don't remake** `Territory.pcx` (borders are recolored by exact color),
   `FogOfWar.pcx`, or interface art other than the screens' above.
 * **Deterministic.** Fixed random seeds, so a rebuild gives the same art.

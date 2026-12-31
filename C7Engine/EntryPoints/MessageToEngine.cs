@@ -35,6 +35,12 @@ namespace C7Engine {
 		public virtual bool IsGameAction => !IsLocal;
 
 		public void send() {
+			// Someone watching the AIs play looks at every civilization's
+			// screens, but gives none of them orders.
+			if (IsGameAction && EngineStorage.gameData?.observerMode == true) {
+				log.Debug("Ignoring {Message}: the game is only being watched", GetType().Name);
+				return;
+			}
 			playerID ??= EngineStorage.uiControllerID;
 			EngineStorage.SendToEngine(this);
 		}

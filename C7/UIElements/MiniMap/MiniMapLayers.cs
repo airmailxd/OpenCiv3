@@ -144,7 +144,7 @@ public class FogOfWarMiniLayer : MiniMapLayer {
 	private TileKnowledge _tileKnowledge;
 
 	public override void Configure(GameData gD) {
-		_observerMode = gD.observerMode;
+		_observerMode = gD.ShowsEverything;
 		_tileKnowledge = gD.GetUIControllerPlayer().tileKnowledge;
 	}
 

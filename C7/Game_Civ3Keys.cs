@@ -19,7 +19,7 @@ public partial class Game {
 		}
 		bool shift = key.ShiftPressed;
 		bool ctrl = key.IsCommandOrControlPressed();
-		bool playerTurn = CurrentState == GameState.PlayerTurn;
+		bool playerTurn = CurrentState == GameState.PlayerTurn && !WatchingAiGame;
 		bool unitSelected = playerTurn && MapUnit.IsMapUnitValid(CurrentlySelectedUnit) && CurrentlySelectedUnit.owner == controller;
 
 		switch (key.Keycode) {

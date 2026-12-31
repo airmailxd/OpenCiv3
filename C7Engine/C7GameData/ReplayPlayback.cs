@@ -34,18 +34,25 @@ namespace C7GameData {
 			public readonly Dictionary<(int x, int y), string> cities = new();
 			// The listed events so far, oldest first.
 			public readonly List<ReplayEvent> listed = new();
+			// How many of the replay's events it has seen.
+			internal int applied;
 		}
 
 		// The world after every event of the turns up to and including turn.
 		public State StateAt(int turn) {
 			State state = new();
-			foreach (ReplayEvent e in events) {
-				if (e.Turn > turn) {
-					break;
-				}
-				Apply(state, e);
-			}
+			Advance(state, turn);
 			return state;
+		}
+
+		// Plays the state on to after every event of the turns up to and
+		// including turn, and returns the events played.
+		public IReadOnlyList<ReplayEvent> Advance(State state, int turn) {
+			int from = state.applied;
+			while (state.applied < events.Count && events[state.applied].Turn <= turn) {
+				Apply(state, events[state.applied++]);
+			}
+			return events.GetRange(from, state.applied - from);
 		}
 
 		// The events of just the one turn.

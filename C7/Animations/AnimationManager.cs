@@ -167,7 +167,7 @@ public partial class AnimationManager {
 		return SheetOf(OwnMetadata(artName).GetFlic(OwnFlicName(artName, action)));
 	}
 
-	// With Civ3's art and the graphics overhaul on, the header values of a
+	// With Civ3's art, the header values of a
 	// unit flic's remade sheet, or null if it hasn't one: the remade frames
 	// are padded to one size for all of a unit's actions, so their size and
 	// place on the canvas are the remade art's metadata's, not those of
@@ -525,7 +525,7 @@ public partial class AnimationManager {
 	}
 
 	// The base and tint textures of a frame of a flic, remade ones if the
-	// graphics overhaul is on and the flic has been remade.
+	// flic has been remade.
 	private static (ImageTexture, ImageTexture) LoadFrame(string path, Flic flic, int row, int col) {
 		(ImageTexture modernBase, ImageTexture modernTint) = ModernGraphics.LoadFlicFrame(path, flic, row, col);
 		if (modernBase != null) {

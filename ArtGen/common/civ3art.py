@@ -1,7 +1,7 @@
 """Shared helpers for the ArtGen scripts, which draw the remade ("modern") map art.
 
 Reads the original Civ3 art for reference and writes the remade art into
-C7/ModernArt, where the game's Graphics Overhaul setting picks it up. See
+C7/ModernArt, where the game picks it up. See
 ArtGen/README.md for the rules every piece of remade art follows.
 """
 import os

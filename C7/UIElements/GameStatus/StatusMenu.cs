@@ -39,7 +39,11 @@ public partial class StatusMenu : Control {
 
 	public override void _Process(double delta) {
 		GameData gD = EngineStorage.gameData;
-		if (gD == null || gD.observerMode) {
+		if (gD == null) {
+			return;
+		}
+		if (gD.observerMode) {
+			ShowOnlyReports();
 			return;
 		}
 
@@ -47,6 +51,7 @@ public partial class StatusMenu : Control {
 			shownGameData = gD;
 			shownControllerId = EngineStorage.uiControllerID;
 			shownPlayer = gD.GetUIControllerPlayer();
+			buttonsSet = false;
 		}
 
 		// Only show the diplomacy button if we have civs to talk to.
@@ -85,6 +90,24 @@ public partial class StatusMenu : Control {
 		} else {
 			openPalaceScreen.HideButton();
 		}
+	}
+
+	// Someone watching the game has no one to talk to or spy on, nor a palace
+	// to build. The buttons are set again once they play.
+	private void ShowOnlyReports() {
+		if (shownPlayer == null && buttonsSet) {
+			return;
+		}
+		shownPlayer = null;
+		buttonsSet = true;
+		diplomacyShown = false;
+		palaceShown = false;
+		openVictoryStatus.ShowButton();
+		openSpaceship.ShowButton();
+		openStatistics.ShowButton();
+		openDiplomacy.HideButton();
+		openEspionage.HideButton();
+		openPalaceScreen.HideButton();
 	}
 
 	// Does nothing while the diplomacy button is hidden, so that its

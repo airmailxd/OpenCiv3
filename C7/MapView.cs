@@ -775,7 +775,7 @@ public partial class LooseView : Node2D {
 		drawRegion = onlyOnScreen ? visRegion : mapView.drawnRegion;
 
 		observerMode = mapView.ShowsWholeMap(gD);
-		uiPlayer = gD.observerMode ? null : gD.GetUIControllerPlayer();
+		uiPlayer = gD.ShowsEverything ? null : gD.GetUIControllerPlayer();
 		tileKnowledge = observerMode ? null : uiPlayer?.tileKnowledge;
 
 		long start = Stopwatch.GetTimestamp();
@@ -978,7 +978,7 @@ public partial class MapView : Node2D {
 
 	// Whether every tile is drawn as known: in observer mode, or while the whole map is revealed.
 	public bool ShowsWholeMap(GameData gD) {
-		return gD.observerMode || revealWholeMap;
+		return gD.ShowsEverything || revealWholeMap;
 	}
 
 	const float MIN_SCALE = 0.1f;
@@ -1607,7 +1607,7 @@ public partial class MapView : Node2D {
 		// Returns whether something the views show in the region may have changed since the last call.
 		public bool Check(GameData gD, MapView mapView, VisibleRegion region) {
 			bool wholeMap = mapView.ShowsWholeMap(gD);
-			Player player = gD.observerMode ? null : gD.GetUIControllerPlayer();
+			Player player = gD.ShowsEverything ? null : gD.GetUIControllerPlayer();
 			TileKnowledge knowledge = player?.tileKnowledge;
 			int knownTiles = knowledge?.knownTiles.Count ?? 0;
 			int knownTechs = player?.knownTechs.Count ?? 0;

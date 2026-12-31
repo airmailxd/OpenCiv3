@@ -481,7 +481,7 @@ public partial class Util {
 	// Like LoadWAVFromDisk, but the path is a relative path, not the result of
 	// calling Civ3MediaPath.
 	//
-	// The result may be null if modern graphics are active, as we do not yet
+	// The result may be null in standalone mode, as we do not yet
 	// have sound replacements.
 	public static AudioStreamWav? LoadCiv3WAVFromDisk(string path) {
 		try {

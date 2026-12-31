@@ -30,7 +30,23 @@ public partial class GameViews : CenterContainer {
 		histographView = new HistographView { Name = "HistographView", Visible = false };
 		AddChild(histographView);
 		replayView = new ReplayView { Name = "ReplayView", Visible = false };
-		AddChild(replayView);
+		// It fills the window, over the toolbar and all else of the game's, so
+		// it has a layer of its own; it and this show and hide together. This
+		// is hidden before what comes after the replay is run (see
+		// ReplayView's own handler, added later).
+		replayView.VisibilityChanged += () => {
+			if (!replayView.Visible) {
+				Hide();
+			}
+		};
+		VisibilityChanged += () => {
+			if (!Visible) {
+				replayView.Hide();
+			}
+		};
+		CanvasLayer replayLayer = new() { Name = "ReplayLayer", Layer = EndOfGame.ScreenLayer };
+		replayLayer.AddChild(replayView);
+		AddChild(replayLayer);
 		statisticsView = new StatisticsView { Name = "StatisticsView", Visible = false };
 		AddChild(statisticsView);
 		Hide();
@@ -71,6 +87,7 @@ public partial class GameViews : CenterContainer {
 	private void OnShowGameView(string gameView) {
 		log.Information("Showing {GameView}", gameView);
 		HideGameViews();
+		latest = gameView;
 
 		// As with the advisors, a view that fails to fill itself in is still
 		// shown, and the failure logged to the game's log rather than only to
@@ -83,6 +100,16 @@ public partial class GameViews : CenterContainer {
 
 		Show();
 	}
+
+	// Fills in the view on show again, as for another civilization being
+	// watched.
+	public void Refresh() {
+		if (Visible && latest != null) {
+			OnShowGameView(latest);
+		}
+	}
+
+	private string latest;
 
 	private void ShowGameViewScreen(string gameView) {
 		switch (gameView) {
@@ -111,6 +138,7 @@ public partial class GameViews : CenterContainer {
 	}
 
 	private void HideGameViews() {
+		latest = null;
 		wondersView.Hide();
 		victoryStatusView.Hide();
 		palaceView.Hide();

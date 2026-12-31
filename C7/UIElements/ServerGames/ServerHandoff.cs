@@ -53,7 +53,7 @@ public static class ServerHandoff {
 		if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(token)) {
 			KeepSession(Url, new Session(username, token));
 		}
-		log.Information("Started for the game server {Url}, {Session}", Url, session != null ? $"as {session.Username}" : "with no session");
+		log.Information("Started for the game server {Url}, {Session}", Url, session != null ? "logged in" : "with no session");
 	}
 
 	// True the first time the main menu asks, if the game is to go straight

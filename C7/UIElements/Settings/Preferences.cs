@@ -4,7 +4,8 @@ using C7Engine;
 
 // Civ3's preferences (the Preferences popup in the game, Ctrl-P), saved to
 // C7.ini. They're this machine's choices about what the game shows and plays,
-// never its rules, so each player in a network game can have their own.
+// never its rules, so each player in a network game can have their own. Those
+// for the sounds are kept with the volumes instead (see SoundSettings).
 public static class Preferences {
 	public const string SettingsSection = "preferences";
 
@@ -61,8 +62,13 @@ public static class Preferences {
 	// Told of each preference the player changes, so it takes effect at once.
 	public static event Action<Option> Changed;
 
+	private static bool IsForSound(Option option) => option is Option.AllSoundsOn or Option.MusicOn or Option.SoundFxOn;
+
 	public static bool Get(Option option) {
-		if (!values.TryGetValue(option, out bool value)) {
+		if (!values.TryGetValue(option, out bool value) && IsForSound(option)) {
+			value = SoundSettings.IsOn(option.ToString(), SettingsSection, defaults[option]);
+			values[option] = value;
+		} else if (!values.ContainsKey(option)) {
 			string saved = C7Settings.GetSettingsValueOrDefault(SettingsSection, option.ToString(), null);
 			value = saved switch {
 				"true" => true,
@@ -79,8 +85,12 @@ public static class Preferences {
 			return;
 		}
 		values[option] = value;
-		C7Settings.SetValue(SettingsSection, option.ToString(), value ? "true" : "false");
-		C7Settings.SaveSettings();
+		if (IsForSound(option)) {
+			SoundSettings.SetOn(option.ToString(), value);
+		} else {
+			C7Settings.SetValue(SettingsSection, option.ToString(), value ? "true" : "false");
+			C7Settings.SaveSettings();
+		}
 		Changed?.Invoke(option);
 	}
 

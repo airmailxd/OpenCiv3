@@ -18,8 +18,6 @@ public partial class AudioManager : Node {
 	private PolyphonicAudioPlayer _polyUiAudioPlayer;
 	private PolyphonicAudioPlayer _polyAmbienceAudioPlayer;
 
-	private static string AudioSettingsSection = "audio";
-
 	public static string MusicBus = "Music";
 	public static string SfxAudioBus = "Sfx";
 	public static string UIAudioBus = "UI";
@@ -82,8 +80,8 @@ public partial class AudioManager : Node {
 
 	private bool ConfigureVolume(string volumeKey, string audioBus) {
 		try {
-			string volume = C7Settings.GetSettingValue(AudioSettingsSection, volumeKey);
-			float volumeDb = LogicalVolumeAsDecibel(volume, volumeKey);
+			int volume = GetVolume(volumeKey);
+			float volumeDb = LogicalVolumeAsDecibel(volume);
 
 			int busIndex = AudioServer.GetBusIndex(audioBus);
 			AudioServer.SetBusMute(busIndex, volumeDb == float.MinValue || MutedByPreferences(audioBus));
@@ -103,7 +101,7 @@ public partial class AudioManager : Node {
 		}
 	}
 
-	// The volume settings, by their key in C7.ini, and the bus each one sets.
+	// The volume settings, by their key in SoundSettings, and the bus each one sets.
 	public static readonly (string Key, string Bus, string Name)[] VolumeSettings = [
 		("musicVolume", MusicBus, "Music"),
 		("sfxAudioVolume", SfxAudioBus, "Sound effects"),
@@ -111,20 +109,12 @@ public partial class AudioManager : Node {
 		("ambienceAudioVolume", AmbienceAudioBus, "Ambience"),
 	];
 
-	// Every volume starts here, until the player moves it.
-	public const int DefaultVolume = 30;
-
 	// A volume setting, from 0 to 100.
-	public static int GetVolume(string volumeKey) {
-		string volume = C7Settings.GetSettingsValueOrDefault(AudioSettingsSection, volumeKey, DefaultVolume.ToString());
-		return int.TryParse(volume, out int result) ? Math.Clamp(result, 0, 100) : DefaultVolume;
-	}
+	public static int GetVolume(string volumeKey) => SoundSettings.GetVolume(volumeKey);
 
 	// Saves a volume setting (0 to 100) and applies it right away.
 	public void SetVolume(string volumeKey, string audioBus, int volume) {
-		volume = Math.Clamp(volume, 0, 100);
-		C7Settings.SetValue(AudioSettingsSection, volumeKey, volume.ToString());
-		C7Settings.SaveSettings();
+		SoundSettings.SetVolume(volumeKey, volume);
 		ConfigureVolume(volumeKey, audioBus);
 	}
 
@@ -135,20 +125,7 @@ public partial class AudioManager : Node {
 	 * Our users are probably more used to a 0% to 100% system.
 	 * So this method converts between them.
 	 */
-	private float LogicalVolumeAsDecibel(string volume, string volumeKey) {
-		if (volume == null) {
-			//First run.  Save the setting.
-			volume = DefaultVolume.ToString();
-			C7Settings.SetValue(AudioSettingsSection, volumeKey, volume);
-			C7Settings.SaveSettings();
-		}
-		// A value that isn't a number (e.g. edited by hand) plays at full
-		// volume rather than leaving the game without sound.
-		if (!int.TryParse(volume, out int userVolumeSetting)) {
-			log.Warning("Ignoring {volumeKey} = {volume} in C7.ini, which isn't a number from 0 to 100", volumeKey, volume);
-			userVolumeSetting = 100;
-		}
-		userVolumeSetting = Math.Clamp(userVolumeSetting, 0, 100);
+	private static float LogicalVolumeAsDecibel(int userVolumeSetting) {
 		if (userVolumeSetting == 100) {
 			return 0;
 		} else if (userVolumeSetting == 0) {

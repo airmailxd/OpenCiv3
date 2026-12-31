@@ -341,6 +341,11 @@ public partial class DomesticAdvisor : Control {
 	private void UpdateScienceSlider(int value) {
 		if (playerController == null || refreshingSliders)
 			return;
+		if (Game.WatchingAiGame) {
+			// Only to look at: back to the civ's own rate.
+			ShowAdvisor();
+			return;
+		}
 		DomesticPolicyChoice direction = value > playerController.scienceRate ? DomesticPolicyChoice.MoreScience : DomesticPolicyChoice.LessScience;
 		new MsgChangeSliders(direction, value).send();
 	}
@@ -348,6 +353,11 @@ public partial class DomesticAdvisor : Control {
 	private void UpdateLuxurySlider(int value) {
 		if (playerController == null || refreshingSliders)
 			return;
+		if (Game.WatchingAiGame) {
+			// Only to look at: back to the civ's own rate.
+			ShowAdvisor();
+			return;
+		}
 		DomesticPolicyChoice direction = value > playerController.luxuryRate ? DomesticPolicyChoice.MoreLuxury : DomesticPolicyChoice.LessLuxury;
 		new MsgChangeSliders(direction, value).send();
 	}
@@ -421,9 +431,10 @@ public partial class DomesticAdvisor : Control {
 
 			// Disable the change government button unless we have a government to
 			// switch to.
-			changeGovernment.Disabled = playerController.GetAvailableGovernments(gameData).Count == 1;
+			changeGovernment.Disabled = Game.WatchingAiGame || playerController.GetAvailableGovernments(gameData).Count == 1;
 
 			// Mobilization is offered once the civ knows Nationalism.
+			changeMobilization.Disabled = Game.WatchingAiGame;
 			changeMobilization.Visible = playerController.mobilized || Mobilization.CanMobilize(playerController);
 			mobilizationLabel.Text = playerController.mobilized ? "War Time" : "Normalcy";
 

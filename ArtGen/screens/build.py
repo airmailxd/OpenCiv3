@@ -19,10 +19,8 @@ Civ3's):
                                           and parts (at their own sizes,
                                           not a remake of other art)       (espionage.py)
 
-They're used with the Modern graphics option, and in standalone mode for
-the files the standalone asset pack doesn't have (the box and the two
-buttons), as ModernGraphics uses the remade art for anything the pack
-lacks. Everything is drawn with code (no image of Civ3's is read or traced),
+The game uses them as it does all the remade art (see ModernGraphics).
+Everything is drawn with code (no image of Civ3's is read or traced),
 so it builds without Civ3 installed.
 """
 import os
