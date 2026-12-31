@@ -68,8 +68,7 @@ public partial class ReplayView : Control {
 	private HBoxContainer controls;
 	private ReplayButton play;
 	private OptionButton speed, measures;
-	private CheckBox showLocation;
-	private Button next;
+	private Button showLocation, next;
 	private PanelContainer eventBox;
 	private Label eventBoxText;
 	private Line2D eventLine;
@@ -109,7 +108,7 @@ public partial class ReplayView : Control {
 		AddChild(turnCount);
 
 		mapPanel = EndGameStyle.MakePanel();
-		mapPanel.AddThemeStyleboxOverride("panel", EndGameStyle.Box(Color.Color8(18, 38, 62), EndGameStyle.Edge));
+		mapPanel.AddThemeStyleboxOverride("panel", EndGameStyle.Box(Color.Color8(22, 48, 78), EndGameStyle.Edge));
 		AddChild(mapPanel);
 		map = new ReplayMap { Describe = DescribeTile };
 		AddChild(map);
@@ -180,11 +179,12 @@ public partial class ReplayView : Control {
 		controls.AddChild(measures);
 
 		controls.AddChild(new Control { CustomMinimumSize = new Vector2(8, 0) });
-		showLocation = new CheckBox { Text = "Show event location", FocusMode = FocusModeEnum.None };
-		showLocation.AddThemeFontOverride("font", EndGameStyle.Regular);
-		showLocation.AddThemeFontSizeOverride("font_size", 14);
-		foreach (string color in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color" }) {
-			showLocation.AddThemeColorOverride(color, EndGameStyle.Text);
+		// A button that stays lit, as the theme's checkbox is made for light
+		// pages.
+		showLocation = new Button { Text = "Show event location", ToggleMode = true };
+		EndGameStyle.Dress(showLocation);
+		foreach (string look in new[] { "pressed", "hover_pressed" }) {
+			showLocation.AddThemeStyleboxOverride(look, EndGameStyle.Box(Color.Color8(122, 92, 38), EndGameStyle.Gold, 5, 6));
 		}
 		showLocation.Toggled += on => {
 			if (!on) {
@@ -528,7 +528,7 @@ public partial class ReplayView : Control {
 			eventList.PushBgcolor(color);
 			eventList.AddText("\u00a0\u00a0");
 			eventList.Pop();
-			eventList.AddText(" ");
+			eventList.AddText("\u00a0\u00a0");
 		}
 		eventList.AddText(Describe(e) + "\n");
 	}
