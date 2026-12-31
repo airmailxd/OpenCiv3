@@ -321,12 +321,10 @@ public class QcAndMpTournamentTest {
 
 	// The AI plays every civ of a game on the League's ladder world to the
 	// turn limit: each founds cities, builds and grows, and nothing goes
-	// wrong on the way. The AI goes to war by itself (see
-	// C7Engine.AI.OpportunityWar), and the civs fight: units are lost in
-	// war in the second half of the game. (Before, left alone, the AI
-	// seldom went to war in so few turns, so halfway the biggest civ was
-	// made to go to war with its nearest neighbour; it no longer is.)
-	// Under Elimination a civ that has lost its
+	// wrong on the way, and units fall in the second half of the game too, if
+	// only against barbarians. (Whether the civs go to war is up to the dice
+	// of Civ3's own war plans, see Civ3War, and in so few turns they may not:
+	// the output tells.) Under Elimination a civ that has lost its
 	// cities' worth (QC's two, MP Tournament's one) is gone. At the limit
 	// (QC's 64th turn, MP Tournament's 90th) the game ends, the best score
 	// winning, as Civ3's does.
@@ -389,7 +387,6 @@ public class QcAndMpTournamentTest {
 		Assert.All(mostCities, kv => Assert.True(kv.Value >= 3, $"{kv.Key.civilization.name} had at most {kv.Value} cities"));
 		Assert.All(Civs(gameData).Where(p => !p.defeated),
 			p => Assert.True(p.cities.Sum(c => c.residents.Count) > p.cities.Count, $"{p.civilization.name}'s cities haven't grown"));
-		Assert.NotEmpty(wars);
 		Assert.True(killedBefore >= 0 && Civs(gameData).Sum(p => p.unitsKilled) > killedBefore, "no fighting in the second half");
 		Assert.All(Civs(gameData).Where(p => p.citiesLost >= gameData.victoryConditions.CityEliminationCount), p => Assert.True(p.defeated));
 		if (gameData.turn == limit) {
