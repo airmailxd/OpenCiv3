@@ -12,7 +12,7 @@ using Serilog;
 // seconds one of the other leaders has something to say in a speech
 // bubble (Civ3 FUN_005de580, FUN_005de5c0).
 //
-// With Modern graphics on, and always in standalone mode, it's drawn in our
+// It's drawn in our
 // own art (ArtGen/screens/victory.py): our backgrounds, with the leaders'
 // remade portraits (LeaderHeadTextures.Portrait) in frames that show their
 // moods, as the portraits have one face, and our own bubble and buttons.
@@ -86,7 +86,7 @@ public partial class VictoryScreen : Control {
 	}
 
 	// Whether the screen is drawn in our own art.
-	public static bool UsesOwnArt => ModernGraphics.Enabled || C7Settings.UseStandaloneMode();
+	public static bool UsesOwnArt => true;
 
 	private static VictoryScreen Create(GameData gameData, Player player, Player winner, GameEndReason reason,
 			Civ3EndGameText text) {

@@ -23,10 +23,6 @@ public partial class HallOfFameScreen : Control {
 	// game, or null.
 	public static HallOfFameEntry JustPlayed { get; set; }
 
-	// With Modern graphics, and always in standalone mode, the list is on a
-	// dark page as the replay is, rather than on Civ3's art.
-	private readonly bool modern = VictoryScreen.UsesOwnArt;
-	private Color Ink => modern ? EndGameStyle.Text : Colors.Black;
 	private Control _screen;
 
 	// Clicks and keys this soon after the screen opens are the ones that
@@ -50,8 +46,8 @@ public partial class HallOfFameScreen : Control {
 		("Date", 90, HorizontalAlignment.Left),
 	];
 
-	// Where the list is on the background (Civ3's
-	// hall_o_fame_background.pcx), inside its scalloped border.
+	// Where the list is on the page, as on Civ3's
+	// hall_o_fame_background.pcx.
 	private static readonly Rect2 ListArea = new(165, 264, 700, 400);
 
 	public HallOfFameScreen() {
@@ -62,7 +58,7 @@ public partial class HallOfFameScreen : Control {
 		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
 		ColorRect dimmer = new() {
-			Color = modern ? EndGameStyle.Page : new Color(0, 0, 0, 0.75f),
+			Color = EndGameStyle.Page,
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
 		dimmer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -85,22 +81,11 @@ public partial class HallOfFameScreen : Control {
 			};
 		}
 
-		ImageTexture art = modern ? null : TextureLoader.TryLoad("screens.hall_of_fame.background");
-		if (modern) {
-			AddModernPage(screen);
-		} else if (art != null) {
-			screen.AddChild(new TextureRect { Texture = art });
-		} else {
-			// Without Civ3's art, a parchment in a frame.
-			screen.AddChild(new ColorRect { Color = Color.Color8(196, 180, 140), Size = new Vector2(1024, 768), MouseFilter = MouseFilterEnum.Pass });
-			screen.AddChild(new ColorRect { Color = Color.Color8(240, 226, 190), Position = new Vector2(140, 60), Size = new Vector2(744, 630), MouseFilter = MouseFilterEnum.Pass });
-		}
+		AddPage(screen);
 
 		Label title = MakeLabel("HALL OF FAME", 28, 1024, HorizontalAlignment.Center);
-		title.Position = new Vector2(0, modern ? 48 : 8);
-		if (modern) {
-			title.AddThemeColorOverride("font_color", EndGameStyle.Gold);
-		}
+		title.Position = new Vector2(0, 48);
+		title.AddThemeColorOverride("font_color", EndGameStyle.Gold);
 		screen.AddChild(title);
 
 		HBoxContainer filter = new() { Position = new Vector2(175, 130) };
@@ -109,18 +94,14 @@ public partial class HallOfFameScreen : Control {
 		_leaderChoice = new OptionButton { CustomMinimumSize = new Vector2(220, 0) };
 		_leaderChoice.ItemSelected += _ => Fill();
 		filter.AddChild(_leaderChoice);
-		if (modern) {
-			EndGameStyle.Dress(_leaderChoice);
-		}
+		EndGameStyle.Dress(_leaderChoice);
 		screen.AddChild(filter);
 
 		// The headings, in the band across the background.
 		HBoxContainer headings = MakeRow(Columns, c => c.heading, 14);
 		headings.Position = new Vector2(ListArea.Position.X, 218);
-		if (modern) {
-			foreach (Node heading in headings.GetChildren()) {
-				(heading as Label)?.AddThemeColorOverride("font_color", EndGameStyle.Gold);
-			}
+		foreach (Node heading in headings.GetChildren()) {
+			(heading as Label)?.AddThemeColorOverride("font_color", EndGameStyle.Gold);
 		}
 		screen.AddChild(headings);
 
@@ -137,17 +118,11 @@ public partial class HallOfFameScreen : Control {
 		screen.AddChild(scroll);
 
 		Button exit = new() {
-			Text = EndOfGame ? "Next  ▸" : "Exit",
-			Position = new Vector2(472, 700),
-			CustomMinimumSize = new Vector2(80, 30),
-			FocusMode = EndOfGame ? FocusModeEnum.None : FocusModeEnum.All,
+			Text = EndOfGame ? "Next" : "Exit",
+			Position = new Vector2(457, 696),
+			CustomMinimumSize = new Vector2(110, 36),
 		};
-		if (modern) {
-			exit.Text = EndOfGame ? "Next" : "Exit";
-			exit.Position = new Vector2(457, 696);
-			exit.CustomMinimumSize = new Vector2(110, 36);
-			EndGameStyle.Dress(exit, prominent: true);
-		}
+		EndGameStyle.Dress(exit, prominent: true);
 		exit.Pressed += Close;
 		screen.AddChild(exit);
 
@@ -167,7 +142,7 @@ public partial class HallOfFameScreen : Control {
 	}
 
 	// The panel the list is on, with a band for the headings.
-	private static void AddModernPage(Control screen) {
+	private static void AddPage(Control screen) {
 		Panel panel = EndGameStyle.MakePanel();
 		panel.Position = new Vector2(140, 110);
 		panel.Size = new Vector2(744, 568);
@@ -241,7 +216,7 @@ public partial class HallOfFameScreen : Control {
 	// Marks the row of the game just finished, and brings it into view.
 	private void PickOut(HBoxContainer row) {
 		row.Draw += () => row.DrawRect(new Rect2(-4, -1, row.Size.X + 4, row.Size.Y + 2),
-			modern ? EndGameStyle.Gold with { A = 0.28f } : new Color(0.75f, 0.5f, 0.1f, 0.35f));
+			EndGameStyle.Gold with { A = 0.28f });
 		// Once the rows have their places, a frame from now.
 		GetTree().Connect(SceneTree.SignalName.ProcessFrame, Callable.From(() => {
 			if (IsInstanceValid(row) && row.IsInsideTree() && row.GetParent()?.GetParent() is ScrollContainer scroll) {
@@ -271,7 +246,7 @@ public partial class HallOfFameScreen : Control {
 			CustomMinimumSize = new Vector2(width, 0),
 		};
 		label.AddThemeFontSizeOverride("font_size", fontSize);
-		label.AddThemeColorOverride("font_color", Ink);
+		label.AddThemeColorOverride("font_color", EndGameStyle.Text);
 		return label;
 	}
 }

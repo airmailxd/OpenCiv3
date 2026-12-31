@@ -20,7 +20,7 @@ using Rgb = C7GameData.ReplayMapRenderer.Rgb;
 // to its place. A turn takes half a second at the speed of 1 (the screen's
 // idle handler at 0x59aff0 waits 500 ms), and playing stops at the last one.
 //
-// The layout is our own, with Modern graphics or without: Civ3's is a
+// The layout is our own: Civ3's is a
 // 1024x768 page with a map of 426 by 202. This one fills the window, most of
 // it the map (see ReplayMap); the bar and the Histograph are one timeline
 // (see ReplayTimeline), beside them the civs' standings. It starts playing

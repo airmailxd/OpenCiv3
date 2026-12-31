@@ -45,21 +45,19 @@ public static class LeaderHeadTextures {
 		return texture;
 	}
 
-	// With Civ3's art and the graphics overhaul on, a civ's leader is shown
-	// with its remade portrait (C7/ModernArt/Art/Leaderheads/<civ name>.png,
+	// With Civ3's art too, a civ's leader is shown with its remade portrait (C7/ModernArt/Art/Leaderheads/<civ name>.png,
 	// made by ArtGen/leaderheads), as in standalone mode, where the texture
 	// config already maps to it. Before, the overhaul showed Civ3's heads
 	// (owner's report, 2026-11-07). There's one portrait per leader, the
 	// same in every era and mood. Not for a civ whose leader art a scenario
 	// has its own of: the portraits are of the game's leaders.
 	private static bool UsesRemadeHead(Civilization civilization) {
-		return !string.IsNullOrEmpty(civilization?.name) && ModernGraphics.Enabled && !C7Engine.C7Settings.UseStandaloneMode()
+		return !string.IsNullOrEmpty(civilization?.name) && !C7Engine.C7Settings.UseStandaloneMode()
 			&& !Util.ScenarioHasArt(civilization.leaderArtFile) && ModernGraphics.HasRemadeArt(RemadePath(civilization));
 	}
 
 	// A civ's remade portrait for screens drawn in our own art (the end of
-	// the game's, with Modern graphics on or in standalone mode), or null if
-	// there's none to use: the civ isn't one of the game's, or a scenario
+	// the game's), or null if there's none to use: the civ isn't one of the game's, or a scenario
 	// has its own art of its leader.
 	public static ImageTexture Portrait(Civilization civilization) {
 		// A League mode's leader of a civ named as a stock one (Modern's

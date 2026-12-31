@@ -166,27 +166,8 @@ public partial class SettingsMenu : Control {
 	}
 
 	private void AddGraphicsSettings(VBoxContainer column) {
-		column.AddChild(MakeHeading("Graphics"));
-
-		Civ3Checkbox modernGraphics = new() {
-			Text = "Modern graphics (Graphics Overhaul)",
-			FontSize = 16,
-			ToggleMode = true,
-			ButtonPressed = ModernGraphics.Enabled,
-			SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
-		};
-		modernGraphics.Toggled += (bool on) => {
-			PlayClick();
-			ModernGraphics.SetEnabled(on);
-			log.Information("Modern graphics turned {State}", on ? "on" : "off");
-		};
-		column.AddChild(modernGraphics);
-		column.AddChild(MakeNote(
-			"Uses the remade, higher resolution map art: terrain, rivers, roads, mines, cities, resources " +
-			"and units, redrawn with a modern look in the spirit of the originals. Art that hasn't been " +
-			"remade, and the interface, keep the original look. Takes effect for the next game you start or load."));
-
 		if (displayScale != null) {
+			column.AddChild(MakeHeading("Graphics"));
 			Window root = GetTree().Root;
 			Label value = MakeLabel(FormatScale(root.ContentScaleFactor), 14, TextColor, HorizontalAlignment.Right);
 			value.CustomMinimumSize = new Vector2(60, 0);

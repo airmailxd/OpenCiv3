@@ -13,8 +13,8 @@ using Godot;
 // the").
 //
 // The boxes are Civ3's wondersBOX.pcx on its wonders_background.pcx, and
-// the pictures the wonders' large Civilopedia icons. With Modern graphics
-// on, or in standalone mode, they're our own: the remade background and box
+// the pictures the wonders' large Civilopedia icons. Here they're our own:
+// the remade background and box
 // (ArtGen/screens/wonders.py) and our Civilopedia's icons.
 [GlobalClass]
 [Tool]
@@ -44,7 +44,6 @@ public partial class WondersView : Control {
 	// The pictures by wonder, and the PediaIcons.txt they come from by path.
 	private static readonly Dictionary<string, Texture2D> pictures = new();
 	private static readonly Dictionary<string, PediaIcons> pediaIcons = new();
-	private static bool? picturesWereOurs;
 
 	public WondersView() {
 		MouseFilter = MouseFilterEnum.Stop;
@@ -224,15 +223,9 @@ public partial class WondersView : Control {
 		return label;
 	}
 
-	// The wonder's large Civilopedia picture: Civ3's, or with Modern
-	// graphics on or in standalone mode, our Civilopedia's. Else the city
+	// The wonder's large picture in our Civilopedia, or else the city
 	// screen's picture of it.
 	private static Texture2D Picture(Building wonder, Player viewer) {
-		bool ours = ModernGraphics.Enabled || C7Settings.UseStandaloneMode();
-		if (picturesWereOurs != ours) {
-			pictures.Clear();
-			picturesWereOurs = ours;
-		}
 		if (pictures.TryGetValue(wonder.name, out Texture2D cached)) {
 			return cached;
 		}
@@ -241,16 +234,11 @@ public partial class WondersView : Control {
 			string entry = wonder.civilopediaEntry;
 			int era = viewer?.EraIndex() ?? 0;
 			int culture = viewer?.civilization?.cultureGroup?.index ?? 0;
-			if (ours) {
-				PediaIcons icons = LoadIcons(Util.FileExistsIgnoringCase(CivilopediaArt.OurFolder, "Text/PediaIcons.txt"));
-				string path = icons?.GetCivilopediaIcon(entry, true, era, culture);
-				string file = path == null ? null : Util.FileExistsIgnoringCase(CivilopediaArt.OurFolder, path.Replace('\\', '/'));
-				if (file != null) {
-					picture = ImageTexture.CreateFromImage(Image.LoadFromFile(file));
-				}
-			} else if (Util.HasCiv3Media("Text/PediaIcons.txt")) {
-				PediaIcons icons = LoadIcons(Util.Civ3MediaPath("Text/PediaIcons.txt"));
-				picture = CivilopediaArt.Load(icons?.GetCivilopediaIcon(entry, true, era, culture));
+			PediaIcons icons = LoadIcons(Util.FileExistsIgnoringCase(CivilopediaArt.OurFolder, "Text/PediaIcons.txt"));
+			string path = icons?.GetCivilopediaIcon(entry, true, era, culture);
+			string file = path == null ? null : Util.FileExistsIgnoringCase(CivilopediaArt.OurFolder, path.Replace('\\', '/'));
+			if (file != null) {
+				picture = ImageTexture.CreateFromImage(Image.LoadFromFile(file));
 			}
 		} catch (Exception) {
 			picture = null;

@@ -5,9 +5,9 @@ using C7GameData;
 using ConvertCiv3Media;
 using Godot;
 
-// The "Graphics Overhaul": an optional set of remade map art (terrain, rivers,
-// roads, mines, cities, resources and units), off by default and turned on in
-// the settings.
+// The "Graphics Overhaul": the remade map art (terrain, rivers, roads, mines,
+// cities, resources and units) the game is always drawn with. It was an option
+// until 0.20.0; a C7.ini that still turns it off is ignored.
 //
 // The remade art lives in the ModernArt folder, laid out like the game's own
 // media: the remake of Art/Terrain/xtgc.pcx is ModernArt/Art/Terrain/xtgc.png.
@@ -32,9 +32,8 @@ using Godot;
 // ModernArtAnimations folder laid out the same way, which is used when it's
 // there.
 //
-// In standalone mode there's no Civ3 art at all, so units are always drawn
-// with the remade art, whatever the setting: everything under Art/Units comes
-// from here, and a unit's .INI and the headers of its flics are replaced by
+// In standalone mode there's no Civ3 art at all: everything under Art/Units
+// comes from here, and a unit's .INI and the headers of its flics are replaced by
 // the metadata saved with its sheets (UnitArtMetadata, <art>/<art>.json),
 // and units_32.pcx by a thumbnail per unit art (<art>/<art>_32.png).
 //
@@ -42,61 +41,22 @@ using Godot;
 public static class ModernGraphics {
 	private static readonly Serilog.ILogger log = Serilog.Log.ForContext(typeof(ModernGraphics));
 
-	public const string SettingsSection = "graphics";
-	public const string SettingsKey = "modernGraphics";
-
 	// How many times the resolution of the original art the remade art has.
 	public const int Scale = 2;
-
-	private static bool? enabled;
-
-	public static bool Enabled {
-		get {
-			enabled ??= C7Settings.GetSettingsValueOrDefault(SettingsSection, SettingsKey, "true") == "true";
-			return enabled.Value;
-		}
-	}
-
-	// Saves the setting and forgets every texture loaded so far, so the art is
-	// loaded again in the chosen style.
-	public static void SetEnabled(bool value) {
-		if (value == Enabled) {
-			return;
-		}
-		enabled = value;
-		C7Settings.SetValue(SettingsSection, SettingsKey, value ? "true" : "false");
-		C7Settings.SaveSettings();
-		Util.ClearCaches();
-	}
 
 	// The filter for sprites drawn by their own nodes (units and cities). The
 	// remade art has twice the pixels it's drawn with, so it's blended down
 	// smoothly rather than by picking every other pixel. (The terrain is drawn
 	// unfiltered, as blending would show seams between the tiles.)
-	public static CanvasItem.TextureFilterEnum SpriteFilter =>
-		Enabled ? CanvasItem.TextureFilterEnum.Linear : CanvasItem.TextureFilterEnum.ParentNode;
-
-	// The filter for unit sprites, which in standalone mode are always the
-	// remade art.
-	public static CanvasItem.TextureFilterEnum UnitSpriteFilter =>
-		Enabled || C7Settings.UseStandaloneMode() ? CanvasItem.TextureFilterEnum.Linear : CanvasItem.TextureFilterEnum.ParentNode;
+	public const CanvasItem.TextureFilterEnum SpriteFilter = CanvasItem.TextureFilterEnum.Linear;
 
 	private const string UnitsFolder = "Art/Units/";
 
-	// Whether the remade art is used for a media path: with the overhaul on,
-	// or in standalone mode for unit art and for any art the standalone asset
-	// pack doesn't have (such as flood plains), which have nothing else to
-	// fall back on. Not, with Civ3's art, for a file a scenario has its own
-	// of (Util.ScenarioReplacesStockArt): the remade art is of the game's.
-	private static bool UsedFor(string mediaPath) {
-		if (Enabled) {
-			return C7Settings.UseStandaloneMode() || !Util.ScenarioReplacesStockArt(mediaPath);
-		}
-		if (!C7Settings.UseStandaloneMode()) {
-			return false;
-		}
-		return mediaPath.Replace('\\', '/').StartsWith(UnitsFolder, StringComparison.OrdinalIgnoreCase) || !Util.HasCiv3Media(mediaPath);
-	}
+	// Whether the remade art is used for a media path. Not, with Civ3's art,
+	// for a file a scenario has its own of (Util.ScenarioReplacesStockArt):
+	// the remade art is of the game's.
+	private static bool UsedFor(string mediaPath) =>
+		C7Settings.UseStandaloneMode() || !Util.ScenarioReplacesStockArt(mediaPath);
 
 	private static string Root => FolderPath("ModernArt");
 	private static string AnimationsRoot => FolderPath("ModernArtAnimations");
@@ -126,7 +86,7 @@ public static class ModernGraphics {
 	}
 
 	// The remade image for the art at a media path (such as
-	// "Art/Terrain/xtgc.pcx"), or null if the overhaul is off or there's none.
+	// "Art/Terrain/xtgc.pcx"), or null if there's none to use.
 	private static Image FindImage(string mediaPath, string suffix = "") {
 		if (mediaPath == null || !UsedFor(mediaPath)) {
 			return null;

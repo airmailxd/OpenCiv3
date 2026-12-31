@@ -1,7 +1,7 @@
 using Godot;
 
 // The look the pages at the end of the game share (the replay, the Hall of
-// Fame with Modern graphics, and what's around the victory screen): dark
+// Fame, and what's around the victory screen): dark
 // panels edged in gold, with light text, in the game's own font.
 public static class EndGameStyle {
 	public static readonly Color Page = Color.Color8(16, 19, 27);
