@@ -40,6 +40,8 @@ namespace C7Engine.AI.Advanced {
 					due = k.due,
 					march = k.march,
 					struck = k.struck,
+					heldBy = At(k.heldBy),
+					heldSince = k.heldSince,
 					units = Ids(k.units),
 				}).ToList(),
 				convoys = s.convoys.Where(c => Stands(c.target)).Select(c => new SaveConvoy {
@@ -63,6 +65,7 @@ namespace C7Engine.AI.Advanced {
 				lookedOverseas = s.lookedOverseas,
 				barredUntil = s.barredUntil.ToDictionary(x => x.Key.id.ToString(), x => x.Value),
 				noWayUntil = s.noWayUntil.Where(x => Stands(x.Key)).ToDictionary(x => x.Key.id.ToString(), x => x.Value),
+				closed = s.closed.Where(x => Turn < x.Value).Select(x => new SaveClosedTile { at = new TileLocation(x.Key), until = x.Value }).ToList(),
 				raised = s.raised.Where(x => PlayerAI.IsStillOurs(x.Key, player)).ToDictionary(x => x.Key.id.ToString(), x => x.Value),
 				inPortSince = s.inPortSince.Where(x => PlayerAI.IsStillOurs(x.Key, player)).ToDictionary(x => x.Key.id.ToString(), x => x.Value),
 				seen = s.seen.Where(x => Stands(x.Key)).Select(x => new SaveGarrison {
@@ -116,7 +119,7 @@ namespace C7Engine.AI.Advanced {
 			foreach (SaveConquestStack k in saved.stacks ?? []) {
 				City target = Town(k.target);
 				if (At(k.at) is Tile at && Enum.TryParse(k.phase, out Phase phase) && (target != null || phase == Phase.Withdraw)) {
-					Stack stack = new() { target = target, enemy = Civ(k.enemy) ?? target?.owner, at = at, phase = phase, since = k.since, due = k.due, march = k.march, struck = k.struck };
+					Stack stack = new() { target = target, enemy = Civ(k.enemy) ?? target?.owner, at = at, phase = phase, since = k.since, due = k.due, march = k.march, struck = k.struck, heldBy = At(k.heldBy), heldSince = k.heldSince };
 					stack.units.AddRange(Members(k.units));
 					s.stacks.Add(stack);
 				}
@@ -135,6 +138,11 @@ namespace C7Engine.AI.Advanced {
 			(s.next, s.idle, s.idleLately, s.lookedOverseas) = (Civ(saved.next), saved.idle, saved.idleLately, saved.lookedOverseas);
 			Take(s.barredUntil, saved.barredUntil, civs);
 			Take(s.noWayUntil, saved.noWayUntil, cities);
+			foreach (SaveClosedTile c in saved.closed ?? []) {
+				if (At(c.at) is Tile tile) {
+					s.closed[tile] = c.until;
+				}
+			}
 			Take(s.raised, saved.raised, ours);
 			Take(s.inPortSince, saved.inPortSince, ours);
 			foreach (SaveGarrison g in saved.seen ?? []) {

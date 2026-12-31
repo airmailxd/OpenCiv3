@@ -16,7 +16,7 @@ namespace C7Engine.AI.Advanced {
 	// we see him, and a guard comes by road or rail.
 	internal static partial class Garrisons {
 		// How many turns off the first of them must be for a town to need no guard
-		// of its own; 0: every town has one.
+		// of its own, until we know railroads; 0: every town has one.
 		public const string BareKnob = "BareTowns";
 		// Whether, while barbarians may still come, it must be able to make one in
 		// time as well.
@@ -69,10 +69,16 @@ namespace C7Engine.AI.Advanced {
 
 		// Whether no soldier of another civ can be at the place for so many turns,
 		// by land or by sea.
+		//
+		// (Nothing is deep any more once there are railroads: whoever takes one
+		// town is in the next on the same turn. And by then towns pay for their
+		// guards, who count for the strength we go to war with: without them the
+		// civ thought itself weaker than it was, waited longer and took a town less
+		// by turn 240; 318 games from turn 200 on.)
 		internal static bool IsDeep(Empire empire, Tile tile) {
 			Player us = empire.player;
 			int turns = AdvancedTuning.GetInt(us, BareKnob);
-			if (turns <= 0 || !tile.IsLand()) {
+			if (turns <= 0 || !tile.IsLand() || HasRailroads(us)) {
 				return false;
 			}
 			List<Player> strangers = empire.Rivals.Where(p => !empire.IsTied(p) || Empire.IsPerson(p)).ToList();
@@ -80,14 +86,14 @@ namespace C7Engine.AI.Advanced {
 				return false;
 			}
 			// (A person takes one town after another in a single turn, by the roads
-			// of those already taken: all of them, once there are railroads. With a
-			// right of passage they ride by our own to the next tile, and declare war
-			// there. And with ships they can land wherever nobody stands.)
+			// of those already taken. With a right of passage they ride by our own to
+			// the next tile, and declare war there. And with ships they can land
+			// wherever nobody stands.)
 			Reach reach = Reach.Of(us);
 			List<Player> people = strangers.Where(p => Empire.IsPerson(p)
 				&& (MayPass(us, p) || empire.HasTransports(p) || p.cities.Exists(c => c.location.continent == tile.continent) || reach.SeesSoldiersOf(p, tile.continent))).ToList();
 			int off = reach.TurnsTo(tile);
-			return people.Count == 0 ? off >= turns : off > Math.Max(turns, TurnsFromPeople) && !HasRailroads(us) && !people.Exists(p => MayPass(us, p));
+			return people.Count == 0 ? off >= turns : off > Math.Max(turns, TurnsFromPeople) && !people.Exists(p => MayPass(us, p));
 		}
 
 		// How many turns off a person's soldiers must be at least.

@@ -770,9 +770,9 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Assert.True(IsHeld(town));
 	}
 
-	// Where a person could be in any of our towns the turn he declares war, each
-	// has a guard: they come by our own roads with a right of passage, and from
-	// one town to the next once there are railroads.
+	// Where a person could be in any of our towns the turn they declare war, each
+	// has a guard: they come by our own roads with a right of passage. And once
+	// there are railroads each has one against anybody.
 	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, true)]
@@ -790,7 +790,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		}
 		Assert.Equal(expected, IsHeld(town));
 		them.isHuman = false;
-		Assert.False(IsHeld(town));
+		Assert.Equal(railroads, IsHeld(town));
 	}
 
 	// With ships a person can land beside a town that lies a step from the sea,
@@ -1789,6 +1789,66 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 			await Conquest.PlayTurn(us, gameData);
 			Assert.InRange(soldier.location.DistanceTo(theirs.location), 1, off);
 		}
+	}
+
+	// It doesn't wait for ever. Those who stay on its only way are fought once they
+	// have stood there for three days, if we are strong enough for a war with their
+	// civ too; if not, it gives up on the city.
+	[Theory]
+	[InlineData(0, true)]
+	[InlineData(40, false)]
+	public async Task AStackWaitsForStrangersForThreeDays(int more, bool war) {
+		(City ours, City _) = AtWarNear(6, 4, "Warrior", 1);
+		SeeAllAbout(ours);
+		Station(ours.location, "Longbowman", 12);
+		await Conquest.PlayTurn(us, gameData);
+		MapUnit soldier = us.units.First(u => Conquest.ErrandOf(u)?.StartsWith("March") == true);
+		for (int i = 0; i < 4 && soldier.location.DistanceTo(ours.location) < 2; ++i) {
+			NextTurn();
+			await Conquest.PlayTurn(us, gameData);
+		}
+		foreach (Tile t in soldier.location.neighbors.Values.Where(t => t.IsLand())) {
+			foreach (MapUnit u in t.unitsOnTile.ToList()) {
+				u.RemoveFromPlay();
+			}
+			gameData.SpawnUnit(third, Unit("Warrior"), t);
+		}
+		for (int i = 0; i < more; ++i) {
+			gameData.SpawnUnit(third, Unit("Infantry"), third.units[0].location);
+		}
+		Assert.False(AtWar(us, third));
+		int days = 0;
+		while (days < 8 && !AtWar(us, third) && Conquest.ErrandOf(soldier)?.StartsWith("March") == true) {
+			++days;
+			NextTurn();
+			await Conquest.PlayTurn(us, gameData);
+		}
+		Assert.InRange(days, 3, 5);
+		Assert.Equal(war, AtWar(us, third));
+		Assert.Equal(war, Marching("Longbowman") > 0);
+	}
+
+	// A civ isn't out of reach because its own soldiers stand all around its towns.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(3, true)]
+	public void ACivBehindItsSoldiersIsInReach(int days, bool expected) {
+		Tile home = Site(t => t.GetTilesWithinRankDistance(6).Count(IsOpenLand) > 100);
+		Found(us, home, 6);
+		City theirs = Found(them, home.GetTilesWithinRankDistance(6).First(t => t.DistanceTo(home) == 6 && IsOpenLand(t) && t.IsAllowCities() && t.continent == home.continent), 4);
+		foreach (MapUnit u in us.units.Concat(them.units).ToList()) {
+			u.RemoveFromPlay();
+		}
+		gameData.turn = 250;
+		us.tileKnowledge.AddTilesToKnown(theirs.location);
+		foreach (Tile t in theirs.location.GetTilesWithinRankDistance(2).Where(t => t.IsLand() && !t.HasCity()).ToList()) {
+			gameData.SpawnUnit(t.DistanceTo(theirs.location) == 1 ? them : us, Unit("Infantry"), t);
+			us.tileKnowledge.AddTilesToKnown(t, false);
+		}
+		us.tileKnowledge.RecomputeActiveTiles();
+		Assert.All(theirs.location.neighbors.Values.Where(t => t.IsLand()), t => Assert.True(AIFogOfWar.SeesUnitsOn(us, t)));
+		AdvancedTuning.Override("StrangerDays=" + days);
+		Assert.Equal(expected, Conquest.MayTurnOn(us, them));
 	}
 
 	// Defenders go with it, to take the blows in the field, and more of them
@@ -3002,6 +3062,29 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		(_, Player loaded) = Reload();
 		Assert.Equal(plans, PlansOf(loaded));
 		Assert.All(marching.units, id => Assert.IsType<WarCampaign.MemberAI>(loaded.units.Single(u => u.id == id).currentAI));
+	}
+
+	// Nor does it forget who holds a stack up, and since when, and which tiles are
+	// closed because of such people.
+	[Fact]
+	public async Task WhatHoldsAStackUpSurvivesASave() {
+		(City ours, City theirs) = AtWarNear(6, 3, "Warrior", 2);
+		Station(ours.location, "Swordsman", 10);
+		SeeAllAbout(theirs);
+		for (int turn = 0; turn < 16 && !Conquest.Save(us).stacks.Exists(k => k.phase == "March"); ++turn) {
+			await Conquest.PlayTurn(us, gameData);
+			NextTurn();
+		}
+		SaveConquest plans = Conquest.Save(us);
+		TileLocation barred = new(theirs.location.neighbors.Values.First(t => t.IsLand()));
+		SaveConquestStack held = plans.stacks.First(k => k.phase == "March");
+		(held.heldBy, held.heldSince) = (barred, gameData.turn - 2);
+		plans.closed = [new SaveClosedTile { at = barred, until = gameData.turn + 5 }];
+		Conquest.Restore(us, gameData, plans);
+		SaveConquest loaded = Conquest.Save(Reload().us);
+		Assert.Contains(loaded.stacks, k => k.heldBy.Equals(barred) && k.heldSince == held.heldSince);
+		SaveClosedTile closed = Assert.Single(loaded.closed);
+		Assert.Equal((barred, held.heldSince + 7), (closed.at, closed.until));
 	}
 
 	// A convoy at sea when the game is saved lands all the same.

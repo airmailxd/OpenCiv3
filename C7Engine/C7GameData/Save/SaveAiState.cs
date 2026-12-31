@@ -56,12 +56,19 @@ namespace C7GameData.Save {
 		// Until when civs are left alone, and cities no way leads to; since when
 		// armies have waited for more soldiers, and ships in port.
 		public Dictionary<string, int> barredUntil = new(), noWayUntil = new(), raised = new(), inPortSince = new();
+		// The tiles strangers have barred for too long.
+		public List<SaveClosedTile> closed = new();
 		// The garrisons it has seen, how strong the armies were, the cities its
 		// soldiers gather in and those that build its ships.
 		public List<SaveGarrison> seen = new();
 		public List<SaveArmies> armies = new();
 		public List<SaveRally> rally = new();
 		public List<ID> shipyards = new();
+	}
+
+	public class SaveClosedTile {
+		public TileLocation at;
+		public int until;
 	}
 
 	public class SaveConquestWar {
@@ -80,6 +87,9 @@ namespace C7GameData.Save {
 		public string phase;
 		public int since, due, struck;
 		public float march;
+		// The tile it can't go on to because of strangers there, and since when.
+		public TileLocation? heldBy;
+		public int heldSince;
 		public List<ID> units = new();
 	}
 

@@ -26,6 +26,7 @@ namespace C7Engine.AI.Advanced {
 			public Ways(Player us, Gait gait) {
 				UnitPrototype type = TypeFor(gait);
 				float moves = gait == Gait.Fast ? 2 : 1;
+				HashSet<Tile> closed = Closed(us);
 				PriorityQueue<Tile, float> open = new();
 				foreach (City c in us.cities) {
 					// A city in resistance is a poor place to gather.
@@ -39,16 +40,22 @@ namespace C7Engine.AI.Advanced {
 						continue;
 					}
 					foreach ((TileDirection dir, Tile n) in t.neighbors) {
-						if (n == Tile.NONE || !n.IsLand() || n.HasCity() && n.cityAtTile.owner != us || !type.CanMoveBetween(t, n)) {
+						if (n == Tile.NONE || !n.IsLand() || n.HasCity() && n.cityAtTile.owner != us || !type.CanMoveBetween(t, n) || closed.Contains(n)) {
 							continue;
 						}
 						float then = at + UnitWalker.EdgeCost(us, t, dir, n, moves, type);
 						if (n.unitsOnTile.Count > 0 && n.unitsOnTile[0].owner != us && AIFogOfWar.SeesUnitsOn(us, n)) {
-							// Strangers stand in the way; enemies can be fought.
-							if (n.unitsOnTile[0].owner.IsAtPeaceWith(us)) {
+							// Enemies can be fought. Strangers go on, or are enemies too
+							// once we attack them. (Behind a border they had soldiers on
+							// all along, every city of a civ was out of reach: an army of
+							// two hundred had nobody to attack for sixty turns.)
+							if (!n.unitsOnTile[0].owner.IsAtPeaceWith(us)) {
+								then += 1;
+							} else if (DaysForStrangers(us) <= 0) {
 								continue;
+							} else {
+								then += at < StrangersStay ? StrangerWait : StrangerTurns;
 							}
-							then += 1;
 						}
 						if (then > Furthest || found.TryGetValue(n, out var known) && known.turns <= then) {
 							continue;
@@ -109,6 +116,7 @@ namespace C7Engine.AI.Advanced {
 			float moves = Math.Max(1, lead.MaxMovementPoints()), bestTotal = float.MaxValue, least = goals.Count == 0 ? 0 : goals.Values.Min();
 			Tile best = null;
 			Dictionary<Tile, (float turns, Tile before)> found = new(ReferenceEqualityComparer.Instance) { [start] = (0, null) };
+			HashSet<Tile> closed = Closed(us);
 			PriorityQueue<Tile, float> open = new();
 			open.Enqueue(start, 0);
 			while (open.TryDequeue(out Tile t, out float at)) {
@@ -122,7 +130,7 @@ namespace C7Engine.AI.Advanced {
 					(best, bestTotal) = (t, at + more);
 				}
 				foreach ((TileDirection dir, Tile n) in t.neighbors) {
-					if (n == Tile.NONE || !n.IsLand() || n.HasCity() && n.cityAtTile.owner != us || !type.CanMoveBetween(t, n)) {
+					if (n == Tile.NONE || !n.IsLand() || n.HasCity() && n.cityAtTile.owner != us || !type.CanMoveBetween(t, n) || closed.Contains(n)) {
 						continue;
 					}
 					float then = at + UnitWalker.EdgeCost(us, t, dir, n, moves, type);
@@ -164,6 +172,51 @@ namespace C7Engine.AI.Advanced {
 		// Whether soldiers of a civ that is neither our enemy nor the one we are
 		// about to attack stand there: no one else gets onto the tile.
 		private static bool HasStrangers(Player us, Tile t, Player foe) => t.unitsOnTile.Exists(u => u.owner != us && u.owner != foe && u.owner.IsAtPeaceWith(us));
+
+		private static int DaysForStrangers(Player us) => AdvancedTuning.GetInt(us, StrangersKnob);
+
+		// The tiles strangers have stood on for so long that no way leads over them
+		// for now, as far as we know.
+		private static HashSet<Tile> Closed(Player us) => (states.TryGetValue(us, out State s) ? s.closed : [])
+			.Where(x => Turn < x.Value && (!AIFogOfWar.SeesUnitsOn(us, x.Key) || HasStrangers(us, x.Key, null))).Select(x => x.Key).ToHashSet();
+
+		// Whether the stack has waited long enough for those on the next tile of its
+		// way.
+		private static bool IsHeldUp(Player us, Stack k, TilePath path) => path != null && path.PathLength() > 0 && k.heldBy != null && path.PeekNext() == k.heldBy
+			&& DaysForStrangers(us) is int days and > 0 && Turn - k.heldSince >= days && HasStrangers(us, k.heldBy, null);
+
+		// The way of a stack that strangers have held up for too long: around them, if
+		// there is one; else over the same tile, once we are at war with them, if we
+		// are strong enough for that; else none. (One Horseman of a third civ stood on
+		// the only land bridge to our enemy, and ninety soldiers waited before him for
+		// twenty-four turns, until the war was given up; seen with tools/ai-ladder.)
+		private static TilePath PastStrangers(State s, Player us, Stack k, TilePath path, Func<TilePath> way) {
+			Tile barred = k.heldBy;
+			k.heldBy = null;
+			// (Those on the tiles beside it have stood there as long. The enemy's own
+			// it fights, unless it is on its way home.)
+			Player foe = k.phase == Phase.Withdraw ? null : k.enemy;
+			List<Tile> shut = new();
+			TilePath around = path;
+			do {
+				shut.Add(around.PeekNext());
+				s.closed[around.PeekNext()] = Turn + NoWayTurns;
+				around = way();
+			} while (around != null && around.PathLength() > 0 && HasStrangers(us, around.PeekNext(), foe));
+			s.ways.Clear();
+			if (around != null) {
+				return around;
+			}
+			Player who = barred.unitsOnTile.Find(u => u.owner != us && u.owner.IsAtPeaceWith(us)).owner;
+			if (k.phase == Phase.Withdraw || !MayFight(us, who) || Outmatched(us, who) || Odds(Body(k, us), DefendersOn(us, barred, who)) < BreakThrough) {
+				log.Information("{Player} has waited for {Strangers} at {Tile} long enough", us, who, barred);
+				return null;
+			}
+			log.Information("{Player} declares war on {Strangers}, who bar the only way to {City} at {Tile}", us, who, k.target.name, barred);
+			shut.ForEach(t => s.closed.Remove(t));
+			Begin(s, us, who);
+			return path;
+		}
 
 		// The way to the best tile to attack the target from: near, good to
 		// defend, and not across a river.

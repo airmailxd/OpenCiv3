@@ -56,6 +56,9 @@ namespace C7Engine.AI.Advanced {
 		public const string NearKnob = "NearFirst";
 		// Whether a stack reckons with the guards who come to a town before it does.
 		public const string ArrivalsKnob = "Arrivals";
+		// How many days a stack waits for soldiers of a civ at peace with us to get
+		// out of its way.
+		public const string StrangersKnob = "StrangerDays";
 		public const string ArmySizeKnob = "ArmySize";
 		public const string LastStandKnob = "LastStand";
 		public const string AmpleKnob = "Ample";
@@ -107,6 +110,9 @@ namespace C7Engine.AI.Advanced {
 			public float march;
 			// When its soldiers or siege engines last struck at the city.
 			public int struck;
+			// The tile it can't go on to because of strangers there, and since when.
+			public Tile heldBy;
+			public int heldSince;
 		}
 
 		// A civ we are at war with to conquer, or mean to be.
@@ -163,6 +169,9 @@ namespace C7Engine.AI.Advanced {
 			public readonly Dictionary<City, (int turn, List<Defender> defenders)> seen = new();
 			// Cities we found no way to, until when to leave them.
 			public readonly Dictionary<City, int> noWayUntil = new();
+			// The tiles strangers have barred for too long, until when no way leads
+			// over them (see PastStrangers).
+			public readonly Dictionary<Tile, int> closed = new(ReferenceEqualityComparer.Instance);
 			// Those that spend this night, and spent the last, in a town that may
 			// be attacked (see Watch).
 			public HashSet<MapUnit> watch = new(), watched = new();
@@ -1557,6 +1566,11 @@ namespace C7Engine.AI.Advanced {
 				return false;
 			}
 			log.Information("{Player} declares war on {Victim}, to take {City} first with {Count} units", us, enemy, first.name, count);
+			Begin(s, us, enemy);
+			return true;
+		}
+
+		private static void Begin(State s, Player us, Player enemy) {
 			us.DeclareWarOn(enemy, Turn);
 			MsgWarDeclaration.Announce(us, enemy);
 			// Its soldiers may come tonight.
@@ -1566,7 +1580,6 @@ namespace C7Engine.AI.Advanced {
 				w.atWar = true;
 				w.lastGain = Turn;
 			}
-			return true;
 		}
 
 		// The turns a stack waits before a city for the others. A person sees it
@@ -1683,6 +1696,9 @@ namespace C7Engine.AI.Advanced {
 			}
 			MapUnit lead = Lead(body);
 			TilePath path = WayTo(us, k, lead);
+			if (IsHeldUp(us, k, path)) {
+				path = PastStrangers(s, us, k, path, () => WayTo(us, k, lead));
+			}
 			if (path == null) {
 				log.Debug("{Player} finds no way to {City} from {Tile}", us, k.target.name, k.at);
 				s.noWayUntil[k.target] = Turn + NoWayTurns;
@@ -1713,7 +1729,7 @@ namespace C7Engine.AI.Advanced {
 					return;
 				}
 				if (HasEnemy(us, next)) {
-					if (!await AttackOnce(us, body, next, Odds(body, DefendersOn(us, next)) >= 1.3f ? .35f : SureOdds) || HasEnemy(us, next)) {
+					if (!await AttackOnce(us, body, next, Odds(body, DefendersOn(us, next)) >= BreakThrough ? .35f : SureOdds) || HasEnemy(us, next)) {
 						return;
 					}
 					body = Body(k, us);
@@ -1721,8 +1737,12 @@ namespace C7Engine.AI.Advanced {
 				}
 				// (It waits until they have gone on.)
 				if (HasStrangers(us, next, null)) {
+					if (k.heldBy != next) {
+						(k.heldBy, k.heldSince) = (next, Turn);
+					}
 					return;
 				}
+				k.heldBy = null;
 				path.Next();
 				foreach (MapUnit u in body) {
 					if (PlayerAI.IsStillOurs(u, us) && u.location == k.at) {
@@ -1746,7 +1766,11 @@ namespace C7Engine.AI.Advanced {
 			}
 			MapUnit lead = Lead(body);
 			City home = lead == null ? null : WaysOf(us, lead.unitType.isWheeled ? Gait.Wheels : Gait.Foot).To(k.at).from ?? NearestCity(us, k.at);
-			TilePath path = lead == null || home == null || k.at == home.location ? null : WayThrough(us, k.at, new Dictionary<Tile, float> { [home.location] = 0 }, lead, null, WaitFor(k));
+			TilePath Homeward() => WayThrough(us, k.at, new Dictionary<Tile, float> { [home.location] = 0 }, lead, null, WaitFor(k));
+			TilePath path = lead == null || home == null || k.at == home.location ? null : Homeward();
+			if (IsHeldUp(us, k, path)) {
+				path = PastStrangers(s, us, k, path, Homeward);
+			}
 			if (path == null || Turn - k.since > MaxDistance) {
 				Disband(s, k);
 				return;
@@ -1769,9 +1793,14 @@ namespace C7Engine.AI.Advanced {
 		private static bool HasEnemy(Player us, Tile tile) => tile.unitsOnTile.Exists(u => u.owner != us && !u.owner.IsAtPeaceWith(us) && !u.IsLoaded() && u.CanDefendOnLand()
 			&& u.CombatBaseStrength(CombatRole.Defense) > 0);
 
-		private static List<Defender> DefendersOn(Player us, Tile tile) {
+		// The odds at which a stack fights its way through those who bar it, though
+		// it may lose some.
+		private const float BreakThrough = 1.3f;
+
+		// Our enemies on the tile, and the soldiers of this other civ.
+		private static List<Defender> DefendersOn(Player us, Tile tile, Player other = null) {
 			float place = 1 + (float)tile.overlayTerrainType.defenseBonus.amount + Fortified;
-			return tile.unitsOnTile.Where(u => u.owner != us && !u.owner.IsAtPeaceWith(us) && !u.IsLoaded() && u.CanDefendOnLand())
+			return tile.unitsOnTile.Where(u => u.owner != us && (u.owner == other || !u.owner.IsAtPeaceWith(us)) && !u.IsLoaded() && u.CanDefendOnLand())
 				.Select(u => new Defender((float)u.CombatBaseStrength(CombatRole.Defense) * place, Math.Max(1, u.CompositeHitPoints()))).ToList();
 		}
 
