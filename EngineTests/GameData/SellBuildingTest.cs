@@ -25,17 +25,75 @@ public class SellBuildingTest : IClassFixture<SaveGameFixture> {
 		return gameData.Buildings.First(b => b.name == name);
 	}
 
+	// A quarter of the shields in gold, 1 for every 4 (Civ3Conquests.exe
+	// 1.22, FUN_004ba270): 15 for a Temple of 60.
+	[Theory]
+	[InlineData("Temple", 15)]
+	[InlineData("Bank", 40)]
+	[InlineData("Barracks", 10)]
+	public void SellingRemovesTheBuildingAndPaysAQuarterOfItsShields(string name, int gold) {
+		player.civilization.traits.Clear();
+		player.isHuman = true;
+		Building building = Named(name);
+		city.AddBuilding(building);
+		int before = player.gold;
+		city.SetStoredShields(3);
+
+		int price = CityInteractions.SellBuilding(city, building);
+
+		Assert.Equal(gold, price);
+		Assert.Equal(before + gold, player.gold);
+		Assert.Equal(3, city.shieldsStored);
+		Assert.DoesNotContain(city.constructed_buildings, cb => cb.building == building);
+	}
+
+	// With Recycling a quarter of the shields goes into the box too, up to
+	// what the city builds costs, and can't go to a wonder later (FUN_004ba2c0
+	// and FUN_004ba3a0).
 	[Fact]
-	public void SellingRemovesTheBuildingAndPaysItsShieldCost() {
-		Building temple = Named("Temple");
-		city.AddBuilding(temple);
+	public void RecyclingPutsAQuarterOfTheShieldsInTheBox() {
+		player.civilization.traits.Clear();
+		player.isHuman = true;
+		player.knownTechs.Add(gameData.techs.First(t => t.HasFlag(SaveTech.Flag.EnablesRecycling)).id);
+		city.itemBeingProduced = Named("Library");
+		city.SetStoredShields(3);
+		city.AddBuilding(Named("Temple"));
+		Assert.Equal("Are you sure you want to sell this improvement for 15 gold and 15 shields?",
+			new MsgDisplaySellBuildingPopup(city, Named("Temple")).Question);
+
+		Assert.Equal(15, city.SellBuilding(Named("Temple")));
+		Assert.Equal(18, city.shieldsStored);
+		Assert.NotNull(city.WhyCannotChangeProduction(gameData.Buildings.First(b => b.IsGreatWonder())));
+
+		city.soldBuildingThisTurn = false;
+		city.SetStoredShields(player.ShieldCost(Named("Library")) - 1);
+		city.AddBuilding(Named("Temple"));
+		city.SellBuilding(Named("Temple"));
+		Assert.Equal(player.ShieldCost(Named("Library")), city.shieldsStored);
+	}
+
+	[Fact]
+	public void ASaleGivesAWonderNoShields() {
+		player.knownTechs.Add(gameData.techs.First(t => t.HasFlag(SaveTech.Flag.EnablesRecycling)).id);
+		city.itemBeingProduced = gameData.Buildings.First(b => b.IsGreatWonder());
+		city.SetStoredShields(3);
+		city.AddBuilding(Named("Temple"));
+		Assert.Equal(0, city.SaleShields(Named("Temple")));
+		Assert.True(city.SellBuilding(Named("Temple")) > 0);
+		Assert.Equal(3, city.shieldsStored);
+		Assert.False(city.receivedForestShields);
+	}
+
+	// A new power plant replaces the old one, which is sold (FUN_004b3f20).
+	[Fact]
+	public void AReplacedPowerPlantIsSold() {
+		player.isHuman = true;
+		city.AddBuilding(Named("Coal Plant"));
 		int gold = player.gold;
-
-		int price = CityInteractions.SellBuilding(city, temple);
-
-		Assert.Equal(player.ShieldCost(temple), price);
-		Assert.Equal(gold + price, player.gold);
-		Assert.DoesNotContain(city.constructed_buildings, cb => cb.building == temple);
+		city.AddBuilding(Named("Solar Plant"));
+		Assert.Equal(gold + player.ShieldCost(Named("Coal Plant")) / 4, player.gold);
+		Assert.DoesNotContain(city.constructed_buildings, cb => cb.building == Named("Coal Plant"));
+		Assert.Contains(city.constructed_buildings, cb => cb.building == Named("Solar Plant"));
 	}
 
 	[Fact]

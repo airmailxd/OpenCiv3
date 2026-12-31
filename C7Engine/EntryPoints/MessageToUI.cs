@@ -289,19 +289,26 @@ namespace C7Engine {
 	}
 
 	// The player asked to sell an improvement in the city: why it can't, or
-	// the gold it would bring.
+	// the gold and shields it would bring.
 	public class MsgDisplaySellBuildingPopup : MessageToUI {
 		public City city;
 		public Building building;
 		public string errorMessage;
 		public int gold;
+		public int shields;
 
-		public MsgDisplaySellBuildingPopup(City city, Building building, string errorMessage, int gold) {
+		public MsgDisplaySellBuildingPopup(City city, Building building) {
 			this.city = city;
 			this.building = building;
-			this.errorMessage = errorMessage;
-			this.gold = gold;
+			errorMessage = city.WhyCannotSell(building);
+			if (errorMessage == null) {
+				gold = city.SalePrice(building);
+				shields = city.SaleShields(building);
+			}
 		}
+
+		// Civ3's Script.txt, IMPROVEMENT_SCRAP.
+		public string Question => $"Are you sure you want to sell this improvement for {gold} gold and {shields} {(shields == 1 ? "shield" : "shields")}?";
 	}
 
 	// The player asked to draft a citizen in the city: why it can't, or the

@@ -983,7 +983,10 @@ retreat bonus, see `QueryCiv3/BiqSections/Expr.cs`), so it is not a source eithe
   normally (the territory rule above; the War Academy's "Early Industrial Railroad Intrusion",
   https://civfanatics.com/civ3/strategy/military/early-industrial-railroad-intrusion/, depends on this).
 - **Units that win an attack advance into the tile only if it is empty.** README-V 1.21f: "Fixed bug involving extra
-  movement costs if the unit can't advance after combat." The exact advance rule is UNVERIFIED.
+  movement costs if the unit can't advance after combat." virt (2001, vanilla era), answering how to attack without
+  moving, https://forums.civfanatics.com/threads/attacking-without-moving-into-their-square.8372/: "If you attack and the
+  unit you kill was the last in the square, you will advance into that square. The way you can avoid this is to use units
+  that can move after the attack, like cavalry." Whether it holds for the last defender of a town too is UNVERIFIED.
 
 ---
 

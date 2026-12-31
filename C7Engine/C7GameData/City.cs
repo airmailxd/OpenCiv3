@@ -2499,9 +2499,15 @@ namespace C7GameData {
 		public const int MaxBorderExpansionLevel = 6;
 
 		public void AddBuilding(Building building) {
-			// A new power plant replaces any other one in the city.
+			// A new power plant replaces any other one in the city, which is
+			// sold, as in Civ3 (Civ3Conquests.exe 1.22, FUN_004b3f20).
 			if (building.replacesOtherBuildings) {
-				constructed_buildings.RemoveAll(cb => cb.building.replacesOtherBuildings);
+				foreach (CityBuilding old in constructed_buildings.FindAll(cb => cb.building.replacesOtherBuildings && cb.building.CanBeSold)) {
+					int gold = Scrap(old);
+					if (owner != null) {
+						owner.gold += gold;
+					}
+				}
 			}
 			constructed_buildings.Add(new CityBuilding {
 				building = building,
@@ -2526,17 +2532,9 @@ namespace C7GameData {
 		// under the Temple of Artemis; and "the aqueduct falls into this
 		// category, and I think the hospital does as well"
 		// (https://www.gog.com/forum/sid_meiers_civilization_series/civilization_3_cant_sell_city_improvements).
-		// Civ3 asks "Are you sure you want to sell this improvement for $NUM0
-		// gold and $NUM1 shields?" (Script.txt, IMPROVEMENT_SCRAP); the
-		// shields are Recycling's "Returns 25% of the shield cost when
-		// selling improvements in addition to the gold received" (Conquests
-		// Civilopedia, TECH_Recycling), which no BIQ flag we read gives, so
-		// it isn't modelled.
-		//
-		// UNVERIFIED (simplest consistent behaviour): the gold. No source
-		// found gives it; we pay the building's shield cost in gold. Small
-		// wonders count as wonders, and the buildings that lift the city's
-		// size limit (aqueducts, hospitals) as the ones that can't be sold.
+		// Small wonders count as wonders, and the buildings that lift the
+		// city's size limit (aqueducts, hospitals) are the ones that can't be
+		// sold. For what a sale brings see SalePrice and SaleShields.
 		public string WhyCannotSell(Building building) {
 			CityBuilding cb = constructed_buildings.Find(c => c.building == building);
 			if (cb == null) {
@@ -2560,8 +2558,42 @@ namespace C7GameData {
 			return null;
 		}
 
+		// The gold a sale brings: the building's shields at the rate Wealth
+		// turns shields into gold, 4 for each gold in Conquests, rounded down
+		// (Civ3Conquests.exe 1.22, FUN_004ba270; Lord Emsworth's "1 gold for
+		// every 4 shields",
+		// https://forums.civfanatics.com/threads/quick-answers-newbie-questions.318752/post-11000242).
+		// Economics, which doubles Wealth, doesn't change it.
 		public int SalePrice(Building building) {
-			return Math.Max(0, owner.ShieldCost(building));
+			if (owner == null) {
+				return 0;
+			}
+			return Math.Max(0, owner.ShieldCost(building)) / Math.Max(1, owner.rules?.ShieldCostPerGold ?? 1);
+		}
+
+		// The shields a sale puts in the box as well once we know Recycling:
+		// "Returns 25% of the shield cost when selling improvements in
+		// addition to the gold received" (Conquests Civilopedia,
+		// TECH_Recycling). None towards a wonder, the Palace, a spaceship part
+		// or Wealth (FUN_004ba2c0 and FUN_00576010), like a forest's.
+		public int SaleShields(Building building) {
+			if (owner == null || !CanReceiveForestShields() || !owner.HasTechEnabling(C7GameData.Save.SaveTech.Flag.EnablesRecycling)) {
+				return 0;
+			}
+			return Math.Max(0, owner.ShieldCost(building)) / 4;
+		}
+
+		// Removes a building that is sold, puts its shields in the box, up to
+		// the cost of what the city builds, and returns the gold it brings,
+		// for the caller to give the owner.
+		public int Scrap(CityBuilding building) {
+			int gold = SalePrice(building.building);
+			int shields = SaleShields(building.building);
+			if (shields > 0) {
+				shieldsStored = Math.Min(shieldsStored + shields, owner.ShieldCost(itemBeingProduced));
+			}
+			RemoveBuilding(building);
+			return gold;
 		}
 
 		// Sells the building, returning the gold it brought, or -1 if it
@@ -2572,8 +2604,12 @@ namespace C7GameData {
 				log.Warning("Not selling {Building} in {City}: {Error}", building, this, why);
 				return -1;
 			}
-			int gold = SalePrice(building);
-			RemoveBuilding(constructed_buildings.Find(c => c.building == building));
+			// Shields from a sale can't go to a wonder later on either, like a
+			// forest's (FUN_004ba3a0 sets the flag that FUN_004c7580 looks at).
+			if (SaleShields(building) > 0) {
+				receivedForestShields = true;
+			}
+			int gold = Scrap(constructed_buildings.Find(c => c.building == building));
 			owner.gold += gold;
 			soldBuildingThisTurn = true;
 			return gold;

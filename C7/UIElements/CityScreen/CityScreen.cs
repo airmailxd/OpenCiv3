@@ -828,8 +828,7 @@ public partial class CityScreen : Control {
 				if (shown == null) {
 					return;
 				}
-				string why = shown.WhyCannotSell(toSell);
-				new MsgDisplaySellBuildingPopup(shown, toSell, why, why == null ? shown.SalePrice(toSell) : 0).send();
+				new MsgDisplaySellBuildingPopup(shown, toSell).send();
 			});
 		}
 	}

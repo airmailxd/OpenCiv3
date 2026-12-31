@@ -139,8 +139,10 @@ public class WonderGrowthProductionTest {
 		gameData.rules = player.rules;
 
 		// With no workable tiles (rank 0), new citizens only need the city
-		// tile's map for the distance check.
-		Tile tile = new(ID.None("tile")) { map = new GameMap() { numTilesWide = 10, numTilesTall = 10 } };
+		// tile's map for the distance check, and to look around on.
+		GameMap map = new() { numTilesWide = 10, numTilesTall = 10 };
+		map.tiles.AddRange(System.Linq.Enumerable.Repeat(Tile.NONE, 50));
+		Tile tile = new(ID.None("tile")) { map = map };
 		City city = new(tile, player, "Gotham", ID.None("city"));
 		tile.cityAtTile = city;
 		player.cities.Add(city);

@@ -1977,9 +1977,8 @@ public partial class Game : Node {
 						new InformationalPopup(mDSBP.errorMessage),
 						PopupOverlay.PopupCategory.Advisor);
 				} else {
-					// Civ3's Script.txt, IMPROVEMENT_SCRAP.
 					popupOverlay.ShowPopup(
-						new ConfirmationPopup(message: $"Are you sure you want to sell this improvement for {mDSBP.gold} gold?",
+						new ConfirmationPopup(message: mDSBP.Question,
 												yesText: "Sure I'm sure!",
 												noText: "No I've had second thoughts!",
 												yesAction: () => {

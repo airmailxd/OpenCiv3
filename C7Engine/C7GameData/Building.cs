@@ -57,6 +57,9 @@ namespace C7GameData {
 		public bool onlyUsefulInTowns;
 		// A city keeps only one building with this flag (the power plants).
 		public bool replacesOtherBuildings;
+		// Whether Civ3 ever sells it: not a palace, a wonder, or a building
+		// that lets a city grow (Aqueduct, Hospital).
+		public bool CanBeSold => !isCenterOfEmpire && !isSmallWonder && !IsGreatWonder() && !allowsCitySize2 && !allowsCitySize3;
 		// Against land attacks, and against naval ones (see
 		// City.GetDefenseBonuses).
 		public StrengthBonus? combatDefenseBonus;

@@ -1710,10 +1710,11 @@ namespace C7GameData {
 			// The turn's income and deals come first, then building and unit
 			// upkeep, in a random order: units first one time in four. When
 			// the treasury is short of either, it's emptied, and one building
-			// is deleted from a random city, or one unit disbanded, for no
-			// gold; the sliders are left alone. So at most one of each goes a
-			// turn (Civ3Conquests.exe 1.22: FUN_0056c5a0, FUN_0056c370 for the
-			// buildings and FUN_0056a070 for the units). The order is rolled
+			// of a random city is sold (see City.SalePrice), or one unit
+			// disbanded; the sliders are left alone. So at most one of each
+			// goes a turn (Civ3Conquests.exe 1.22: FUN_0056c5a0, FUN_0056c370
+			// and FUN_004c8b40 for the buildings, which pays for the one it
+			// takes, and FUN_0056a070 for the units). The order is rolled
 			// only when the treasury falls short, so other turns leave the
 			// random numbers alone.
 			PlayerCommerceBreakdown turnFlows = FlowsFrom(cityFlows, unitSupportCost);
@@ -1766,7 +1767,7 @@ namespace C7GameData {
 				gameData.RemoveUnit(unitToRemove);
 			}
 
-			// Deletes an improvement from a random city that has one to lose.
+			// Sells an improvement of a random city that has one to lose.
 			void LoseImprovement() {
 				(City city, CityBuilding building) = ImprovementToLoseInRandomCity(gameData);
 				if (city == null) {
@@ -1774,7 +1775,7 @@ namespace C7GameData {
 				}
 				log.Information("{Player} is out of gold, losing the {Building} in {City}", this, building.building.name, city);
 				lostImprovement = $"{building.building.name} at {city.name}";
-				city.RemoveBuilding(building);
+				treasury += city.Scrap(building);
 				new MsgCityChanged(city).send();
 			}
 
@@ -1822,7 +1823,7 @@ namespace C7GameData {
 			return best;
 		}
 
-		// The improvement Civ3 deletes when building upkeep can't be paid: the
+		// The improvement Civ3 sells when building upkeep can't be paid: the
 		// cities are gone through from a random one, and the buildings of each
 		// from a random place in the list of all buildings, to the first that
 		// costs upkeep and isn't a palace, a wonder, or one that lets a city
@@ -1836,7 +1837,7 @@ namespace C7GameData {
 				int first = GameData.rng.Next(buildings.Count);
 				for (int j = 0; j < buildings.Count; ++j) {
 					Building b = buildings[(first + j) % buildings.Count];
-					if (b.isCenterOfEmpire || b.isSmallWonder || b.IsGreatWonder() || b.allowsCitySize2 || b.allowsCitySize3) {
+					if (!b.CanBeSold) {
 						continue;
 					}
 					CityBuilding built = city.constructed_buildings.Find(cb => cb.building == b);

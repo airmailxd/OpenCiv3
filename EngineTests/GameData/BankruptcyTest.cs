@@ -231,12 +231,19 @@ public class BankruptcyTest {
 		Assert.Contains(king, player.units);
 	}
 
+	// The treasury is emptied first, then gets what the building sells for
+	// (FUN_004c8b40 pays FUN_004ba270's price), whoever is broke.
 	[Fact]
-	public void ABuildingIsDeletedFromARandomCityForNoGold() {
+	public void ABuildingOfARandomCityIsSold() {
 		City other = new(Tile.NONE, player, "Poorer", ID.None("city"));
 		player.cities.Add(other);
 		CityBuilding bank = AddBuilding("Bank", 2);
 		CityBuilding otherBank = AddBuilding("Bank", 2, where: other);
+		bank.building.shieldCost = 160;
+		player.rules.ShieldCostPerGold = 4;
+		player.isHuman = true;
+		int price = other.SalePrice(bank.building);
+		Assert.Equal(40, price);
 		player.gold = 3;
 
 		// Buildings are paid first, then the second city is picked.
@@ -244,7 +251,7 @@ public class BankruptcyTest {
 
 		Assert.Contains(bank, city.constructed_buildings);
 		Assert.DoesNotContain(otherBank, other.constructed_buildings);
-		Assert.Equal(0, player.gold);
+		Assert.Equal(price, player.gold);
 	}
 
 	// Wall Street's interest is capped "at 50 gold per turn" (Civilopedia
