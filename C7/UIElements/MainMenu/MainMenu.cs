@@ -15,6 +15,7 @@ public partial class MainMenu : Node {
 	GlobalSingleton Global;
 
 	private static bool devWatchUsed = false;
+	private bool menuBusy;
 	AudioManager AudioManager;
 
 	public override void _Ready() {
@@ -24,6 +25,9 @@ public partial class MainMenu : Node {
 		DisplayServer.WindowSetTitle((string)ProjectSettings.GetSetting("application/config/name"));
 
 		try {
+			GameReports.CrashTestIfAsked(this);
+			// Another dialog or screen is about to open over the menu.
+			menuBusy = ServerGames.OpenOnMenu || ServerGames.MenuNotice != null;
 			ShowVersion();
 			DisplayTitleScreen();
 
@@ -316,11 +320,19 @@ public partial class MainMenu : Node {
 		IntroVideo intro = IntroVideo.TakeForLaunch();
 		if (intro == null) {
 			PlayMusic();
+			CallDeferred(nameof(ShowCrashReportNotice));
 			return;
 		}
 		log.Information("Playing the intro movie");
 		intro.Finished += PlayMusic;
+		intro.Finished += ShowCrashReportNotice;
 		AddChild(intro);
+	}
+
+	private void ShowCrashReportNotice() {
+		if (!menuBusy) {
+			CrashReportNotice.ShowIfNeeded(this);
+		}
 	}
 
 	private void PlayMusic() {

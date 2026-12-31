@@ -1521,7 +1521,7 @@ public class LanHost : IDisposable {
 	// themselves, until a guest is in their seat again.
 	public void ContinueWithoutAbsentPlayers() {
 		foreach (Seat seat in seats.Where(s => !s.IsTaken && !s.away && s.standIn == StandIn.None)) {
-			log.Information("Going on without {Player}", seat.takenBy ?? seat.info.playerName ?? seat.info.playerID.ToString());
+			log.Information("Going on without {Name}", seat.takenBy ?? seat.info.playerName ?? seat.info.playerID.ToString());
 			seat.away = true;
 		}
 		BroadcastLobby();
@@ -2248,7 +2248,7 @@ public class LanHost : IDisposable {
 			return true;
 		}
 		log.Information("The owner, {Owner}, chose {StandIn} to play {Player} until they're back",
-			owner.takenBy, standIn, seat.takenBy ?? playerID.ToString());
+			owner.takenBy, standIn, playerID);
 		bool hotseatBefore = seat.standIn == StandIn.Hotseat;
 		seat.away = false;
 		SetStandIn(seat, standIn);

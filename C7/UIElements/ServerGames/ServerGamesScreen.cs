@@ -380,7 +380,7 @@ public partial class ServerGamesScreen : Control {
 				return;
 			}
 			GameServerSettings.SaveSession(GameServerSettings.Url, session);
-			log.Information("{Action} to the game server as {Username}", signUp ? "Signed up" : "Logged in", session.Username);
+			log.Information("{Action} to the game server", signUp ? "Signed up" : "Logged in");
 			ShowGames();
 			RefreshAll(signUp ? $"Welcome, {session.Username}. Your games will be listed here." : null);
 		} catch (GameServerException e) {

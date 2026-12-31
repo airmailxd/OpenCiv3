@@ -79,6 +79,12 @@ public partial class PreferencesPopup : Popup {
 		AddOption(audio, "All Sounds On", Preferences.Option.AllSoundsOn, "Off, the game makes no sound at all.");
 		AddOption(audio, "Music On", Preferences.Option.MusicOn, "Plays music. Its volume is on the Settings page of the main menu.");
 		AddOption(audio, "Sound FX On", Preferences.Option.SoundFxOn, "Plays sound effects, interface sounds and ambience.");
+		// Kept with the crash reports (see GameReports), not in the game.
+		AddHeading(audio, "REPORTS");
+		Civ3Checkbox reports = MakeCheckbox("Send Crash Reports", GameReports.CrashReportsOn,
+			"If the game crashes, sends what went wrong and the end of the game's log to help fix it.\nYour name, computer name and addresses are taken out first.");
+		reports.Toggled += GameReports.SetCrashReports;
+		audio.AddChild(reports);
 
 		Label note = new() {
 			Text = "Greyed-out preferences aren't available yet. Caps Lock switches every animation on or off for now; "
