@@ -259,8 +259,15 @@ public class CrashReportsTest {
 		// process is taken to be gone, unless still says otherwise.
 		public CrashGuard Guard(string version = "0.17.0", string ownLog = null, string server = "http://127.0.0.1:9/", Func<RunMarker, bool> still = null) =>
 			new(new CrashGuardOptions {
-				Game = FeedbackProtocol.Demo, Version = version, Folder = Folder, GodotLogs = Logs, OwnLog = ownLog,
-				Server = () => new Uri(server), Handler = Server, Names = Names, LogCheck = Timeout.InfiniteTimeSpan,
+				Game = FeedbackProtocol.Demo,
+				Version = version,
+				Folder = Folder,
+				GodotLogs = Logs,
+				OwnLog = ownLog,
+				Server = () => new Uri(server),
+				Handler = Server,
+				Names = Names,
+				LogCheck = Timeout.InfiniteTimeSpan,
 				StillRunning = still ?? (_ => false),
 			});
 
@@ -458,7 +465,9 @@ public class CrashReportsTest {
 		Assert.False(new ReportFolder(dir.Path).Settings().CrashReports);
 
 		QueuedReport report = new() {
-			Id = FeedbackProtocol.NewInstallId(), Queued = DateTimeOffset.UnixEpoch, Crash = new CrashReport { Kind = FeedbackProtocol.ManagedException },
+			Id = FeedbackProtocol.NewInstallId(),
+			Queued = DateTimeOffset.UnixEpoch,
+			Crash = new CrashReport { Kind = FeedbackProtocol.ManagedException },
 		};
 		folder.Add(report);
 		Assert.Single(folder.Pending());
@@ -808,7 +817,8 @@ public class CrashReportsTest {
 		}
 		QueuedReport a = Crash(1), b = Crash(2), c = Crash(3), d = Crash(4);
 		QueuedReport feedback = new() {
-			Id = Guid.NewGuid().ToString("N"), Queued = DateTimeOffset.UnixEpoch.AddMinutes(5),
+			Id = Guid.NewGuid().ToString("N"),
+			Queued = DateTimeOffset.UnixEpoch.AddMinutes(5),
 			Feedback = new FeedbackReport { Category = FeedbackProtocol.Bug, Text = "The map flickers." },
 		};
 		foreach (QueuedReport r in new[] { a, b, c, d, feedback }) {
@@ -839,7 +849,12 @@ public class CrashReportsTest {
 		Task<int> between = null;
 		int asked = 0;
 		guard = new CrashGuard(new CrashGuardOptions {
-			Game = FeedbackProtocol.Demo, Version = "0.17.0", Folder = g.Folder, Handler = g.Server, Names = Names, LogCheck = Timeout.InfiniteTimeSpan,
+			Game = FeedbackProtocol.Demo,
+			Version = "0.17.0",
+			Folder = g.Folder,
+			Handler = g.Server,
+			Names = Names,
+			LogCheck = Timeout.InfiniteTimeSpan,
 			StillRunning = _ => false,
 			Server = () => {
 				if (Interlocked.Increment(ref asked) == 1) {

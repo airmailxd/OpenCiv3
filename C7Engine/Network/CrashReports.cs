@@ -692,7 +692,7 @@ public static class WindowsCrashEvents {
 					}
 					yield break;
 				}
-				for (int at = 0; at + 56 <= read; ) {
+				for (int at = 0; at + 56 <= read;) {
 					int length = (int)BitConverter.ToUInt32(buffer, at);
 					if (length < 56 || at + length > read) {
 						yield break;
@@ -915,8 +915,14 @@ public sealed class CrashGuard : IDisposable {
 		// can be read, or for the next start.
 		ReportSettings settings = Folder.Settings();
 		List<RunMarker> ended = Folder.BeginRun(new RunMarker {
-			ProcessId = ProcessId, Started = now, ProcessStarted = ProcessStarted, Version = options.Version, Application = Application,
-			LogPath = options.OwnLog, LogStart = ownStart, LogFile = SameFile(ownFile, options.OwnLog) ? null : ownFile,
+			ProcessId = ProcessId,
+			Started = now,
+			ProcessStarted = ProcessStarted,
+			Version = options.Version,
+			Application = Application,
+			LogPath = options.OwnLog,
+			LogStart = ownStart,
+			LogFile = SameFile(ownFile, options.OwnLog) ? null : ownFile,
 		}, options.StillRunning, claim: !settings.Unread);
 		logRead = 0;
 		if (settings.Unread) {
@@ -1152,7 +1158,10 @@ public sealed class CrashGuard : IDisposable {
 			}
 			QueueCrash(new CrashReport {
 				ReportId = Guid.NewGuid().ToString("N"),
-				Game = options.Game, Version = options.Version, Platform = Platform, Application = Application,
+				Game = options.Game,
+				Version = options.Version,
+				Platform = Platform,
+				Application = Application,
 				Kind = FeedbackProtocol.ManagedException,
 				ExceptionType = e.GetType().FullName,
 				Message = e.Message,
@@ -1160,7 +1169,8 @@ public sealed class CrashGuard : IDisposable {
 				LogTail = LiveLog(),
 				Note = note ?? (terminating ? "Nothing caught it; the game closed." : "Nothing caught it; the game went on."),
 				At = options.Now(),
-				ProcessId = ProcessId, ProcessStarted = ProcessStarted,
+				ProcessId = ProcessId,
+				ProcessStarted = ProcessStarted,
 			});
 			if (terminating) {
 				Folder.MarkReported();
@@ -1213,13 +1223,19 @@ public sealed class CrashGuard : IDisposable {
 		foreach (LoggedException x in found) {
 			QueueCrash(new CrashReport {
 				ReportId = Guid.NewGuid().ToString("N"),
-				Game = options.Game, Version = options.Version, Platform = Platform, Application = Application,
+				Game = options.Game,
+				Version = options.Version,
+				Platform = Platform,
+				Application = Application,
 				Kind = FeedbackProtocol.ManagedException,
-				ExceptionType = x.Type, Message = x.Message, StackTrace = x.StackTrace,
+				ExceptionType = x.Type,
+				Message = x.Message,
+				StackTrace = x.StackTrace,
 				LogTail = LiveLog(),
 				Note = "Caught by Godot in a callback; the game went on.",
 				At = options.Now(),
-				ProcessId = ProcessId, ProcessStarted = ProcessStarted,
+				ProcessId = ProcessId,
+				ProcessStarted = ProcessStarted,
 			});
 		}
 		if (send && found.Count > 0) {

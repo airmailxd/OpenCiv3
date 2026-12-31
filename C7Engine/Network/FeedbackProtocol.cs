@@ -43,7 +43,13 @@ public static class FeedbackProtocol {
 
 	// A subject as the form shows it.
 	public static string CategoryLabel(string category) => category switch {
-		Bug => "Bug", Gameplay => "Gameplay", Balance => "Balance", Ui => "UI", Performance => "Performance", Idea => "Idea", _ => "Other",
+		Bug => "Bug",
+		Gameplay => "Gameplay",
+		Balance => "Balance",
+		Ui => "UI",
+		Performance => "Performance",
+		Idea => "Idea",
+		_ => "Other",
 	};
 
 	// Which game sent it: Astral Dominion's demo, the full game (its client,
