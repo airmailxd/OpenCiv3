@@ -45,6 +45,10 @@ public partial class RightClickMenu : VBoxContainer {
 		if (offScreen.Y > 0) {
 			position.Y = Mathf.Max(0, position.Y - offScreen.Y);
 		}
+		// Nor under the controls of someone watching, which are drawn over it.
+		if (WatchPanel.Current is { Visible: true } panel && panel.GetGlobalRect().Intersects(new Rect2(position, this.Size))) {
+			position.X = Mathf.Max(0, panel.GetGlobalRect().Position.X - this.Size.X);
+		}
 		this.SetPosition(position);
 
 		// Godot 4.2.1 does not have an accessor for the position, so store it ourselves.
@@ -523,21 +527,6 @@ public partial class RightClickWatcherMenu : RightClickMenu {
 			AddCivilopediaItem(city);
 		}
 
-		if (units.Count > 0) {
-			AddTreeSeparator();
-			// Those aboard a transport or in an army come after it.
-			foreach (MapUnit unit in units
-				.GroupBy(u => u.CanCarryUnits() ? u.id : u.loadedOnUnitId ?? ID.None("Other"))
-				.SelectMany(g => g.OrderBy(u => u.CanCarryUnits() ? 0 : 1))) {
-				Civilization civ = unit.owner.civilization;
-				string whose = string.IsNullOrEmpty(civ.adjective) ? civ.noun : civ.adjective;
-				AddItem($"{(unit.IsLoaded() ? "    " : "")}{whose} {unit.Describe()}", () => {
-					CloseAndDelete();
-					Civilopedia.OpenFor(unit.unitType);
-				});
-			}
-		}
-
 		// The civs here, to watch the game as.
 		ID watchedAs = EngineStorage.gameData.watchedAs;
 		List<Player> civs = units.Select(u => u.owner).Prepend(city?.owner)
@@ -551,6 +540,45 @@ public partial class RightClickWatcherMenu : RightClickMenu {
 				});
 			}
 		}
+
+		if (units.Count > 0) {
+			AddTreeSeparator();
+			AddUnits(units);
+		}
+	}
+
+	// The units, last in the menu as there can be over a hundred: those alike
+	// share a line, and what doesn't fit on the screen is only counted. Those
+	// aboard a transport or in an army come after it.
+	private void AddUnits(List<MapUnit> units) {
+		HashSet<ID> carriers = units.Where(u => u.loadedOnUnitId != null).Select(u => u.loadedOnUnitId).ToHashSet();
+		List<(string text, MapUnit first, int count)> lines = units
+			.GroupBy(u => carriers.Contains(u.id) ? u.id : u.loadedOnUnitId ?? ID.None("Other"))
+			.SelectMany(g => g.OrderBy(u => carriers.Contains(u.id) ? 0 : 1).GroupBy(Describe))
+			.Select(alike => (alike.Key, alike.First(), alike.Count())).ToList();
+
+		float room = GetViewportRect().Size.Y - GetCombinedMinimumSize().Y;
+		int shown = 0;
+		foreach ((string text, MapUnit first, int count) in lines) {
+			Button item = AddItem(count > 1 ? $"{text} x{count}" : text, () => {
+				CloseAndDelete();
+				Civilopedia.OpenFor(first.unitType);
+			});
+			float height = item.GetCombinedMinimumSize().Y;
+			room -= height;
+			shown++;
+			// The last line there's room for counts the rest.
+			if (shown < lines.Count && room < 2 * height) {
+				AddItem($"... and {lines.Skip(shown).Sum(l => l.count)} more units", null).Disabled = true;
+				return;
+			}
+		}
+	}
+
+	private static string Describe(MapUnit unit) {
+		Civilization civ = unit.owner.civilization;
+		string whose = string.IsNullOrEmpty(civ.adjective) ? civ.noun : civ.adjective;
+		return $"{(unit.IsLoaded() ? "    " : "")}{whose} {unit.Describe()}";
 	}
 }
 

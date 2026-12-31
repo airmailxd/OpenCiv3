@@ -3942,8 +3942,6 @@ public partial class Game : Node {
 		watchPanelLayer.AddChild(panel);
 		panel.SetAnchorsPreset(Control.LayoutPreset.TopRight);
 		panel.GrowHorizontal = Control.GrowDirection.Begin;
-		panel.OffsetLeft = panel.OffsetRight = 0;
-		panel.OffsetTop = panel.OffsetBottom = 48;
 		AddChild(watchPanelLayer);
 	}
 
@@ -3966,6 +3964,8 @@ public partial class Game : Node {
 	// watcher's controls too.
 	public bool ShowsWatchPanel => !cityScreen.Visible && !civilopedia.Visible && !diplomacy.Visible
 		&& !EndOfGame.InProgress && GetNode<Control>("CanvasLayer/Control").Visible;
+
+	public bool ShowsAdvisorOrReport => advisor.Visible || gameViews.Visible;
 
 	// Watches the game as the civilization, with its fog of war, or with
 	// null sees everything. Works at any time, also while the AIs move.
