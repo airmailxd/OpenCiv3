@@ -59,8 +59,9 @@ namespace C7Engine.AI.Advanced {
 				if (steps == moves) {
 					break;
 				}
-				foreach (Tile n in t.neighbors.Values) {
-					if (n != Tile.NONE && !reach.ContainsKey(n) && SeaRoutes.Sailable(ship, n) && (n.unitsOnTile.Count == 0 || !AIFogOfWar.SeesUnitsOn(us, n) || ship.CanEnterPeacefully(n))) {
+				// (What it could sink on it only passes, see StopFor.)
+				foreach ((Tile n, int _) in Crossings.Onward(ship, t, 0, Crossings.Widest(ship))) {
+					if (!reach.ContainsKey(n) && (n.unitsOnTile.Count == 0 || !AIFogOfWar.SeesUnitsOn(us, n) || ship.CanEnterPeacefully(n))) {
 						reach[n] = (steps + 1, t);
 						open.Enqueue(n);
 					}

@@ -162,20 +162,25 @@ namespace C7Engine.AI.Advanced {
 
 			public Sailing(Player us, IEnumerable<(Tile tile, City port)> from) {
 				UnitPrototype type = BestShip(states.GetOrCreateValue(us), us);
-				Queue<Tile> open = new();
+				Queue<(Tile tile, int open, int steps, City port)> line = new();
+				Crossings.Seen seen = new();
 				MapUnit ship = null;
 				foreach ((Tile tile, City port) in from) {
 					ship ??= us.units.Find(SeaRoutes.IsTransport) ?? type?.GetInstance(ID.None(type.name), type, us, location: tile);
 					if (ship != null && reached.TryAdd(tile, (0, port))) {
-						open.Enqueue(tile);
+						seen.Add(tile, 0);
+						line.Enqueue((tile, 0, 0, port));
 					}
 				}
-				while (open.TryDequeue(out Tile t)) {
-					(int steps, City port) = reached[t];
-					foreach (Tile n in t.neighbors.Values) {
-						if (n != Tile.NONE && !reached.ContainsKey(n) && SeaRoutes.Sailable(ship, n)) {
-							reached[n] = (steps + 1, port);
-							open.Enqueue(n);
+				int widest = ship == null ? 0 : Crossings.Widest(ship);
+				while (line.TryDequeue(out var at)) {
+					foreach ((Tile n, int open) in Crossings.Onward(ship, at.tile, at.open, widest)) {
+						if (seen.Add(n, open)) {
+							// (No one stops where the ship might sink.)
+							if (open == 0) {
+								reached.TryAdd(n, (at.steps + 1, at.port));
+							}
+							line.Enqueue((n, open, at.steps + 1, at.port));
 						}
 					}
 				}
@@ -190,10 +195,10 @@ namespace C7Engine.AI.Advanced {
 				await SailWarily(s, us, ship, to);
 				return;
 			}
-			TilePath path = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, to, ship);
+			TilePath path = Crossings.On(us) ? Crossings.Route(ship, to) : PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, to, ship);
 			while (path != null && path.PathLength() > 0 && ship.movementPoints.canMove && PlayerAI.IsStillOurs(ship, us)) {
 				Tile next = path.PeekNext();
-				if (!ship.CanEnterPeacefully(next)) {
+				if (!ship.CanEnterPeacefully(next) || Crossings.On(us) && Crossings.Waits(ship, path)) {
 					return;
 				}
 				path.Next();

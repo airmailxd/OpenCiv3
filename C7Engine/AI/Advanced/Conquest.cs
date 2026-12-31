@@ -47,6 +47,15 @@ namespace C7Engine.AI.Advanced {
 		public const string FastTurnsKnob = "FastTurns";
 		public const string MarchRiskKnob = "MarchRisk";
 		public const string MusterKnob = "MusterTurns";
+		// How many turns' march a stack goes at most, if there is a city no further
+		// off. (Of 750 stacks sent against a city before turn 170, those with up to
+		// three tiles to go took it in two cases of three, those with seven or more
+		// in one of three: the garrison had grown, somebody else came first, or they
+		// were caught on the way. For each soldier and day the near ones brought
+		// five times as much. Measured with tools/ai-ladder.)
+		public const string NearKnob = "NearFirst";
+		// Whether a stack reckons with the guards who come to a town before it does.
+		public const string ArrivalsKnob = "Arrivals";
 		public const string ArmySizeKnob = "ArmySize";
 		public const string LastStandKnob = "LastStand";
 		public const string AmpleKnob = "Ample";
@@ -60,6 +69,9 @@ namespace C7Engine.AI.Advanced {
 		public const string FewCitiesKnob = "FewCities";
 		public const string SecondGuardKnob = "SecondGuard";
 		public const string ReadyHealthKnob = "ReadyHealth";
+		// (With .2 for .35 it had three towns more on turn 200, give or take one, of
+		// which half were taken, and one tech more, over 256 games on the project
+		// owner's maps; measured with tools/ai-ladder --like.)
 		public const string GunShareKnob = "GunShare";
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch);
@@ -428,6 +440,18 @@ namespace C7Engine.AI.Advanced {
 				strength = (strength + 2 * known.Average(d => d.strength)) / 3;
 			}
 			return Enumerable.Repeat(new Defender(strength, 3), (int)Math.Ceiling(count - .25)).ToList();
+		}
+
+		// The garrison a stack will find once it is there. A town with one defender
+		// has two by then, one with two has a third in two cases of five, and the
+		// bigger garrisons stay about as they are. (545 stacks sent out before turn
+		// 200: with twice the strength it takes against what they saw they took 1
+		// town in 6 where they had seen one defender, 6 in 10 with two and 7 in 10
+		// with more. Reckoning with those to come brought two towns more of 42 by
+		// then, in 256 games. Measured with tools/ai-ladder --like.)
+		private static List<Defender> OnArrival(State s, Player us, City city) {
+			List<Defender> seen = GarrisonOf(s, us, city);
+			return AdvancedTuning.Get(us, ArrivalsKnob) < .5 || seen.Count is 0 or > 2 ? seen : [.. seen, new Defender(seen.Average(d => d.strength), seen.Count == 1 ? 3 : 1)];
 		}
 
 		// The cities of theirs our land units can march on: known, on a
@@ -1089,11 +1113,12 @@ namespace C7Engine.AI.Advanced {
 			await Reinforce(s, us, pool);
 			while (s.stacks.Count < MaxStacks && pool.Count > 0) {
 				await EngineStorage.YieldIfFrameBudgetSpent();
+				float longest = LongestMarch(s, us, open);
 				Move best = null;
 				foreach (City city in open) {
 					foreach (Gait gait in new[] { Gait.Wheels, Gait.Foot, Gait.Fast }) {
 						(float march, City from) = WaysOf(us, gait).To(city);
-						if (from == null || from.owner != us || march > MaxDistance) {
+						if (from == null || from.owner != us || march > longest) {
 							continue;
 						}
 						Move move = BestMove(s, us, city, from, gait, march, pool, Away(from));
@@ -1146,20 +1171,21 @@ namespace C7Engine.AI.Advanced {
 		private static void FindFronts(State s, Player us, List<City> open, List<MapUnit> pool) {
 			Dictionary<int, City> before = new(s.front);
 			s.front.Clear();
+			float longest = LongestMarch(s, us, open);
 			foreach (IGrouping<int, MapUnit> land in pool.GroupBy(u => u.location.continent)) {
 				List<MapUnit> idle = land.ToList();
 				Dictionary<City, float> scores = new();
 				Dictionary<City, Dictionary<MapUnit, float>> walks = new();
 				foreach (City city in open.Where(c => c.location.continent == land.Key)) {
 					(float march, City from) = WaysOf(us, Gait.Foot).To(city);
-					if (from == null || from.owner != us || march > MaxDistance) {
+					if (from == null || from.owner != us || march > longest) {
 						continue;
 					}
 					if (!walks.TryGetValue(from, out Dictionary<MapUnit, float> turns)) {
 						Reach walk = new(us, from.location, most: FurthestWalk);
 						walks[from] = turns = idle.ToDictionary(u => u, walk.TurnsOf);
 					}
-					List<Defender> garrison = GarrisonOf(s, us, city);
+					List<Defender> garrison = OnArrival(s, us, city);
 					bool atWar = AtWar(us, city.owner);
 					float need = MarginToGo(us, atWar) * (1 + (float)AdvancedTuning.Get(us, MarchRiskKnob) * march);
 					List<MapUnit> force = null;
@@ -1206,7 +1232,7 @@ namespace C7Engine.AI.Advanced {
 					continue;
 				}
 				any = true;
-				List<Defender> garrison = GarrisonOf(s, us, city);
+				List<Defender> garrison = OnArrival(s, us, city);
 				float need = MarginToGo(us, AtWar(us, city.owner)) * (1 + (float)AdvancedTuning.Get(us, MarchRiskKnob) * march);
 				Dictionary<MapUnit, float> turns = away(from);
 				int when = Enumerable.Range(0, MaxMusterTurns + 1).FirstOrDefault(w => ForceFor(us, pool.Where(u => turns.GetValueOrDefault(u, 99) <= w).ToList(), garrison, need, AtWar(us, city.owner) ? 3 : 5, Gait.Foot, march) != null, -1);
@@ -1224,7 +1250,7 @@ namespace C7Engine.AI.Advanced {
 		// Soldiers nothing else is planned for go along with a stack that is
 		// still gathering, if they can be there in time.
 		private static void JoinIdle(State s, Player us, Stack k, List<MapUnit> pool, Dictionary<MapUnit, float> away) {
-			int defenders = Math.Max(1, GarrisonOf(s, us, k.target).Count), room = AdvancedTuning.GetInt(us, MostAlongKnob) * defenders + 1 - k.units.Count(IsFighter);
+			int defenders = Math.Max(1, OnArrival(s, us, k.target).Count), room = AdvancedTuning.GetInt(us, MostAlongKnob) * defenders + 1 - k.units.Count(IsFighter);
 			bool fast = k.units.TrueForAll(u => u.MaxMovementPoints() > 1);
 			bool InTime(MapUnit u) => away.GetValueOrDefault(u, 99) <= Math.Max(1, k.due - Turn);
 			List<MapUnit> more = pool.Where(u => IsFighter(u) && (!fast || u.MaxMovementPoints() > 1) && InTime(u)).Take(Math.Max(0, room)).ToList();
@@ -1259,7 +1285,7 @@ namespace C7Engine.AI.Advanced {
 		// The force to send against the city: the first to be there that is
 		// enough, or null.
 		private static Move BestMove(State s, Player us, City city, City from, Gait gait, float march, List<MapUnit> pool, Dictionary<MapUnit, float> away) {
-			List<Defender> garrison = GarrisonOf(s, us, city);
+			List<Defender> garrison = OnArrival(s, us, city);
 			bool atWar = AtWar(us, city.owner);
 			float need = MarginToGo(us, atWar) * (1 + (float)AdvancedTuning.Get(us, MarchRiskKnob) * march);
 			int before = -1;
@@ -1394,8 +1420,14 @@ namespace C7Engine.AI.Advanced {
 		private static float MarginToGo(Player us, bool atWar) => Math.Max((float)AdvancedTuning.Get(us, SendMarginKnob), atWar ? 0 : (float)AdvancedTuning.Get(us, FirstBlowKnob) * Margin(us));
 
 		// Defenders for each attacker and siege engine in the field: each
-		// takes the blows meant for them.
-		private static float EscortShare(Player us) => (float)AdvancedTuning.Get(us, EscortsKnob);
+		// takes the blows meant for them. Among AIs few do: twice as many waited
+		// at home as went along, and in a Republic each costs two gold a turn. (With
+		// .15 instead of .35 of them we took a town more by turn 200, and lost no
+		// more of ours: 735 games in the project owner's place on their own maps.
+		// In those the owner had five defenders to 38 attackers.) A person looks for
+		// stacks that nobody covers.
+		private static float EscortShare(Player us) => Math.Max((float)AdvancedTuning.Get(us, EscortsKnob), Empire.AmongPeople ? EscortsAmongPeople : 0);
+		private const float EscortsAmongPeople = .35f;
 
 		// The turns past the one all should be there by that a stack waits for
 		// them.
@@ -1425,7 +1457,7 @@ namespace C7Engine.AI.Advanced {
 			if (here.Exists(IsGun) && !here.Exists(IsEscort)) {
 				here.RemoveAll(IsGun);
 			}
-			List<Defender> garrison = GarrisonOf(s, us, k.target);
+			List<Defender> garrison = OnArrival(s, us, k.target);
 			bool atWar = AtWar(us, k.enemy);
 			// Those sent to help others needn't be enough by themselves.
 			Stack others = s.stacks.Find(o => o != k && o.target == k.target && o.phase == Phase.Siege);
@@ -1439,7 +1471,7 @@ namespace C7Engine.AI.Advanced {
 				return;
 			}
 			LeaveBehind(s, k, k.units.Where(u => !here.Contains(u)));
-			log.Information("{Player} marches on {City} from {Home} with {Count} units, odds {Odds:0.0} against {Defenders} defenders", us, k.target.name, k.at.cityAtTile.name, here.Count, odds, garrison.Count);
+			log.Information("{Player} marches on {City} from {Home} with {Count} units, odds {Odds:0.0} against {Defenders} defenders", us, k.target.name, k.at.cityAtTile.name, here.Count, odds, GarrisonOf(s, us, k.target).Count);
 			Enter(k, Phase.March);
 			await March(s, k, us);
 		}
@@ -1687,6 +1719,10 @@ namespace C7Engine.AI.Advanced {
 					body = Body(k, us);
 					continue;
 				}
+				// (It waits until they have gone on.)
+				if (HasStrangers(us, next, null)) {
+					return;
+				}
 				path.Next();
 				foreach (MapUnit u in body) {
 					if (PlayerAI.IsStillOurs(u, us) && u.location == k.at) {
@@ -1710,7 +1746,7 @@ namespace C7Engine.AI.Advanced {
 			}
 			MapUnit lead = Lead(body);
 			City home = lead == null ? null : WaysOf(us, lead.unitType.isWheeled ? Gait.Wheels : Gait.Foot).To(k.at).from ?? NearestCity(us, k.at);
-			TilePath path = lead == null || home == null || k.at == home.location ? null : WayThrough(us, k.at, new Dictionary<Tile, float> { [home.location] = 0 }, lead);
+			TilePath path = lead == null || home == null || k.at == home.location ? null : WayThrough(us, k.at, new Dictionary<Tile, float> { [home.location] = 0 }, lead, null, WaitFor(k));
 			if (path == null || Turn - k.since > MaxDistance) {
 				Disband(s, k);
 				return;
@@ -1930,14 +1966,15 @@ namespace C7Engine.AI.Advanced {
 				return false;
 			}
 			City before = k.target, best = null;
-			float march = 0, margin = rolling == null ? Margin(us) : MarginToGo(us, true);
+			float march = 0, margin = rolling == null ? Margin(us) : MarginToGo(us, true), most = (float)AdvancedTuning.Get(us, NearKnob);
+			most = most <= 0 || Stranded(us, k) ? NextTurns : Math.Min(NextTurns, most);
 			// (Whoever has only begun to gather against a city may help later.)
 			foreach (City c in Targets(s, us).Where(c => c != before && c.location.continent == k.at.continent && c.location.DistanceTo(k.at) <= NextDistance && AtWar(us, c.owner)
 						&& !s.stacks.Exists(o => o != k && o.target == c && (rolling == null || o.phase != Phase.Muster)) && Odds(body, GarrisonOf(s, us, c)) >= margin)
 					.OrderByDescending(c => (3 + c.residents.Count) / (3f + c.location.DistanceTo(k.at)))) {
 				k.target = c;
 				TilePath path = WayTo(us, k, lead);
-				if (path != null && path.PathLength() <= NextTurns * lead.MaxMovementPoints()) {
+				if (path != null && path.PathLength() <= most * lead.MaxMovementPoints()) {
 					(best, march) = (c, path.PathLength() / (float)Math.Max(1, lead.MaxMovementPoints()));
 					break;
 				}

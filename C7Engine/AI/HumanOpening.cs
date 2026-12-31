@@ -53,6 +53,12 @@ namespace C7Engine.AI {
 		// Whether the garrison rules are loosened for the player's size.
 		internal static bool Loose(Player player) => On(player) && player.cities.Count < Knob(player, CitiesKnob);
 
+		// The soldiers who scout by then. (In the game types that the Advanced AI's
+		// own planners leave alone, see AdvancedTuning, no more than before: with
+		// five the League's fast games came to fewer wars.)
+		internal static int Scouts(Player player) => Math.Min(Advanced.AdvancedTuning.GetInt(player, ScoutsKnob), Advanced.BuildPlanner.On(player) ? int.MaxValue : ScoutsElsewhere);
+		private const int ScoutsElsewhere = 3;
+
 		// The turns the city needs to have the citizens for the settler,
 		// and to build it; (int.MaxValue if never).
 		private static (int grow, int build) Times(ChooseProducible.ProducibleStats stats, City city, UnitPrototype settler) {

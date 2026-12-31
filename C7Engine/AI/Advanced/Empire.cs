@@ -321,13 +321,15 @@ namespace C7Engine.AI.Advanced {
 			return best;
 		}
 
-		// The best defence of a unit our bigger cities can build now.
-		public int OurBestDefence => ourBestDefence ??= FindOurBestDefence();
+		// The units our three most productive cities can make now.
+		private IEnumerable<UnitPrototype> Makeable => cities.OrderByDescending(c => c.shields).ThenBy(c => c.city.id.ToString()).Take(3)
+			.SelectMany(c => c.city.ListProductionOptions(gameData)).OfType<UnitPrototype>().Where(u => u.populationCost == 0);
 
-		private int? ourBestDefence;
-
-		private int FindOurBestDefence() => cities.OrderByDescending(c => c.shields).ThenBy(c => c.city.id.ToString()).Take(3).SelectMany(c => c.city.ListProductionOptions(gameData))
-			.OfType<UnitPrototype>().Where(u => IsDefender(u) && u.populationCost == 0).Select(u => u.defense).DefaultIfEmpty(1).Max();
+		private int? ourBestDefence, priceOfGuard;
+		// The best defence among them, and what the cheapest costs who can hold a
+		// town.
+		public int OurBestDefence => ourBestDefence ??= Makeable.Where(IsDefender).Select(u => u.defense).DefaultIfEmpty(1).Max();
+		public int PriceOfGuard => priceOfGuard ??= Makeable.Where(u => IsSoldier(u) && u.IsLandUnit() && u.defense > 0).Select(u => player.ShieldCost(u)).DefaultIfEmpty(10).Min();
 
 		// The chance that a unit of this strength and so many hit points
 		// kills one of that strength before dying: each round takes a point

@@ -63,6 +63,8 @@ namespace C7Engine.AI {
 		// (captured, or destroyed by barbarians): the unit, still its
 		// owner's, and the taker.
 		internal static Action<MapUnit, Player> onUnitTaken;
+		// And towns barbarians got into, with what they did there.
+		internal static Action<City, City.BarbarianSack> onSacked;
 		// And an AI's turn done: how its units stand until the others have
 		// moved.
 		internal static Action<Player> onTurnPlayed;

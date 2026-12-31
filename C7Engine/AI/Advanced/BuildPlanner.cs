@@ -25,6 +25,8 @@ namespace C7Engine.AI.Advanced {
 	// UNVERIFIED: the numbers here are the AI's judgement, tuned in games
 	// (see tools/ai-ladder), not Civ3's rules.
 	internal static class BuildPlanner {
+		private static readonly Serilog.ILogger log = Serilog.Log.ForContext(typeof(BuildPlanner));
+
 		public const string Switch = "planned-builds";
 		public const string HorizonKnob = "PlanHorizon";
 		public const string SettlerWorthKnob = "SettlerWorth";
@@ -40,6 +42,7 @@ namespace C7Engine.AI.Advanced {
 		public const string FreeingKnob = "FreeingWorth";
 		public const string CultureWorthKnob = "CultureWorth";
 		public const string LandPlentyKnob = "LandPlenty";
+		public const string ArmsFirstKnob = "ArmsFirst";
 		public const string LandWorthKnob = "LandWorth";
 		public const string LandEarlyKnob = "LandEarly";
 		public const string SpareShieldKnob = "SpareShield";
@@ -149,7 +152,10 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		public const string PayCareKnob = "PayCare";
+		public const string MakersKnob = "WorkerMakers";
+		public const string FillKnob = "FillExactly";
 		public const string SettlerTurnsKnob = "SettlerTurns";
+		public const string EarlyScoutsKnob = "EarlyScouts";
 
 		internal sealed class Plan {
 			public readonly Empire empire;
@@ -179,6 +185,8 @@ namespace C7Engine.AI.Advanced {
 			private int freeUnits;
 			private readonly HashSet<City> settling = new();
 			private readonly HashSet<City> makingWorkers = new();
+			// The town that makes a guard before anything else.
+			private readonly HashSet<City> guardFirst = new();
 			// The workers there is work for.
 			public readonly int workersNeeded;
 			// The cities that make one to join another (see Joiners), and what
@@ -220,7 +228,11 @@ namespace C7Engine.AI.Advanced {
 			private readonly float scienceWorth;
 
 			// Land counts for the victory at the end; early on, soldiers and
-			// settlers win more of it.
+			// settlers win more of it. (At 200 shields a tile there was a Temple in
+			// every other town by turn 200, where the project owner has one in seven.
+			// With 60 there were 2.5 towns more, give or take one, all of them taken,
+			// and two techs, over 256 games on their maps; measured with
+			// tools/ai-ladder --like.)
 			private const int EarlyTurn = 100, LateTurn = 200;
 
 			private static float LandWorth(Player player, int turn) {
@@ -361,6 +373,10 @@ namespace C7Engine.AI.Advanced {
 			// All cities together
 
 			public void Everything() {
+				if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
+					log.Debug("{Player} builds for {Urgency}: {Attackers} attackers, {Siege} guns and {Escorts} escorts to come at {Worth} a shield, pay for {Affordable}; the army's towns: {Cities}",
+						player, war.urgency, attackersWanted, siegeWanted, escortsWanted, war.worth, soldiersAffordable, string.Join(", ", empire.cities.Where(c => armyCities.Contains(c.city)).Select(c => $"{c.city.name} {c.shields}")));
+				}
 				Dictionary<CityFacts, List<IProducible>> options = new();
 				foreach (CityFacts c in empire.cities) {
 					if (!c.city.hurriedThisTurn && !c.city.IsInResistance) {
@@ -368,8 +384,9 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 				AssignShip(options);
+				guardFirst.UnionWith(options.Keys.Where(NeedsGuardFirst).Select(c => c.city));
 				if (AtWork < LeastWorkers()) {
-					AssignWorkers(options, LeastWorkers() - AtWork);
+					AssignWorkers(options, LeastWorkers() - AtWork, true);
 				}
 				AssignSettlers(options);
 				AssignWorkers(options, workersWanted);
@@ -387,10 +404,15 @@ namespace C7Engine.AI.Advanced {
 						// on the list was a settler, who joined the city again: some
 						// two thousand of them in one game; seen with
 						// tools/ai-ladder.) More soldiers then, as many as we can
-						// keep; else what takes longest costs the least to keep.
+						// keep; else what takes longest costs the least to keep. (But
+						// no ship: a town on a lake built one there.)
 						best = (soldiersAffordable > 0 && AdvancedTuning.Get(player, Conquest.FootingKnob) > 0
 								? list.OfType<UnitPrototype>().Where(u => Empire.IsAttacker(u) && u.populationCost == 0).MaxBy(u => WarPlanner.AttackerWorth(empire, u)) : null)
-							?? list.OfType<UnitPrototype>().Where(u => u.populationCost == 0).MaxBy(u => u.shieldCost) ?? best;
+							?? list.OfType<UnitPrototype>().Where(u => u.populationCost == 0 && !u.IsSeaUnit()).MaxBy(u => u.shieldCost) ?? best;
+					}
+					// (Our gold goes by what he is rated, all the same.)
+					if (guardFirst.Contains(c.city) && CheapestGuard(list) is UnitPrototype guard) {
+						(best, score) = (guard, FirstGuardRating);
 					}
 					if (best != c.city.itemBeingProduced) {
 						// Don't dither: what is under way is kept unless
@@ -502,7 +524,7 @@ namespace C7Engine.AI.Advanced {
 					int overseas = 0;
 					if (sites.Count == 0 && landmass.Any(c => c.city.location.NeighborsOcean())) {
 						// Overseas, a couple at a time: they need ships.
-						overseas = Math.Max(0, Math.Min(2, empire.SitesOverseas().Count(s => s.worth >= MinSiteWorth)) - empire.sailingSettlers);
+						overseas = Math.Max(0, Math.Min(Islanders.CrewsAtATime(player), empire.SitesOverseas().Count(s => s.worth >= MinSiteWorth)) - empire.sailingSettlers);
 					}
 					int wanted = sites.Count + overseas - idle;
 					if (wanted <= 0) {
@@ -518,7 +540,7 @@ namespace C7Engine.AI.Advanced {
 							continue;
 						}
 						// First things first.
-						if (c.SoldiersNear > 0 && gaps.Exists(g => g.tile == c.city.location)) {
+						if (c.SoldiersNear > 0 && gaps.Exists(g => g.tile == c.city.location) || guardFirst.Contains(c.city)) {
 							continue;
 						}
 						// The army's cities are left to it once land runs short.
@@ -531,6 +553,9 @@ namespace C7Engine.AI.Advanced {
 						}
 					}
 					List<Tile> goals = (sites.Count > 0 ? sites : empire.SitesOverseas().Where(s => s.worth >= MinSiteWorth)).Select(s => s.tile).ToList();
+					// (That they came from the towns nearest to the sites, or from fewer
+					// towns at once while the others made workers, as in the project
+					// owner's own games, brought nothing.)
 					foreach (CityFacts c in able.OrderBy(a => a.turns).ThenByDescending(a => a.city.food).ThenBy(a => a.city.city.id.ToString()).Select(a => a.city)
 							.Where(c => Voyages.Reaches(player, c.city, goals)).Take(wanted)) {
 						settling.Add(c.city);
@@ -538,24 +563,63 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 
+			// Whether the town makes a guard before anything else: the only one of an
+			// empire without a soldier, if he is cheap and next to none of what is in
+			// the box would be lost by it. (The Greeks walked into the empty capital
+			// of the Dutch on turn 19; seen with tools/ai-ladder --like. That every
+			// bare town did so while barbarians were about brought nothing.)
+			private bool NeedsGuardFirst(CityFacts c) => empire.cities.Count == 1 && empire.PriceOfGuard <= CheapGuard && c.city.shieldsStored - empire.PriceOfGuard <= MostLost
+				&& !player.units.Exists(u => u.CanDefendOnLand() && Empire.IsSoldier(u.unitType));
+
+			// The shields a town may lose by making its guard or a scout first, and the
+			// most he may cost.
+			private const int MostLost = 3, CheapGuard = 20;
+			private const float FirstGuardRating = 50;
+
+			private UnitPrototype CheapestGuard(List<IProducible> options) => options.OfType<UnitPrototype>().Where(u => Empire.IsSoldier(u) && u.defense > 0 && u.populationCost == 0)
+				.OrderBy(u => player.ShieldCost(u)).ThenByDescending(u => u.defense).FirstOrDefault();
+
 			private const float MinSiteWorth = .3f;
 			private const int MaxWorkerTurns = 15;
 
+			// What a turn is worth, in shields, that a worker is ready sooner; and what
+			// a shield is worth in a town that builds no army.
+			private const float TurnWithoutWorker = 1, SpareShields = .5f;
+
 			// Workers come from the cities that miss a citizen least: those
-			// that can't grow, then those that grow fastest.
-			private void AssignWorkers(Dictionary<CityFacts, List<IProducible>> options, int most) {
+			// that can't grow, then those where he makes least or grows again soonest.
+			// ("Humans create a 'Productive Core' and focus on tile improvement in those
+			// cities first, using workers created in the periphery": the project owner,
+			// 2026-12-30. The city that had one ready soonest used to make him, and that
+			// was mostly one of the core.)
+			private void AssignWorkers(Dictionary<CityFacts, List<IProducible>> options, int most, bool atOnce = false) {
+				bool byLoss = AdvancedTuning.Get(player, MakersKnob) >= .5 && CitizenPlanner.On(player), exact = AdvancedTuning.Get(player, FillKnob) >= .5;
 				int wanted = Math.Min(most, Math.Max(1, empire.cities.Count / 3)) - makingWorkers.Count;
 				if (wanted <= 0) {
 					return;
 				}
+				// While we arm, the army's cities are left to it. (The Advanced AI put a
+				// quarter of its shields into attackers then. In the project owner's own
+				// games on Demigod and Deity they had 22 of them on turn 115, and it had
+				// nine. With this it had two towns more of 29 on turn 200 there, and one
+				// of 42 on all their maps: 256 games.)
+				bool armsFirst = !atOnce && war.urgency != WarPlanner.Urgency.Peace && attackersWanted > 0 && AdvancedTuning.Get(player, ArmsFirstKnob) >= .5;
 				List<(CityFacts city, float loss)> able = new();
 				foreach (CityFacts c in empire.cities) {
-					if (settling.Contains(c.city) && empire.cities.Count > 1 || makingWorkers.Contains(c.city) || c.EnemyNear
+					if (settling.Contains(c.city) && empire.cities.Count > 1 || makingWorkers.Contains(c.city) || guardFirst.Contains(c.city) || c.EnemyNear || armsFirst && armyCities.Contains(c.city)
 							|| !options.TryGetValue(c, out List<IProducible> list) || list.Find(o => o is UnitPrototype { isWorker: true }) is not UnitPrototype worker) {
 						continue;
 					}
 					int turns = Math.Max(TurnsToBuild(c, worker), TurnsToSpare(c, worker.populationCost));
-					if (turns > MaxWorkerTurns) {
+					// (A far town has little else to do.)
+					bool far = byLoss && c.kept < WorkerPlanner.Corrupt;
+					if (turns > MaxWorkerTurns * (far ? 2 : 1)) {
+						continue;
+					}
+					if (byLoss) {
+						// (With what is in the box beyond his price, which would be lost.)
+						int used = Math.Max(player.ShieldCost(worker), exact ? c.city.shieldsStored + c.shields : 0);
+						able.Add((c, Joiners.LossOf(empire, c) + turns * TurnWithoutWorker * (far ? .5f : 1) + used * (armyCities?.Contains(c.city) == true ? 1 : SpareShields)));
 						continue;
 					}
 					float regrow = !c.canGrow ? 0 : c.food <= 0 ? 40 : c.city.FoodNeededToGrow() / (float)c.food;
@@ -648,15 +712,40 @@ namespace C7Engine.AI.Advanced {
 			private const float InflowRating = .1f;
 
 			// A settler that must wait for the city to grow leaves shields to
-			// spare: something else is built with them first, if it can be
-			// finished in time.
+			// spare: something else is built with them first, if there is time for
+			// both. (Whatever is in the box beyond the price of the other is lost,
+			// and the settler begins with an empty one. A capital with 38 shields,
+			// eight more than its first settler takes, made a Warrior of them, and
+			// the settler came five turns late; every thirtieth shield of the first
+			// eighty turns was lost that way. Seen with tools/ai-ladder.)
 			private void FillTheWait(CityFacts c, UnitPrototype settler, List<(IProducible option, float score)> rated) {
-				int wait = TurnsToSpare(c, settler.populationCost);
-				int spare = (Foresees() ? new Settling(this, c, settler).ShieldsUntilReady() : c.city.shieldsStored + c.shields * wait) - player.ShieldCost(settler);
+				int stored = c.city.shieldsStored, cost = player.ShieldCost(settler);
+				// The shields made by each turn until it can go.
+				List<int> made = Foresees() ? new Settling(this, c, settler).ShieldsByTurn()
+					: Enumerable.Range(0, TurnsToSpare(c, settler.populationCost) + 1).Select(t => t * c.shields).ToList();
+				bool exact = AdvancedTuning.Get(player, FillKnob) >= .5;
+				bool Fits(IProducible option) {
+					int price = player.ShieldCost(option);
+					if (!exact) {
+						return price <= stored + made[^1] - cost + c.shields;
+					}
+					int turns = made.FindIndex(m => stored + m >= price);
+					return turns >= 0 && made[^1] - made[Math.Max(turns, Math.Min(1, made.Count - 1))] + c.shields >= cost;
+				}
+				// The first few soldiers go before the first settler though he waits: they
+				// find the others, and whoever knows more of them learns more. (With two
+				// we had a town more on turn 120, of 20, and made a fifth more beakers: 256
+				// games on the project owner's own maps, where they had met twice as many
+				// civs by turn 60 as we had.)
+				UnitPrototype scout = empire.turn < ScoutsUntil && empire.cities.Count == 1 && player.units.Count(u => Empire.IsSoldier(u.unitType)) < AdvancedTuning.GetInt(player, EarlyScoutsKnob)
+					? CheapestGuard(rated.Select(r => r.option).ToList()) : null;
+				if (scout != null && (player.ShieldCost(scout) > CheapGuard || stored - player.ShieldCost(scout) > MostLost)) {
+					scout = null;
+				}
 				float best = 0;
 				for (int i = 0; i < rated.Count; ++i) {
 					(IProducible option, float score) = rated[i];
-					if (option != settler && option.populationCost == 0 && player.ShieldCost(option) <= spare + c.shields && score > best) {
+					if (option != settler && option.populationCost == 0 && (Fits(option) || option == scout) && score > best) {
 						best = score;
 					}
 				}
@@ -666,13 +755,14 @@ namespace C7Engine.AI.Advanced {
 						rated[i] = (option, 60);
 					} else if (option == settler) {
 						rated[i] = (option, best >= FillerRating ? 4 : 50);
-					} else if (option.populationCost == 0 && player.ShieldCost(option) <= spare + c.shields && best >= FillerRating) {
+					} else if (option.populationCost == 0 && (Fits(option) || option == scout) && best >= FillerRating) {
 						rated[i] = (option, score + 10);
 					}
 				}
 			}
 
 			private const float FillerRating = .5f;
+			private const int ScoutsUntil = 40;
 
 			private bool Foresees() => empire.turn <= LastForesight;
 			// The turn after which land is too short for this to matter.
@@ -734,17 +824,18 @@ namespace C7Engine.AI.Advanced {
 					}
 				}
 
-				// The shields it will have by the time it can spare the
-				// citizens for a settler.
-				public int ShieldsUntilReady() {
-					int size = c.size, food = c.city.foodStored, shields = c.city.shieldsStored;
+				// The shields it will have made by each turn until it can spare
+				// the citizens for a settler.
+				public List<int> ShieldsByTurn() {
+					int size = c.size, food = c.city.foodStored;
 					bool granary = c.city.HasGranary();
-					for (int t = 0; t < Turns && size <= settler.populationCost; ++t) {
+					List<int> made = [0];
+					while (made.Count <= Turns && size <= settler.populationCost) {
 						(int f, int s) = Yield(size, granary);
-						shields += s;
+						made.Add(made[^1] + s);
 						Grow(ref size, ref food, granary, f);
 					}
-					return shields;
+					return made;
 				}
 
 				// Whether its granary should come before the next settler.
@@ -1033,7 +1124,10 @@ namespace C7Engine.AI.Advanced {
 
 			// Culture keeps cities from going over to a neighbour with more of
 			// it, soldiers and all (see CultureFlip: the chance goes by the
-			// two civs' totals), and pushes the borders out.
+			// two civs' totals), and pushes the borders out. (Worth three times as
+			// much, it alone paid for a Temple anywhere. Half of our towns had one, one
+			// in seven of the project owner's, and we had a town less of 42 by turn
+			// 200: 256 games on their own maps.)
 			private float CultureGain(CityFacts c, Building b) {
 				float worth = (float)AdvancedTuning.Get(player, CultureWorthKnob);
 				return b.culturePerTurn * worth + (landCounts ? LandGain(c, b) : 0);
@@ -1162,6 +1256,10 @@ namespace C7Engine.AI.Advanced {
 				public (float worth, int wait) Worth(UnitPrototype u) {
 					Player player = plan.player;
 					Empire empire = plan.empire;
+					// (On a lake a ship gets nowhere.)
+					if (u.IsSeaUnit() && !c.city.location.NeighborsOcean()) {
+						return (0, 0);
+					}
 					if (u.isSettler) {
 						if (!plan.settling.Contains(c.city)) {
 							return (0, 0);

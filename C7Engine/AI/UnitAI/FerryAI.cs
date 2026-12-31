@@ -93,9 +93,9 @@ namespace C7Engine {
 			}
 			if (ship.location != port) {
 				if (data.path == null || data.path.destination != port) {
-					data.path = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, port, ship);
+					data.path = AI.Advanced.Crossings.On(player) ? AI.Advanced.Crossings.Route(ship, port) : PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, port, ship);
 				}
-				UnitAI.MoveResult moved = this.TryToMoveAlongPath(ship, ref data.path);
+				UnitAI.MoveResult moved = Sail(ship);
 				return moved.Result == UnitAI.Result.Error ? GiveUp(ship, voyage) : moved;
 			}
 
@@ -119,6 +119,9 @@ namespace C7Engine {
 			return UnitAI.Result.InProgress;
 		}
 
+		// One step on; the Advanced AI's ships cross straits as well.
+		private UnitAI.MoveResult Sail(MapUnit ship) => AI.Advanced.Crossings.On(ship.owner) ? AI.Advanced.Crossings.Step(ship, ref data.path) : this.TryToMoveAlongPath(ship, ref data.path);
+
 		private UnitAI.MoveResult SailToLanding(Player player, MapUnit ship, MapUnit settler, SettlerAIData voyage) {
 			// The Advanced AI's hears on the way that its site is gone, as a
 			// settler on foot does.
@@ -141,7 +144,7 @@ namespace C7Engine {
 			if (data.path == null || data.path.PathLength() <= 0) {
 				data.path = PathToLanding(ship, voyage);
 			}
-			UnitAI.MoveResult moved = this.TryToMoveAlongPath(ship, ref data.path);
+			UnitAI.MoveResult moved = Sail(ship);
 			if (moved.Result == UnitAI.Result.Error) {
 				// The way is blocked: look for another landing next turn.
 				data.path = PathToLanding(ship, voyage);
@@ -259,7 +262,13 @@ namespace C7Engine {
 				return null;
 			}
 			List<Tile> waters = stops.Select(s => s.water).ToList();
-			int index = PathingAlgorithmChooser.GetAlgorithm(ship).FindFirstReachable(ship.location, waters, ship, out TilePath path);
+			TilePath path;
+			int index;
+			if (AI.Advanced.Crossings.On(ship.owner)) {
+				path = AI.Advanced.Crossings.Route(ship, waters, out index);
+			} else {
+				index = PathingAlgorithmChooser.GetAlgorithm(ship).FindFirstReachable(ship.location, waters, ship, out path);
+			}
 			if (index < 0) {
 				return null;
 			}
@@ -295,9 +304,9 @@ namespace C7Engine {
 				return UnitAI.Result.InProgress;
 			}
 			if (data.path == null || data.path.destination != home) {
-				data.path = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, home, ship);
+				data.path = AI.Advanced.Crossings.On(player) ? AI.Advanced.Crossings.Route(ship, home) : PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, home, ship);
 			}
-			UnitAI.MoveResult moved = this.TryToMoveAlongPath(ship, ref data.path);
+			UnitAI.MoveResult moved = Sail(ship);
 			if (moved.Result == UnitAI.Result.Error) {
 				data.path = null;
 				ship.movementPoints.onConsumeAll();
@@ -309,7 +318,12 @@ namespace C7Engine {
 		private static Tile NearestReachableCity(MapUnit ship, Player player) {
 			List<Tile> cities = player.cities.Select(c => c.location).Where(t => t.NeighborsWater())
 				.OrderBy(t => t.DistanceTo(ship.location)).ToList();
-			int index = PathingAlgorithmChooser.GetAlgorithm(ship).FindFirstReachableIndex(ship.location, cities, ship);
+			int index;
+			if (AI.Advanced.Crossings.On(player)) {
+				AI.Advanced.Crossings.Route(ship, cities, out index);
+			} else {
+				index = PathingAlgorithmChooser.GetAlgorithm(ship).FindFirstReachableIndex(ship.location, cities, ship);
+			}
 			return index < 0 ? null : cities[index];
 		}
 

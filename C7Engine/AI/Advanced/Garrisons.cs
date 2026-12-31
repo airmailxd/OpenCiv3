@@ -30,6 +30,8 @@ namespace C7Engine.AI.Advanced {
 		public const string KeepKnob = "KeepGuards";
 		public const string RelieveKnob = "RelieveAttackers";
 		public const string LoneWaitKnob = "LoneWait";
+		public const string EscortWaitKnob = "EscortWait";
+		public const string ShelterKnob = "SettlersShelter";
 		public const string MostKnob = "MostGuards";
 		public const string SurplusKnob = "LetGoSurplus";
 		public const string FreeKnob = "FreeSoldiers";
@@ -81,7 +83,9 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			Plan plan = Assign(player);
+			LogPosts(player, plan);
 			await Trim(player, plan);
+			await LetScoutsGo(player);
 			await Voyages.LetShipsGo(player);
 			foreach ((MapUnit unit, Tile post) in plan.posts.ToList()) {
 				if (!PlayerAI.IsStillOurs(unit, player)) {
@@ -223,11 +227,13 @@ namespace C7Engine.AI.Advanced {
 				}
 				for (int i = have; i < wanted; ++i) {
 					// The last to be missed is the first an attacker stands in for.
-					gaps.Add((new Gap(tile, least, GapWorth(c, i, standIns), wanted - 1 - i < attackers.Count ? attackers[wanted - 1 - i] : 0), have + standIns == 0,
+					int frees = wanted - 1 - i < attackers.Count ? attackers[wanted - 1 - i] : 0;
+					gaps.Add((new Gap(tile, least, GapWorth(c, i, standIns), frees), have + standIns == 0,
 						!spared || have + standIns == 0 || c.SoldiersNear > 0));
 				}
 				// One more waits for the settler the city is making.
-				if (c.city.itemBeingProduced is UnitPrototype { isSettler: true } settler && BuildPlanner.Plan.TurnsToSpare(c, settler.populationCost) <= EscortWaits) {
+				if (c.city.itemBeingProduced is UnitPrototype { isSettler: true } settler && BuildPlanner.Plan.TurnsToSpare(c, settler.populationCost) <= EscortWaits
+						&& !empire.SitesOn(tile.continent).TrueForAll(s => IsDeep(empire, s.tile))) {
 					MapUnit waiting = here.Find(u => !StandsIn(u) && !plan.posts.ContainsKey(u));
 					if (waiting != null) {
 						free.Remove(waiting);
@@ -242,7 +248,8 @@ namespace C7Engine.AI.Advanced {
 			// the new city, or the port the settler sails from (it waits for
 			// one there), from further off.
 			foreach (MapUnit s in player.units) {
-				if (s.currentAI is not SettlerAI { data: { goal: SettlerAIData.SettlerGoal.BUILD_CITY, escort: null } data } || data.destination == null || data.destination == Tile.NONE || s.IsLoaded()) {
+				if (s.currentAI is not SettlerAI { data: { goal: SettlerAIData.SettlerGoal.BUILD_CITY, escort: null } data } || data.destination == null || data.destination == Tile.NONE || s.IsLoaded()
+						|| data.port == null && IsDeep(empire, data.destination)) {
 					continue;
 				}
 				MapUnit near = free.Concat(plan.waiting).Where(u => u.location.continent == s.location.continent && u.location.DistanceTo(s.location) <= EscortDistance && u.movementPoints.canMove
@@ -348,12 +355,16 @@ namespace C7Engine.AI.Advanced {
 		}
 
 		// The guards the city needs, and whether they must be proper
-		// defenders. The Standard AI's soldiers come one or two at a time, and
-		// an Archer beats a Spearman in a town once in three.
+		// defenders: none deep in our own land. The Standard AI's soldiers come
+		// one or two at a time, and an Archer beats a Spearman in a town once in
+		// three.
 		private static (int wanted, bool real) Wanted(CityFacts c) {
 			int n = c.SoldiersNear, least = HoldsTheShip(c) ? ShipGuards : 0;
 			if (n > 0) {
 				return (Math.Max(least, Math.Clamp(1 + (int)Math.Ceiling(.45f * n), 2, Math.Max(2, AdvancedTuning.GetInt(c.empire.player, MostKnob)))), true);
+			}
+			if (least == 0 && NeedsNone(c)) {
+				return (KeepsOrder(c) ? 1 : 0, false);
 			}
 			float danger = Danger(c);
 			if (danger >= .3f) {
@@ -391,6 +402,10 @@ namespace C7Engine.AI.Advanced {
 		private const int ShipGuards = 3;
 
 		private const int CloseBy = 5, InReach = 10;
+
+		// How near an enemy city must be for a town to want a proper defender for
+		// that alone.
+		public const string ReachKnob = "GuardReach";
 
 		// Whether an enemy city is near enough for a second guard, or walls.
 		public static bool AtTheFront(CityFacts c) => c.SoldiersNear > 0 || c.EnemyDistance <= AdvancedTuning.Get(c.empire.player, FrontKnob);
@@ -447,7 +462,7 @@ namespace C7Engine.AI.Advanced {
 		// The chance that an army comes for the city before long. (A person may
 		// come at any time, and by sea.)
 		private static float Danger(CityFacts c) => c.SoldiersNear > 0 ? .9f
-			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= InReach || c.PersonDistance <= CloseBy + 1 || HoldsTheShip(c) ? .3f
+			: c.EnemyDistance <= CloseBy ? .5f : c.EnemyDistance <= AdvancedTuning.GetInt(c.empire.player, ReachKnob) || c.PersonDistance <= CloseBy + 1 || HoldsTheShip(c) ? .3f
 			: Math.Max(c.ShoreDanger, c.StrangerDistance <= CloseBy + 1 && c.empire.turn >= BorderTurn ? (float)AdvancedTuning.Get(c.empire.player, BorderKnob)
 			: c.RivalDistance <= CloseBy + 1 ? .1f : .04f);
 
@@ -479,14 +494,17 @@ namespace C7Engine.AI.Advanced {
 		////////////////////////////////////////////////////////////////////
 		// Settlers on their way
 
-		private const int MostTurnsWaiting = 6;
+		// The turns a settler waits for an escort that is on its way to it, and for
+		// one to be found, where a person's soldiers or towns are near.
+		private const int WaitAmongPeople = 6, LoneWaitAmongPeople = 2;
 
-		// Whether a settler should stay where it is this turn for its escort:
-		// one on its way to it, or, with strangers about, one to be found (for
-		// LoneWait turns: its city makes the next settler rather than an
-		// escort, so that most wait for no one). A city founded with no one in
-		// it is walked into by the first soldier that passes, and with it
-		// comes a war.
+		// Whether a settler should stay where it is this turn for its escort: one
+		// on its way to it, or, with strangers about, one to be found. Among AIs it
+		// doesn't: the escort comes after it and stays to hold the town. (Those that
+		// went at once brought 1.3 towns more, of nineteen, by turn 120, and no more
+		// of them were lost: 356 games in the project owner's place on their own
+		// maps, where their settlers never waited either.) But a person would wait
+		// for one alone, or walk into the empty town.
 		public static bool WaitsForEscort(MapUnit settler, Player player, SettlerAIData data) {
 			if (!On(player) || data.port != null || settler.IsLoaded()) {
 				return false;
@@ -496,27 +514,39 @@ namespace C7Engine.AI.Advanced {
 				data.waitingSinceTurn = -1;
 				return false;
 			}
-			if (!coming && (settler.location.cityAtTile?.owner != player || !StrangersNear(player, settler.location) && !StrangersNear(player, data.destination))) {
+			if (!coming && (settler.location.cityAtTile?.owner != player || IsDeep(Empire.Of(player), data.destination)
+					|| !StrangersNear(player, settler.location) && !StrangersNear(player, data.destination))) {
 				return false;
 			}
 			int turn = EngineStorage.gameData.turn;
 			if (data.waitingSinceTurn < 0) {
 				data.waitingSinceTurn = turn;
 			}
-			return turn - data.waitingSinceTurn < (coming ? MostTurnsWaiting : AdvancedTuning.GetInt(player, LoneWaitKnob));
+			int most = AdvancedTuning.GetInt(player, coming ? EscortWaitKnob : LoneWaitKnob);
+			if (Empire.AmongPeople && (StrangersNear(player, settler.location, Empire.IsPerson) || StrangersNear(player, data.destination, Empire.IsPerson))) {
+				most = Math.Max(most, coming ? WaitAmongPeople : LoneWaitAmongPeople);
+			}
+			return turn - data.waitingSinceTurn < most;
 		}
 
+		// The way to somewhere safer the settler can get to today, if anyone could
+		// catch it where it is. (Any town of ours was thought safe, guarded or not.
+		// Of 41 settlers barbarians killed in 79 games against Civ3's own rivals 16
+		// were waiting in a town; seen with tools/ai-ladder --like.)
+		public static TilePath Shelter(MapUnit settler, Player player, SettlerAIData data) => On(player) && AdvancedTuning.Get(player, ShelterKnob) >= .5 && !settler.IsLoaded()
+			? Conquest.ShelterFor(player, settler, data.port?.location ?? data.destination) : null;
+
 		// Whether another civ's city or a stranger's soldiers we can see are
-		// near enough to come upon a new city.
-		private static bool StrangersNear(Player player, Tile tile) {
+		// near enough to come upon a new city; of these players only, if given.
+		private static bool StrangersNear(Player player, Tile tile, Func<Player, bool> who = null) {
 			foreach (Tile t in tile.GetTilesWithinRankDistance(6)) {
 				if (t == Tile.NONE || !AIFogOfWar.KnowsTile(player, t)) {
 					continue;
 				}
-				if (t.HasCity() && t.cityAtTile.owner != player) {
+				if (t.HasCity() && t.cityAtTile.owner != player && who?.Invoke(t.cityAtTile.owner) != false) {
 					return true;
 				}
-				if (t.unitsOnTile.Count > 0 && t.unitsOnTile[0].owner != player && AIFogOfWar.SeesUnitsOn(player, t) && t.unitsOnTile.Exists(u => u.IsLandUnit() && u.CanAttack() && u.IsSeenBy(player))) {
+				if (t.unitsOnTile.Count > 0 && t.unitsOnTile[0].owner != player && who?.Invoke(t.unitsOnTile[0].owner) != false && AIFogOfWar.SeesUnitsOn(player, t) && t.unitsOnTile.Exists(u => u.IsLandUnit() && u.CanAttack() && u.IsSeenBy(player))) {
 					return true;
 				}
 			}
@@ -564,8 +594,10 @@ namespace C7Engine.AI.Advanced {
 					idle.Add((weakest, loss));
 				}
 			}
-			int spare = keep ? idle.Count - 1 - player.cities.Count / CitiesAReserve : idle.Count;
-			foreach ((MapUnit unit, float loss) in idle.OrderBy(i => i.loss).Take(Math.Min(Math.Min(MostATurn, spare), total - allowed))) {
+			bool lean = IsLean(Empire.Of(player));
+			int reserve = 1 + player.cities.Count / CitiesAReserve / (lean ? 2 : 1), atOnce = lean ? MostLetGo(total - allowed) : MostATurn;
+			int spare = keep ? idle.Count - reserve : idle.Count;
+			foreach ((MapUnit unit, float loss) in idle.OrderBy(i => i.loss).Take(Math.Min(Math.Min(atOnce, spare), total - allowed))) {
 				log.Debug("{Player} lets {Unit} go, worth {Loss:0.0} a turn", player, unit, loss);
 				await unit.Disband();
 			}
@@ -574,7 +606,7 @@ namespace C7Engine.AI.Advanced {
 				// for the next cities: the danger has passed.
 				List<MapUnit> extra = plan.reserves.Concat(Conquest.IdleEscorts(player)).Where(u => PlayerAI.IsStillOurs(u, player) && u.location.cityAtTile?.owner == player).Distinct().ToList();
 				(total, allowed, _) = player.TotalUnitsAllowedUnitsAndSupportCost();
-				int most = Math.Min(Math.Min(MostATurn, total - allowed), extra.Count - 2 - player.cities.Count / CitiesAReserve);
+				int most = Math.Min(Math.Min(atOnce, total - allowed), extra.Count - 1 - reserve);
 				if (most > 0) {
 					most = Math.Min(most, Conquest.EscortsToSpare(player, plan.spare));
 				}

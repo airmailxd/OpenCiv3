@@ -292,6 +292,12 @@ namespace C7Engine {
 					if (WaitForEscort(unit, player) is C7GameData.UnitAI.MoveResult waits) {
 						return waits;
 					}
+					if (C7Engine.AI.Advanced.Garrisons.Shelter(unit, player, data) is TilePath shelter) {
+						C7GameData.UnitAI.MoveResult run = this.TryToMoveAlongPath(unit, ref shelter);
+						if (run.Result != C7GameData.UnitAI.Result.Error) {
+							return run;
+						}
+					}
 					if (C7Engine.AI.Advanced.Garrisons.WaitsForEscort(unit, player, data)) {
 						unit.movementPoints.onConsumeAll();
 						return C7GameData.UnitAI.Result.InProgress;

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using C7Engine.AI.UnitAI;
 using C7Engine.Pathing;
 using C7GameData;
+using C7GameData.Save;
 using static C7GameData.PlayerRelationship;
 
 namespace C7Engine.AI.Advanced {
@@ -426,8 +427,12 @@ namespace C7Engine.AI.Advanced {
 			return needed == 0 ? 1 : Math.Min(1, .5f * come / needed);
 		}
 
-		// Those of ours that would be taken along.
-		private static bool IsPrize(MapUnit u) => u.IsLandUnit() && !u.IsLoaded() && !u.IsArmy() && !u.CanDefendOnLand() && !u.unitType.isWorker && !u.unitType.isSettler;
+		// Those of ours that would be taken along. (A scout can't defend itself
+		// either, but he goes alone. Called back to the capital every morning, he
+		// spent the first five turns of every game there, while others opened the
+		// huts around; seen with tools/ai-ladder.)
+		private static bool IsPrize(MapUnit u) => u.IsLandUnit() && !u.IsLoaded() && !u.IsArmy() && !u.CanDefendOnLand() && !u.unitType.isWorker && !u.unitType.isSettler
+			&& !u.unitType.flags.Contains(SaveUnitPrototype.Flag.AIExplore);
 
 		// Brings the siege engines (and leaders) that stand in the open in, or
 		// else sends soldiers to stand by them tonight, if that is worth the
@@ -535,9 +540,10 @@ namespace C7Engine.AI.Advanced {
 			return comes * (guards.Count == 0 ? 1 : FallsTonight(danger.Attackers(t), danger.Strength(t), t, guards));
 		}
 
-		// Where a worker whom someone could catch goes for the night, of the
-		// places it can get to today; null if none is clearly better.
-		internal static TilePath ShelterFor(Player us, MapUnit worker) {
+		// Where a worker or a settler whom someone could catch goes for the night,
+		// of the places it can get to today, the nearest or the one nearest to
+		// where it is bound; null if none is clearly better.
+		internal static TilePath ShelterFor(Player us, MapUnit worker, Tile bound = null) {
 			Danger danger = Danger.ForWorkers(us);
 			float here = TakenTonight(us, danger, worker.location);
 			if (here < .15f) {
@@ -549,9 +555,9 @@ namespace C7Engine.AI.Advanced {
 				if (t == worker.location || t.OwningPlayer() is Player lord && lord != us && !t.HasCity()) {
 					continue;
 				}
-				float risk = TakenTonight(us, danger, t);
-				if (risk < least - .02f || risk < least + .02f && best != null && cost < used) {
-					(best, least, used) = (t, risk, cost);
+				float risk = TakenTonight(us, danger, t), way = cost + (bound == null ? 0 : t.DistanceTo(bound));
+				if (risk < least - .02f || risk < least + .02f && best != null && way < used) {
+					(best, least, used) = (t, risk, way);
 				}
 			}
 			return best == null ? null : new TilePath(best, new Queue<Tile>(StepsTo(found, best)));

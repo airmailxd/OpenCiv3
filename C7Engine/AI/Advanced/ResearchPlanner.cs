@@ -71,6 +71,10 @@ namespace C7Engine.AI.Advanced {
 				log.Debug("{Player} researches {Tech} for its ship, {Count} to go", player, stage.Name, toShip.Count);
 				return stage;
 			}
+			if (Islanders.WayToShips(player, gameData, path => TurnsToLearn(path.Sum(values.Cost), Math.Max(3, player.BeakersPerTurn()))) is HashSet<Tech> toSea && NextStep(values, available, toSea) is Tech aboard) {
+				log.Debug("{Player} researches {Tech} to leave its island, {Count} to go", player, aboard.Name, toSea.Count);
+				return aboard;
+			}
 			Tech best = null;
 			HashSet<Tech> bestPath = null;
 			float bestRatio = 0;
@@ -159,9 +163,30 @@ namespace C7Engine.AI.Advanced {
 		public static bool RacesToRule(Player player) {
 			int from = AdvancedTuning.GetInt(player, RuleKnob);
 			GameData gameData = EngineStorage.gameData;
-			return from > 0 && gameData.turn >= from && On(player) && player.government.hasTilePenalty && !player.government.transitionType
+			// (The very first tech is chosen before the first turn. It used to be Pottery
+			// or Warrior Code, which every rival has: 14 to 32 turns' work.)
+			return from > 0 && Math.Max(1, gameData.turn) >= from && On(player) && player.government.hasTilePenalty && !player.government.transitionType
 				&& !player.GetAvailableGovernments(gameData).Exists(g => !g.transitionType && !g.hasTilePenalty);
 		}
+
+		// The turns until a government comes that takes nothing from the best
+		// tiles; 0 under one.
+		public static float TurnsToRule(Player player, GameData gameData) {
+			if (!player.government.hasTilePenalty) {
+				return 0;
+			}
+			if (player.government.transitionType) {
+				return Math.Max(1, player.inAnarchyUntilTurn - gameData.turn);
+			}
+			if (player.GetAvailableGovernments(gameData).Exists(g => !g.transitionType && !g.hasTilePenalty)) {
+				return RevoltTurns;
+			}
+			Values values = new(player, gameData);
+			return WayToRule(player, gameData, values) is HashSet<Tech> way ? RevoltTurns + TurnsToLearn(way.Sum(values.Cost), Math.Max(3, player.BeakersPerTurn())) : float.MaxValue;
+		}
+
+		// About as long as a revolution takes.
+		private const int RevoltTurns = 4;
 
 		// The techs still to learn for the government that brings the most for
 		// its beakers, or null if we aren't after one.

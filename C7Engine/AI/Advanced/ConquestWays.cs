@@ -86,15 +86,23 @@ namespace C7Engine.AI.Advanced {
 		private const float FightTurns = 1.5f;
 		// And what it costs to begin the war there rather than at a city.
 		private const float WarningTurns = 3;
+		// Strangers so many turns down the way will have moved on before we come.
+		private const float StrangersStay = 2, StrangerTurns = .5f;
+		// Those nearer a stack waits for, but the less gladly the longer it has been
+		// on its way. (As walls they turned it back every other day where several
+		// civs fought over a neighbour's land: one of sixteen soldiers walked to and
+		// fro before its own gates for a week.)
+		private const float StrangerWait = 1.5f, StrangerWaitADay = .5f;
 
 		// The way for a stack to one of the tiles, by the turns there and what
 		// is added for each tile. It goes through enemies in the open, to be
 		// fought, but around strangers, and rather over hills and through
 		// woods than over open ground outside our land: whoever moves one tile
-		// a turn loses no time by it. Null if there is none.
-		private static TilePath WayThrough(Player us, Tile start, Dictionary<Tile, float> goals, MapUnit lead, Player foe = null) => WayThrough(us, start, goals, lead, out _, foe);
+		// a turn loses no time by it. Null if there is none. (`wait`: what a tile
+		// with strangers near by costs, in turns; 0: there is no way through.)
+		private static TilePath WayThrough(Player us, Tile start, Dictionary<Tile, float> goals, MapUnit lead, Player foe = null, float wait = 0) => WayThrough(us, start, goals, lead, out _, foe, wait);
 
-		private static TilePath WayThrough(Player us, Tile start, Dictionary<Tile, float> goals, MapUnit lead, out List<Tile> steps, Player foe = null) {
+		private static TilePath WayThrough(Player us, Tile start, Dictionary<Tile, float> goals, MapUnit lead, out List<Tile> steps, Player foe = null, float wait = 0) {
 			steps = new();
 			float care = (float)AdvancedTuning.Get(us, TerrainKnob);
 			UnitPrototype type = lead.unitType;
@@ -122,15 +130,17 @@ namespace C7Engine.AI.Advanced {
 						then += care * Math.Max(0, .5f - (float)n.overlayTerrainType.defenseBonus.amount);
 					}
 					if (n.unitsOnTile.Count > 0 && n.unitsOnTile[0].owner != us && AIFogOfWar.SeesUnitsOn(us, n)) {
-						if (n.unitsOnTile[0].owner.IsAtPeaceWith(us)) {
-							// Those we are about to attack can be fought, but then
-							// they are warned.
-							if (n.unitsOnTile[0].owner != foe) {
+						bool peace = n.unitsOnTile[0].owner.IsAtPeaceWith(us);
+						if (peace && n.unitsOnTile[0].owner != foe) {
+							if (at < StrangersStay && wait <= 0) {
 								continue;
 							}
-							then += WarningTurns;
+							then += at < StrangersStay ? wait : StrangerTurns;
+						} else {
+							// Those we are about to attack can be fought, but then
+							// they are warned.
+							then += FightTurns + (peace ? WarningTurns : 0);
 						}
-						then += FightTurns;
 					}
 					if (then > 2 * Ways.Furthest || found.TryGetValue(n, out var known) && known.turns <= then) {
 						continue;
@@ -149,16 +159,22 @@ namespace C7Engine.AI.Advanced {
 			return new TilePath(best, new Queue<Tile>(steps));
 		}
 
+		private static float WaitFor(Stack k) => StrangerWait + StrangerWaitADay * Math.Max(0, Turn - k.since);
+
+		// Whether soldiers of a civ that is neither our enemy nor the one we are
+		// about to attack stand there: no one else gets onto the tile.
+		private static bool HasStrangers(Player us, Tile t, Player foe) => t.unitsOnTile.Exists(u => u.owner != us && u.owner != foe && u.owner.IsAtPeaceWith(us));
+
 		// The way to the best tile to attack the target from: near, good to
 		// defend, and not across a river.
 		private static TilePath WayTo(Player us, Stack k, MapUnit lead) {
 			Dictionary<Tile, float> goals = new(ReferenceEqualityComparer.Instance);
 			foreach (Tile t in k.target.location.neighbors.Values) {
-				if (t != Tile.NONE && t.IsLand() && !t.HasCity() && !t.unitsOnTile.Exists(u => u.owner != us && u.owner.IsAtPeaceWith(us) && u.owner != k.enemy)) {
+				if (t != Tile.NONE && t.IsLand() && !t.HasCity() && (!HasStrangers(us, t, k.enemy) || k.at.DistanceTo(t) > StrangersStay)) {
 					goals[t] = 1.5f - Math.Min(1.5f, (float)t.overlayTerrainType.defenseBonus.amount * 2) + (CombatAI.CrossesRiver(t, k.target.location) ? 1.5f : 0);
 				}
 			}
-			return WayThrough(us, k.at, goals, lead, k.enemy);
+			return WayThrough(us, k.at, goals, lead, k.enemy, WaitFor(k));
 		}
 
 		// Worked out again after so many turns, or when we have won or lost a
@@ -202,6 +218,17 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 			return Math.Min(FarOff, s.walks.GetValueOrDefault(city, FarOff));
+		}
+
+		// The longest march we send a stack on: the near cities come first, and once
+		// they are ours the others are near. Beyond the usual limit only a turn
+		// further than to the nearest that no stack is after yet. (Those left over
+		// used to wait until that one had fallen. As they go on to the next, two
+		// towns more were ours on turn 200, of 43: 256 games on the project owner's
+		// own maps.)
+		private static float LongestMarch(State s, Player us, List<City> open) {
+			float most = (float)AdvancedTuning.Get(us, NearKnob);
+			return most <= 0 ? MaxDistance : Math.Clamp(open.Select(c => Distance(us, c)).DefaultIfEmpty(0).Min() + 1, most, MaxDistance);
 		}
 
 		// The turns our foot soldiers need to a city of someone else's, from

@@ -569,6 +569,13 @@ namespace C7Engine {
 				return PerformWorkerMove(unit, data.workerMove);
 			}
 
+			// The Advanced AI's workers finish what they have begun on the way.
+			// (They thought again every turn, and left four such jobs in ten half
+			// done, one turn's work in eleven; seen with tools/ai-ladder.)
+			if (unit.WorkerJob is Terraform begun && WorkerPlanner.FinishesJobs(player) && unit.CanPerformTerraformAction(begun)) {
+				return PerformWorkerMove(unit, begun);
+			}
+
 			// On the way to a colony, the worker only builds roads, which
 			// link the colony to our cities.
 			if (data.buildColony) {

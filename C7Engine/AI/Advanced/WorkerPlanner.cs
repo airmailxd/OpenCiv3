@@ -30,9 +30,41 @@ namespace C7Engine.AI.Advanced {
 		// What a turn's work on the railroads that join our cities is worth, in
 		// shields.
 		public const string RailNetKnob = "RailNet";
+		// The same for the roads before that. ("Having more roads and irrigation =
+		// more population = more military support": the project owner, 2026-12-30.)
+		public const string RoadNetKnob = "RoadNet";
+		// How many turns before a better government comes the workers count on what
+		// tiles will yield under it. ("I noticed our Advanced AI irrigates grassland
+		// in despotism. This does nothing because of the despotism penalty": the
+		// project owner, 2026-12-30.)
+		public const string AheadKnob = "RuleAhead";
+		// How much more the work around the productive core is worth than elsewhere.
+		// ("Humans create a 'Productive Core' and focus on tile improvement in those
+		// cities first": the project owner, 2026-12-30.)
+		public const string CoreKnob = "CoreFirst";
+		// How much more a shield counts for what is done first than for what is done
+		// at all. (By turn 90 of the project owner's own games half of the tiles
+		// their citizens worked had mines, a quarter of the Advanced AI's on the
+		// same maps, and they made half as many shields again.)
+		public const string ShieldsKnob = "ShieldsSoon";
+		// The least a food counts for in a town that can grow while there is land to
+		// settle, in shields. (A town of one to three citizens gathers two or three
+		// food a turn and needs forty for a settler, who takes only thirty shields.
+		// So wheat and cattle want irrigation then, not the mine that the town will
+		// need once it is full.)
+		public const string SettlingKnob = "SettlingFood";
+
+		// The share of what it makes that a town must keep for its shields to be
+		// worth more than its food, which feeds specialists: below, it is a far one.
+		internal const float Corrupt = .35f;
 
 		public static bool On(Player player) => player != null && player.IsAdvancedAi && !player.isHuman && AiExperiments.Has(player, Switch)
 			&& BuildPlanner.On(player);
+
+		// Whether a worker stays at a job it has begun on its way elsewhere. ("It's
+		// never good to waste worker moves": the project owner, 2026-12-30.)
+		public const string FinishKnob = "FinishJobs";
+		public static bool FinishesJobs(Player player) => On(player) && AdvancedTuning.Get(player, FinishKnob) >= .5;
 
 		// Whether an enemy could catch a worker of ours there next turn, by
 		// the roads it may use, or out of a city we can't look into (AIThreat
@@ -160,6 +192,10 @@ namespace C7Engine.AI.Advanced {
 			private readonly Empire empire;
 			private readonly float commerceWorth;
 			private readonly float speed;
+			// How much what tiles yield once the government no longer takes the
+			// third counts beside what they yield now: for what to make of them, and
+			// for how soon.
+			private readonly float later = 1, laterJobs = 1;
 			private readonly HashSet<Tile> taken = new(ReferenceEqualityComparer.Instance);
 			private readonly Terraform mine, irrigation, road, railroad, clearForest, clearWetlands, clean;
 
@@ -182,6 +218,11 @@ namespace C7Engine.AI.Advanced {
 				empire = Empire.Of(player);
 				commerceWorth = BuildPlanner.CommerceWorth(player);
 				speed = CommonSpeed(player);
+				float ahead = (float)AdvancedTuning.Get(player, AheadKnob);
+				if (player.government.hasTilePenalty) {
+					later = ahead <= 0 ? 1 : Math.Clamp(1 - ResearchPlanner.TurnsToRule(player, gameData) / ahead, 0, 1);
+					laterJobs = ahead <= 0 ? .5f : later;
+				}
 				foreach (Terraform t in gameData.Terraforms) {
 					if (!worker.unitType.terraformActions.Contains(t) || !player.HasTech(t.RequiredTech)) {
 						continue;
@@ -201,7 +242,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				if (worker.IsLandUnit() && road != null) {
 					JoinUp(worker);
-					JoinByRail(worker);
+					JoinCities(worker);
 				}
 				foreach (Job job in jobs) {
 					if (!byTile.TryGetValue(job.tile, out List<Job> list)) {
@@ -313,9 +354,9 @@ namespace C7Engine.AI.Advanced {
 			////////////////////////////////////////////////////////////////
 			// A city's tiles
 
-			// The share of what a tile makes below which the city's food is
-			// worth more on specialists.
-			private const float Corrupt = .35f;
+			// The share of what it makes that a town of the productive core keeps, and
+			// one that has no part in it.
+			private const float CoreKeeps = .8f, OuterKeeps = .5f;
 
 			private void PlanCity(CityFacts c) {
 				List<Field> fields = new();
@@ -335,9 +376,12 @@ namespace C7Engine.AI.Advanced {
 					return;
 				}
 				int most = Math.Min(Math.Min(c.cap, fields.Count), Math.Max(6, c.size + 6));
-				float idleFood = c.kept < Corrupt ? .85f : .1f;
+				bool growing = c.canGrow && c.size < c.cap;
+				float settling = growing ? Math.Min(1, BuildPlanner.SitesPerCity(player, c.city.location.continent)) * (float)AdvancedTuning.Get(player, SettlingKnob) : 0;
+				float idleFood = Math.Max(settling, c.kept < Corrupt ? .85f : .1f);
 				int center = c.city.location.FoodYield(c.city).yield;
-				float Worth(Option o, float food) => c.kept * (o.shields + commerceWorth * o.commerce) + food * o.food;
+				float Food(Option o) => o.foodNow + later * (o.food - o.foodNow);
+				float Worth(Option o, float food) => c.kept * (o.shieldsNow + later * (o.shields - o.shieldsNow) + commerceWorth * (o.commerceNow + later * (o.commerce - o.commerceNow))) + food * Food(o);
 
 				// The least worth of food at which the city feeds itself.
 				List<Field> chosen = null;
@@ -356,15 +400,17 @@ namespace C7Engine.AI.Advanced {
 						}
 					}
 					chosen = fields.OrderByDescending(f => Worth(f.target, food)).ThenByDescending(f => f.tile.personWorkingTile != null).ThenBy(f => f.tile.Id.ToString()).Take(most).ToList();
-					if (food > 5 || center + chosen.Sum(f => f.target.food) >= 2 * most) {
+					if (food > 5 || center + chosen.Sum(f => Food(f.target)) >= 2 * most) {
 						break;
 					}
 				}
 
 				// What the jobs bring now: a growing city is glad of food.
-				bool growing = c.canGrow && c.size < c.cap;
-				float foodNow = c.kept < Corrupt ? .85f : growing ? 1.4f : .25f;
-				float WorthNow(Option o) => c.kept * ((o.shields + o.shieldsNow) / 2f + commerceWorth * (o.commerce + o.commerceNow) / 2f) + foodNow * (o.food + o.foodNow) / 2f;
+				float foodNow = Math.Max(settling, c.kept < Corrupt ? .85f : growing ? 1.4f : .25f);
+				float first = 1 + (float)AdvancedTuning.Get(player, CoreKnob) * Math.Clamp((c.kept - OuterKeeps) / (CoreKeeps - OuterKeeps), 0, 1);
+				float shield = (float)AdvancedTuning.Get(player, ShieldsKnob);
+				float WorthNow(Option o) => c.kept * (shield * (o.shieldsNow + laterJobs * (o.shields - o.shieldsNow)) + commerceWorth * (o.commerceNow + laterJobs * (o.commerce - o.commerceNow)))
+					+ foodNow * (o.foodNow + laterJobs * (o.food - o.foodNow));
 				float turnsToGrow = c.food > 0 && growing ? c.city.FoodNeededToGrow() / (float)c.food : 60;
 				int waiting = 0;
 				foreach (Field f in chosen.OrderByDescending(f => f.tile.personWorkingTile != null)) {
@@ -372,7 +418,7 @@ namespace C7Engine.AI.Advanced {
 					bool worked = f.tile.personWorkingTile != null;
 					// Tiles no one works yet are for the citizens to come.
 					float share = worked ? 1 : Math.Max(.08f, 1 - ++waiting * turnsToGrow / Horizon);
-					AddJobs(c, f, share, WorthNow);
+					AddJobs(c, f, share * first, WorthNow);
 				}
 				foreach (Field f in fields) {
 					if (!chosen.Contains(f)) {
@@ -488,6 +534,9 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 
+			// What a step along a road costs beside a turn's work on one.
+			private const float RoadStep = .5f;
+
 			private void AddTo(Tile t, Terraform job, float gain) {
 				int i = jobs.FindIndex(j => j.tile == t && j.terraform == job);
 				if (i >= 0) {
@@ -497,23 +546,34 @@ namespace C7Engine.AI.Advanced {
 				}
 			}
 
-			// The railroads that join our cities on each landmass, by the ways
-			// that take the least work. Units cross them for nothing, so that
-			// the whole army is at any front the turn it is wanted there. (In
-			// wars after turn 250 the soldiers had eight to 24 turns to walk from
-			// one front to the next, although two fifths of our land had
-			// railroads, laid where the tiles yield more by them; measured with
-			// tools/ai-ladder.)
-			private void JoinByRail(MapUnit worker) {
-				float rate = (float)AdvancedTuning.Get(player, RailNetKnob);
+			// The roads, and once we can lay them the railroads, that join our
+			// cities on each landmass, by the ways that take the least work. By rail
+			// units cross them for nothing, so that the whole army is at any front the
+			// turn it is wanted there; a road makes three days' walk one. (In wars
+			// after turn 250 the soldiers had eight to 24 turns to walk from one front
+			// to the next, although two fifths of our land had railroads, laid where
+			// the tiles yield more by them; measured with tools/ai-ladder. In the
+			// first wars, on the project owner's maps, new soldiers had ten turns to
+			// walk on average, up to 18, over land of ours without a road: half of the
+			// army was on its way, and after the first strike a town fell every six
+			// turns. The owner's towns had half as many road tiles again.)
+			private void JoinCities(MapUnit worker) {
 				City capital = player.cities.Find(c => c.IsCapital()) ?? player.cities.FirstOrDefault();
-				if (rate <= 0 || railroad == null || capital == null) {
+				if (capital == null) {
 					return;
 				}
-				Dictionary<Resource, int> have = gameData.GetTradeNetwork().GetResourcesAvailableToCity(player, capital);
-				if (!railroad.RequiredResources.TrueForAll(have.ContainsKey)) {
+				float rate = railroad == null ? 0 : (float)AdvancedTuning.Get(player, RailNetKnob);
+				bool rails = false;
+				if (rate > 0) {
+					Dictionary<Resource, int> have = gameData.GetTradeNetwork().GetResourcesAvailableToCity(player, capital);
+					rails = railroad.RequiredResources.TrueForAll(have.ContainsKey);
+				}
+				if (!rails && (rate = (float)AdvancedTuning.Get(player, RoadNetKnob)) <= 0) {
 					return;
 				}
+				bool IsLaid(Tile t) => t.HasCity() || (rails ? t.HasRailroad() : t.HasRoad());
+				// (A long way round by road is a long walk; by rail it is none.)
+				float WorkOn(Tile t) => IsLaid(t) ? rails ? .01f : RoadStep : rails ? Turns(railroad, t) + (t.HasRoad() ? 0 : Turns(road, t)) : Turns(road, t) + RoadStep;
 				HashSet<City> fronts = Conquest.Fronts(player).ToHashSet();
 				foreach (IGrouping<int, City> land in player.cities.GroupBy(c => c.location.continent).Where(g => g.Count() > 1)) {
 					City root = land.OrderByDescending(c => c.IsCapital()).ThenByDescending(c => c.residents.Count).ThenBy(c => c.id.ToString()).First();
@@ -543,7 +603,7 @@ namespace C7Engine.AI.Advanced {
 							if (n == Tile.NONE || !n.IsLand() || (n.OwningPlayer() != null && n.OwningPlayer() != player) || (n.HasCity() && n.cityAtTile.owner != player) || !worker.unitType.CanMoveBetween(t, n)) {
 								continue;
 							}
-							float cost = at + (n.HasCity() || n.HasRailroad() ? .01f : Turns(railroad, n) + (n.HasRoad() ? 0 : Turns(road, n)));
+							float cost = at + WorkOn(n);
 							if (!found.TryGetValue(n, out var known) || cost < known.cost) {
 								found[n] = (cost, t);
 								open.Enqueue(n, cost);
@@ -562,18 +622,17 @@ namespace C7Engine.AI.Advanced {
 						}
 					}
 					if (log.IsEnabled(Serilog.Events.LogEventLevel.Debug)) {
-						List<Tile> missing = beyond.Keys.Where(t => !t.HasCity() && !t.HasRailroad()).ToList();
+						List<Tile> missing = beyond.Keys.Where(t => !IsLaid(t)).ToList();
 						List<MapUnit> workers = player.units.Where(u => u.unitType.isWorker && u.location.continent == land.Key).ToList();
-						log.Debug("{Player}'s railroads join {Cities} cities with {Left} not reached: {Missing} of {All} tiles missing, {Turns} turns' work; {Workers} workers, {Busy} at work, {Net} of them on these, {Rails} on other railroads", player, land.Count(), left.Count,
-							missing.Count, beyond.Count, missing.Sum(t => Turns(railroad, t) + (t.HasRoad() ? 0 : Turns(road, t))), workers.Count, workers.Count(u => u.WorkerJob != null), workers.Count(u => u.WorkerJob != null && missing.Contains(u.location)),
-							workers.Count(u => u.WorkerJob == railroad && !missing.Contains(u.location)));
+						log.Debug("{Player}'s {Kind} join {Cities} cities with {Left} not reached: {Missing} of {All} tiles missing, {Turns} turns' work; {Workers} workers, {Busy} at work, {Net} of them on these, {Others} on others", player, rails ? "railroads" : "roads",
+							land.Count(), left.Count, missing.Count, beyond.Count, missing.Sum(WorkOn), workers.Count, workers.Count(u => u.WorkerJob != null), workers.Count(u => u.WorkerJob != null && missing.Contains(u.location)),
+							workers.Count(u => u.WorkerJob == (rails ? railroad : road) && !missing.Contains(u.location)));
 					}
 					foreach ((Tile t, float weight) in beyond) {
-						if (t.HasCity() || t.HasRailroad()) {
-							continue;
+						if (!IsLaid(t)) {
+							Terraform job = t.HasRoad() ? railroad : road;
+							AddTo(t, job, rate * (.6f + weight / all) * Turns(job, t));
 						}
-						Terraform job = t.HasRoad() ? railroad : road;
-						AddTo(t, job, rate * (.6f + weight / all) * Turns(job, t));
 					}
 				}
 			}

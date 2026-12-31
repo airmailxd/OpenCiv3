@@ -21,6 +21,18 @@ namespace C7Engine.AI.Advanced {
 		public const string CitizenWorthKnob = "CitizenWorth";
 		public const string GrowthWeightKnob = "GrowthWeight";
 		public const string ExactKnob = "ExactPlaces";
+		// Whether nobody idles in a town that could grow and wouldn't. (Far towns of
+		// one or two citizens kept their only one as a scientist and stayed as they
+		// were for good: one town in fourteen on turns 80 to 100, one in six after
+		// that. Without it there were ten citizens more of 218 on turn 200, give or
+		// take six, over 253 games on the project owner's maps; measured with
+		// tools/ai-ladder --like.)
+		public const string GrowFirstKnob = "GrowFirst";
+		// Whether the luxury rate is chosen for the citizens to come too. (The project
+		// owner spends a sixth to a quarter of the trade on luxuries in Despotism, and
+		// this one spent a twelfth. In the same games it brought a town more on turn
+		// 100, give or take .4, for a tech less.)
+		public const string LuxuryAheadKnob = "LuxuryAhead";
 
 		public static bool On(Player player) => player != null && !player.isHuman && !player.IsIndependent && player.IsAdvancedAi
 			&& AiExperiments.Has(player, Switch);
@@ -64,10 +76,11 @@ namespace C7Engine.AI.Advanced {
 		// The luxury rate under which the cities would make the most.
 		public static int BestLuxuryRate(GameData gameData, Player player, int most) {
 			List<CityModel> cities = player.cities.Where(c => c.residents.Count > 0).Select(c => new CityModel(gameData, c)).ToList();
+			bool ahead = AdvancedTuning.Get(player, LuxuryAheadKnob) >= .5;
 			int best = 0;
 			float highest = float.MinValue;
 			for (int rate = 0; rate <= most; ++rate) {
-				float made = cities.Sum(c => c.Best(rate, 0).worth);
+				float made = cities.Sum(c => ahead && c.HasRoom ? (c.Best(rate, 0).worth + c.Best(rate, 0, 1).worth) / 2 : c.Best(rate, 0).worth);
 				if (made > highest + .01f) {
 					(best, highest) = (rate, made);
 				}
@@ -128,11 +141,13 @@ namespace C7Engine.AI.Advanced {
 		// makes of both the usual way, and what one more is worth to it.
 		private int shieldsLeft, foodLeft;
 		private float usualShields, usualFood, shieldValue, foodValue;
+		private int usualSpecialists;
 		// The food each new citizen takes, the food in store, and the least
 		// each is worth a turn.
 		private readonly float box;
 		private readonly int stored;
 		private readonly float horizon, leastCitizen, growthWeight;
+		private readonly bool growFirst;
 
 		// The settlers or workers it is making: the food and shields each
 		// takes, what it has of both, and what one is worth.
@@ -179,6 +194,7 @@ namespace C7Engine.AI.Advanced {
 			leastCitizen = Math.Max((float)AdvancedTuning.Get(owner, CitizenPlanner.CitizenWorthKnob),
 				Math.Min(1, sites) * (float)AdvancedTuning.Get(owner, BuildPlanner.SettlerWorthKnob) * .4f / horizon);
 			growthWeight = (float)AdvancedTuning.Get(owner, CitizenPlanner.GrowthWeightKnob);
+			growFirst = AdvancedTuning.Get(owner, CitizenPlanner.GrowFirstKnob) >= .5;
 
 			if (BuildPlanner.IsMaking(city, out UnitPrototype unit, out float worth)) {
 				makesUnit = true;
@@ -238,6 +254,9 @@ namespace C7Engine.AI.Advanced {
 			}
 			return o;
 		}
+
+		// Whether it can have more citizens than it has.
+		public bool HasRoom => most > city.residents.Count;
 
 		private int Keep(int made) => anarchy ? 0 : new CorruptableValue(made, city.corruption, city.corruptionCapTenths).useful;
 
@@ -341,6 +360,9 @@ namespace C7Engine.AI.Advanced {
 						if (Slack(labourers, luxuries + e * faces) < 0) {
 							continue;
 						}
+						if (growFirst && room > 0 && idle > Math.Max(0, count - fields) && food + order.food[labourers] - eaten < 1) {
+							break;
+						}
 						int spent = (made * luxuryRate + 5) / 10;
 						float worth = Worth(order, labourers, made - Math.Min(spent, made)) + idle * specialistWorth;
 						if (worth > best.worth) {
@@ -424,6 +446,8 @@ namespace C7Engine.AI.Advanced {
 					worth -= Discontent;
 				}
 			}
+			// (That only as many should count as settlers as the town has the shields
+			// for brought nothing.)
 			return Math.Max(leastCitizen, worth);
 		}
 
@@ -503,6 +527,7 @@ namespace C7Engine.AI.Advanced {
 			Order order = orders[usual.order];
 			usualShields = Built(order.shields[usual.labourers]);
 			usualFood = Math.Max(0, food + order.food[usual.labourers] - eaten);
+			usualSpecialists = usual.specialists;
 			float less = Math.Min(2, usualShields);
 			shieldValue = (Worth(usualFood, usualShields + 2) - Worth(usualFood, usualShields - less)) / (2 + less);
 			less = Math.Min(1, usualFood);
@@ -529,6 +554,9 @@ namespace C7Engine.AI.Advanced {
 			float worth = trade * commerceWorth * commerceBoost + specialists * specialistWorth;
 			worth += shieldValue * Used(Built(s), shieldsLeft, usualShields, shieldsLeft == NoEnd ? 0 : Sooner * owner.ShieldCost(city.itemBeingProduced));
 			int surplus = food + f - eaten;
+			if (growFirst && room > 0 && specialists > usualSpecialists && surplus < 1) {
+				return float.MinValue;
+			}
 			return worth + (surplus < 0 ? Hunger * surplus - next
 				: foodValue * Used(surplus, foodLeft, usualFood, foodLeft == NoEnd ? 0 : next / Math.Max(.1f, foodValue)));
 		}

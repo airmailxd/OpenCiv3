@@ -620,7 +620,7 @@ namespace C7Engine {
 			// human-opening (Advanced): the first soldiers scout, the worst
 			// defenders first.
 			int weaker = C7Engine.AI.Advanced.Garrisons.WeakerBeside(unit, player);
-			if (HumanOpening.Loose(player) && CountExplorers(player, true) + weaker < C7Engine.AI.Advanced.AdvancedTuning.GetInt(player, HumanOpening.ScoutsKnob)) {
+			if (HumanOpening.Loose(player) && CountExplorers(player, true) + weaker < HumanOpening.Scouts(player)) {
 				return false;
 			}
 			int wanted = player.cities.Count < EARLY_EXPANSION_CITIES ? 1 : 0;
@@ -649,7 +649,7 @@ namespace C7Engine {
 		// fewer scouts out than the switch wants.
 		private static bool ScoutsInsteadOfGuarding(MapUnit unit, Player player) {
 			return HumanOpening.Loose(player) && DevelopmentAI.IsMilitaryLandUnit(unit.unitType)
-				&& CountExplorers(player, true) < C7Engine.AI.Advanced.AdvancedTuning.GetInt(player, HumanOpening.ScoutsKnob);
+				&& CountExplorers(player, true) < HumanOpening.Scouts(player);
 		}
 
 		// While a player's units are acting, the units that might have an

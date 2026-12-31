@@ -100,6 +100,7 @@ public partial class MapUnit {
 				City sacked = tile.cityAtTile;
 				Player victim = sacked.owner;
 				City.BarbarianSack sack = sacked.SackedByBarbarians();
+				C7Engine.AI.AiExperiments.onSacked?.Invoke(sacked, sack);
 				this.RemoveFromPlay();
 				if (victim.IsToldNews) {
 					string loss = sack.outcome switch {

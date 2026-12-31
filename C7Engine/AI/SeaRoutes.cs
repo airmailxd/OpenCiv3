@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using C7Engine.AI.Advanced;
 using C7Engine.Pathing;
 using C7GameData;
 
@@ -85,7 +86,7 @@ namespace C7Engine.AI {
 			if (ship.location == tile) {
 				return 0;
 			}
-			TilePath path = PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, tile, ship);
+			TilePath path = Crossings.On(ship.owner) ? Crossings.Route(ship, tile) : PathingAlgorithmChooser.GetAlgorithm(ship).PathFrom(ship.location, tile, ship);
 			return path != null && path.PathLength() > 0 ? path.PathLength() : null;
 		}
 
@@ -121,14 +122,27 @@ namespace C7Engine.AI {
 		// How many tiles the ship sails to each place it can get to, from
 		// where it is.
 		internal static Dictionary<Tile, int> SailingDistances(MapUnit ship) {
-			Dictionary<Tile, int> steps = new() { [ship.location] = 0 };
-			Queue<Tile> open = new();
-			open.Enqueue(ship.location);
-			while (open.TryDequeue(out Tile t)) {
-				foreach (Tile n in t.neighbors.Values) {
-					if (n != Tile.NONE && !steps.ContainsKey(n) && Sailable(ship, n)) {
-						steps[n] = steps[t] + 1;
-						open.Enqueue(n);
+			return StepsFrom(ship, [ship.location]);
+		}
+
+		// How many tiles it is to each place the ship can get to from the nearest
+		// of these.
+		private static Dictionary<Tile, int> StepsFrom(MapUnit ship, IEnumerable<Tile> from) {
+			Dictionary<Tile, int> steps = new();
+			Crossings.Seen seen = new();
+			Queue<(Tile tile, int open, int step)> line = new();
+			foreach (Tile t in from) {
+				if (steps.TryAdd(t, 0)) {
+					seen.Add(t, 0);
+					line.Enqueue((t, 0, 0));
+				}
+			}
+			int widest = Crossings.Widest(ship);
+			while (line.TryDequeue(out var at)) {
+				foreach ((Tile n, int open) in Crossings.Onward(ship, at.tile, at.open, widest)) {
+					if (seen.Add(n, open)) {
+						steps.TryAdd(n, at.step + 1);
+						line.Enqueue((n, open, at.step + 1));
 					}
 				}
 			}
@@ -139,29 +153,14 @@ namespace C7Engine.AI {
 		// to each place from the nearest of our ports, or from the given one, and
 		// the moves it has a turn. Empty if there is none.
 		internal static Dictionary<Tile, int> SailingDistances(Player player, out int moves, City from = null) {
-			Dictionary<Tile, int> steps = new();
 			moves = 0;
 			City firstPort = from ?? Ports(player).FirstOrDefault();
 			MapUnit ship = firstPort == null ? null : ExampleTransport(player, firstPort.location);
 			if (ship == null) {
-				return steps;
+				return new();
 			}
 			moves = Math.Max(1, ship.unitType.movement);
-			Queue<Tile> open = new();
-			foreach (City port in from != null ? [from] : Ports(player)) {
-				if (steps.TryAdd(port.location, 0)) {
-					open.Enqueue(port.location);
-				}
-			}
-			while (open.TryDequeue(out Tile t)) {
-				foreach (Tile n in t.neighbors.Values) {
-					if (n != Tile.NONE && !steps.ContainsKey(n) && Sailable(ship, n)) {
-						steps[n] = steps[t] + 1;
-						open.Enqueue(n);
-					}
-				}
-			}
-			return steps;
+			return StepsFrom(ship, (from != null ? [from] : Ports(player)).Select(c => c.location));
 		}
 
 		// Our cities a ship can sail from.
@@ -201,23 +200,10 @@ namespace C7Engine.AI {
 				return cache.landmasses;
 			}
 
-			HashSet<Tile> seen = new();
-			Queue<Tile> open = new();
-			foreach (City port in Ports(player)) {
-				if (seen.Add(port.location)) {
-					open.Enqueue(port.location);
-				}
-			}
-			while (open.TryDequeue(out Tile t)) {
+			foreach (Tile t in StepsFrom(ship, Ports(player).Select(c => c.location)).Keys) {
 				foreach (Tile n in t.neighbors.Values) {
-					if (n == Tile.NONE) {
-						continue;
-					}
-					if (n.IsLand() && !n.HasCity()) {
+					if (n != Tile.NONE && n.IsLand() && !n.HasCity()) {
 						cache.landmasses.Add(n.continent);
-					}
-					if (Sailable(ship, n) && seen.Add(n)) {
-						open.Enqueue(n);
 					}
 				}
 			}
@@ -249,8 +235,10 @@ namespace C7Engine.AI {
 				.Take(MaxPortsConsidered)
 				.ToList();
 			Dictionary<Tile, City> portAt = new();
-			PriorityQueue<Tile, double> open = new();
-			Dictionary<Tile, double> cost = new();
+			// (With how many tiles of unsafe water lie behind the ship, see
+			// Advanced.Crossings: none for all but the Advanced AI.)
+			PriorityQueue<(Tile tile, int open), double> line = new();
+			Dictionary<(Tile tile, int open), double> cost = new();
 			foreach (City port in ports) {
 				int walk;
 				if (port.location == settler.location) {
@@ -267,42 +255,41 @@ namespace C7Engine.AI {
 					continue;
 				}
 				portAt[port.location] = port;
-				cost[port.location] = start;
-				open.Enqueue(port.location, start);
+				cost[(port.location, 0)] = start;
+				line.Enqueue((port.location, 0), start);
 			}
 
 			// Sail outwards from the ports, nearest first, and look at the land
 			// next to each tile reached.
 			Voyage best = null;
 			double bestTurns = maxTurns;
-			Dictionary<Tile, City> from = new(portAt);
-			while (open.TryDequeue(out Tile t, out double turns)) {
-				if (turns > cost[t]) {
+			Dictionary<(Tile tile, int open), City> from = portAt.ToDictionary(p => (p.Key, 0), p => p.Value);
+			int widest = Crossings.Widest(ship);
+			while (line.TryDequeue(out var at, out double turns)) {
+				if (turns > cost[at]) {
 					continue;
 				}
+				Tile t = at.tile;
 				// Stepping ashore takes a turn of its own.
 				if (turns + 1 >= bestTurns) {
 					break;
 				}
 				foreach (Tile n in t.neighbors.Values) {
-					if (n == Tile.NONE) {
-						continue;
-					}
-					if (n.IsLand() && !n.HasCity() && t.IsWater() && n.continent == destination.continent && CanLandOn(n, player)) {
+					if (n != Tile.NONE && n.IsLand() && !n.HasCity() && t.IsWater() && n.continent == destination.continent && CanLandOn(n, player)) {
 						double total = Math.Ceiling(turns) + 1 + Math.Ceiling(n.DistanceTo(destination) / settlerMoves);
 						if (total < bestTurns) {
 							bestTurns = total;
-							best = new Voyage { port = from[t], landing = n, turns = (int)total };
+							best = new Voyage { port = from[at], landing = n, turns = (int)total };
 						}
 					}
-					if (!Sailable(ship, n)) {
-						continue;
-					}
-					double next = turns + 1 / shipMoves;
-					if (!cost.TryGetValue(n, out double known) || next < known) {
-						cost[n] = next;
-						from[n] = from[t];
-						open.Enqueue(n, next);
+				}
+				foreach ((Tile tile, int open) next in Crossings.Onward(ship, t, at.open, widest)) {
+					// (It sets out across a strait in the morning.)
+					double then = (next.open == 1 ? Math.Ceiling(turns) : turns) + 1 / shipMoves;
+					if (!cost.TryGetValue(next, out double known) || then < known) {
+						cost[next] = then;
+						from[next] = from[at];
+						line.Enqueue(next, then);
 					}
 				}
 			}

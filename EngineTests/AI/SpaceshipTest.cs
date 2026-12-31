@@ -198,6 +198,8 @@ public sealed class SpaceshipTest : IClassFixture<SaveGameFixture>, IDisposable 
 	[InlineData(true, false, 3)]
 	[InlineData(false, true, 3)]
 	public void TheCapitalIsHeldForTheShip(bool built, bool underWay, int expected) {
+		// (Not a town without a guard, though nobody here could come for one.)
+		AdvancedTuning.Override(Garrisons.BareKnob + "=0");
 		gameData.GreatWondersBuilt.Add(apollo.name);
 		Building part = parts.MinBy(p => p.shieldCost);
 		if (built) {
