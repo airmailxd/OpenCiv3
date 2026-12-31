@@ -3073,7 +3073,9 @@ public partial class Game : Node {
 				log.Warning(e, "Couldn't work out the date for the Hall of Fame");
 			}
 			recordedInHallOfFame = true;
-			HallOfFame.Add(HallOfFameScreen.GlobalPath, makeEntry(gameData, player, date, DateTime.UtcNow));
+			HallOfFameEntry entry = makeEntry(gameData, player, date, DateTime.UtcNow);
+			HallOfFameScreen.JustPlayed = entry;
+			HallOfFame.Add(HallOfFameScreen.GlobalPath, entry);
 		});
 	}
 
