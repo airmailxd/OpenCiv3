@@ -8,7 +8,8 @@ using Godot;
 // right corner under the toolbar: whose eyes to see the game through, how
 // many turns to play between pauses, and pausing or playing on. All of it
 // works while the game plays on, and over the advisors, which then show the
-// civilization chosen.
+// civilization chosen. Where the window has no room beside them, only the
+// choice of civilization shows, at the foot of their page.
 public partial class WatchPanel : PanelContainer {
 	// How often what it shows is read again, in seconds.
 	private const double RefreshInterval = 0.1;
@@ -21,7 +22,22 @@ public partial class WatchPanel : PanelContainer {
 	// null when no game is being watched.
 	public static WatchPanel Current { get; private set; }
 
+	// The page of the advisors and reports, in the middle of the window, and
+	// how far from its right edge the choice at its foot ends, between the
+	// button that closes the page and the one to the next page.
+	private static readonly Vector2 PageSize = new(1024, 768);
+	private const float FootRight = 72;
+	private const float FootBottom = 6;
+
+	// Under the toolbar.
+	private const float Top = 48;
+
 	private readonly Game game;
+	private Label watchingLabel;
+	private Control pace;
+	private Control play;
+	private bool atFoot;
+	private Vector2 fullSize;
 	private OptionButton viewChoice;
 	private SpinBox turns;
 	private Button playButton;
@@ -61,7 +77,8 @@ public partial class WatchPanel : PanelContainer {
 		AddChild(layout);
 
 		HBoxContainer watching = Row(layout);
-		watching.AddChild(MakeLabel("Watching:"));
+		watchingLabel = MakeLabel("Watching:");
+		watching.AddChild(watchingLabel);
 		viewChoice = new OptionButton {
 			FocusMode = FocusModeEnum.None,
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -71,7 +88,7 @@ public partial class WatchPanel : PanelContainer {
 		viewChoice.ItemSelected += index => game.WatchAs(index <= 0 || index > civs.Count ? null : civs[(int)index - 1]);
 		watching.AddChild(viewChoice);
 
-		HBoxContainer pace = Row(layout);
+		pace = Row(layout);
 		pace.AddChild(MakeLabel("Pause every"));
 		turns = new SpinBox {
 			MinValue = 1,
@@ -86,9 +103,12 @@ public partial class WatchPanel : PanelContainer {
 		pace.AddChild(turns);
 		pace.AddChild(MakeLabel("turns"));
 
-		HBoxContainer play = Row(layout);
+		play = Row(layout);
 		playButton = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(80, 0) };
 		playButton.AddThemeFontSizeOverride("font_size", 14);
+		playButton.AddThemeStyleboxOverride("normal", ButtonBox(new Color(0.98f, 0.94f, 0.82f)));
+		playButton.AddThemeStyleboxOverride("hover", ButtonBox(new Color(1.00f, 0.85f, 0.60f)));
+		playButton.AddThemeStyleboxOverride("pressed", ButtonBox(new Color(0.88f, 0.72f, 0.46f)));
 		playButton.Pressed += () => {
 			// A number typed but not entered yet counts too.
 			turns.Apply();
@@ -99,6 +119,13 @@ public partial class WatchPanel : PanelContainer {
 		play.AddChild(playButton);
 		status = MakeLabel("");
 		play.AddChild(status);
+	}
+
+	private static StyleBoxFlat ButtonBox(Color color) {
+		StyleBoxFlat box = new() { BgColor = color, BorderColor = BorderColor };
+		box.SetBorderWidthAll(1);
+		box.SetCornerRadiusAll(3);
+		return box;
 	}
 
 	private static HBoxContainer Row(VBoxContainer layout) {
@@ -117,6 +144,7 @@ public partial class WatchPanel : PanelContainer {
 
 	public override void _Process(double delta) {
 		Visible = game.ShowsWatchPanel;
+		Place();
 		sinceRefresh += delta;
 		if (sinceRefresh < RefreshInterval) {
 			return;
@@ -153,8 +181,22 @@ public partial class WatchPanel : PanelContainer {
 		status.Text = paused ? $"Paused on turn {gameData.turn}"
 			: game.WatchPace.PausesAt(gameData.turn + 1) ? $"Turn {gameData.turn}, pausing next turn"
 			: $"Turn {gameData.turn}, to turn {game.WatchPace.NextPause}";
-		// Stays in the corner: it grows left and down from there.
-		OffsetLeft = OffsetRight;
-		OffsetBottom = OffsetTop;
+	}
+
+	private void Place() {
+		if (!atFoot) {
+			fullSize = GetCombinedMinimumSize();
+		}
+		Vector2 window = GetViewportRect().Size;
+		Rect2 page = new((window - PageSize) / 2, PageSize);
+		Rect2 corner = new(window.X - fullSize.X, Top, fullSize);
+		atFoot = game.ShowsAdvisorOrReport && corner.Intersects(page);
+		watchingLabel.Visible = pace.Visible = play.Visible = !atFoot;
+		// It grows left and down from the top right corner of its place.
+		Vector2 at = atFoot
+			? new Vector2(page.End.X - FootRight - window.X, page.End.Y - FootBottom - GetCombinedMinimumSize().Y)
+			: new Vector2(0, Top);
+		OffsetLeft = OffsetRight = at.X;
+		OffsetTop = OffsetBottom = at.Y;
 	}
 }
