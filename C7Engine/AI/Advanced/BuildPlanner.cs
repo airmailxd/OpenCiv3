@@ -228,10 +228,10 @@ namespace C7Engine.AI.Advanced {
 			private readonly float scienceWorth;
 
 			// Land counts for the victory at the end; early on, soldiers and
-			// settlers win more of it. (At 200 shields a tile there was a Temple in
-			// every other town by turn 200, where the project owner has one in seven.
-			// With 60 there were 2.5 towns more, give or take one, all of them taken,
-			// and two techs, over 256 games on their maps; measured with
+			// settlers win more of it. (At 200 shields a tile two towns of five had a
+			// Temple by turn 200, where the project owner has one in seven. At 60 one in
+			// four did, and there were 2.5 towns more, give or take one, all of them
+			// taken, and two techs, over 256 games on their maps; measured with
 			// tools/ai-ladder --like.)
 			private const int EarlyTurn = 100, LateTurn = 200;
 
