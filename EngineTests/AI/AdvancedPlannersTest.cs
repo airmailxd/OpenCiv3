@@ -4010,4 +4010,75 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Votes.PlayTurn(us, gameData);
 		Assert.False(AtWar(us, them));
 	}
+
+	////////////////////////////////////////////////////////////////////////
+	// A rival's culture
+
+	// A town of ours, where a Temple costs next to nothing and makes a thousand
+	// points of culture a turn, and one of each of two others: a rival's, which
+	// makes so many a turn, and a third civ's, which makes none.
+	private City CultureOf(int ours, int theirs, int theirPace, int thirds, int turn = 250, int ourPace = 0) {
+		gameData.turn = turn - 1;
+		(gameData.victoryConditions.AllowCulturalVictory, gameData.victoryConditions.CultureAllCitiesWin) = (true, 100000);
+		Tile home = Site(t => t.GetTilesWithinRankDistance(8).Count(IsOpenLand) > 120);
+		City town = Found(us, home, 3), rivals = FoundAt(them, home, 4, 3), other = FoundAt(third, home, 6, 3);
+		us.knownTechs.UnionWith(gameData.techs.Select(t => t.id));
+		Building temple = Building("Temple"), theater = Building("Shakespeare's Theater"), chapel = Building("Sistine Chapel");
+		(temple.shieldCost, temple.culturePerTurn, theater.culturePerTurn, chapel.culturePerTurn) = (1, 1000, theirPace, ourPace);
+		rivals.AddBuilding(theater);
+		town.AddBuilding(chapel);
+		(town.perPlayerCulture[us], rivals.perPlayerCulture[them], other.perPlayerCulture[third]) = (ours, theirs, thirds);
+		gameData.turn = turn;
+		Empire.Refresh(us);
+		return town;
+	}
+
+	// A civ with enough culture, and twice as much as anyone else, has won. The
+	// rival has enough in thirty turns; while ours can still be more than half of
+	// its by then, and for a while after, culture comes first.
+	[Theory]
+	[InlineData(40000, 0, 70000, 1000, 0, true)]
+	// We'd have half of its, but by a hair.
+	[InlineData(37000, 500, 70000, 1000, 0, true)]
+	// Ours is enough as it is, or a third civ's: but we may be taking its towns.
+	[InlineData(50000, 1000, 70000, 1000, 0, false)]
+	[InlineData(40000, 0, 70000, 1000, 130000, false)]
+	[InlineData(40000, 0, 70000, 1000, 130000, true, true, 5, true)]
+	// It's too late.
+	[InlineData(5000, 0, 70000, 1000, 0, false)]
+	// It's too early to tell.
+	[InlineData(9000, 0, 20000, 100, 0, false)]
+	// Nobody can win that way here, or we don't look out for it.
+	[InlineData(40000, 0, 70000, 1000, 0, false, false)]
+	[InlineData(40000, 0, 70000, 1000, 0, false, true, 0)]
+	public void ARivalsCulturalVictoryIsPrevented(int ours, int ourPace, int theirs, int theirPace, int thirds, bool expected, bool allowed = true, int worth = 5, bool war = false) {
+		CultureOf(ours, theirs, theirPace, thirds, ourPace: ourPace);
+		gameData.victoryConditions.AllowCulturalVictory = allowed;
+		if (war) {
+			DeclareWar(us, third, false, gameData.turn);
+		}
+		AdvancedTuning.Override("CultureRace=" + worth);
+		Assert.Equal(expected ? them : null, CultureRace.Rival(us, gameData));
+	}
+
+	// Culture is worth more early on, when it pushes our borders out, and late in
+	// the game only against a rival's.
+	[Theory]
+	[InlineData(150, 0, 1.2)]
+	[InlineData(250, 0, .4)]
+	[InlineData(250, 70000, 5)]
+	public void CultureCountsForLittleLateInTheGame(int turn, int theirs, double expected) {
+		City town = CultureOf(40000, theirs, theirs == 0 ? 0 : 1000, 0, turn);
+		Building cathedral = Building("Cathedral");
+		float Worth() {
+			Empire empire = Empire.Refresh(us);
+			return new BuildPlanner.Plan(empire).WorthOf(empire[town], cathedral);
+		}
+		AdvancedTuning.Override("LandWorth=0,PlanHorizon=30");
+		cathedral.maintenanceCost = 0;
+		cathedral.culturePerTurn = 100;
+		float with = Worth();
+		cathedral.culturePerTurn = 50;
+		Assert.Equal(expected, (with - Worth()) / 50 / 30, .01);
+	}
 }
