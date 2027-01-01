@@ -673,7 +673,7 @@ public partial class Game : Node {
 	// The player at the screen is no longer ours to play: back to our own,
 	// waiting for whoever moves now.
 	private void HandBackAbsentPlayer() {
-		log.Information("{Player} is back, and plays on themselves", controller);
+		log.Information("{Player} is no longer ours to play", controller);
 		popupOverlay.OnHidePopup();
 		hotseatHandoff?.QueueFree();
 		hotseatHandoff = null;
@@ -754,9 +754,15 @@ public partial class Game : Node {
 				lanDisconnectShown = true;
 				HideLanWaiting();
 				string why = client.RejectedReason == null ? "We have lost contact with the host." : $"The host turned us away: {client.RejectedReason}";
+				string next = "The game cannot continue.";
+				if (ServerGames.InServerGame) {
+					// The server has the game, and no host to ask.
+					why = client.RejectedReason == null ? "We have lost contact with the server." : $"We couldn't get back into the game: {client.RejectedReason}";
+					next = "The game is kept on the server. To play on, open it again from Server Games on the main menu.";
+				}
 				popupOverlay.ShowPopup(
 					new ConfirmationPopup(
-						$"{why}\nThe game cannot continue.\n\n",
+						$"{why}\n{next}\n\n",
 						"Return to the main menu.",
 						"Let me look around first.",
 						OnRetire),
@@ -1041,9 +1047,9 @@ public partial class Game : Node {
 		} else if (absent.Count > 0 && IsServerGameOwner(clock)) {
 			List<ID> ids = absent.Select(p => p.id).ToList();
 			ShowLanBanner(text, [
-				("Continue with AI", "The computer plays them until they reconnect.",
+				("Continue with AI", "The computer plays them until they reconnect. " + StandInTip,
 					() => ChooseStandIn(ids, StandIn.Computer)),
-				("Switch to hotseat", "You play their turns here, as in a hotseat game, until they reconnect.",
+				("Play their turns myself", "You play their turns at this computer until they reconnect. " + StandInTip,
 					() => ChooseStandIn(ids, StandIn.Hotseat)),
 				.. TakeBackButton(),
 			]);
@@ -1088,15 +1094,26 @@ public partial class Game : Node {
 		new MsgTakeBackEndTurn { turn = turn, playerID = playerID }.send();
 	}
 
+	private const string StandInTip = "The game stays online, and they can come back at any time. "
+		+ "To change this, right-click them on the scoreboard.";
+
 	// Whether we set up the server game we're in, so choose who plays an
 	// absent player (see LanHost.ChooseStandIn).
 	private static bool IsServerGameOwner(TurnClockInfo clock) {
 		return clock?.ownerPlayerID != null && LanSession.Client?.PlayerIDs.Contains(clock.ownerPlayerID) == true;
 	}
 
-	private void ChooseStandIn(List<ID> players, StandIn standIn) {
+	// Whether we may choose who plays the player until they're back: in a
+	// server game of ours, for another human who isn't connected.
+	internal static bool MayChooseStandIn(Player player) {
+		TurnClockInfo clock = LanSession.TurnClock;
+		return IsServerGameOwner(clock) && player.id != clock.ownerPlayerID && !player.defeated
+			&& (player.isHuman || player.standIn != StandIn.None) && clock.connectedPlayers?.Contains(player.id) == false;
+	}
+
+	internal static void ChooseStandIn(List<ID> players, StandIn standIn) {
 		foreach (ID id in players) {
-			log.Information("Choosing {StandIn} to play {Player} until they're back", standIn, id);
+			Log.ForContext<Game>().Information("Choosing {StandIn} to play {Player} until they're back", standIn, id);
 			LanSession.Client?.ChooseStandIn(id, standIn);
 		}
 	}
@@ -1127,12 +1144,13 @@ public partial class Game : Node {
 		}
 		foreach (ID id in hotseat.Except(hotseatPlayersHeard)) {
 			if (NameOf(id) is string name) {
-				ShowSpectatorNews(ours ? $"You play {name} until they reconnect." : $"{ownerName} plays {name} until they reconnect.");
+				ShowSpectatorNews(ours ? $"You play {name} until they reconnect. The game stays online." : $"{ownerName} plays {name} until they reconnect.");
 			}
 		}
 		foreach (ID id in computerPlayersHeard.Union(hotseatPlayersHeard).Except(computer).Except(hotseat)) {
 			if (NameOf(id) is string name) {
-				ShowSpectatorNews($"{name} is back.");
+				// Unless the owner only chose to wait for them instead.
+				ShowSpectatorNews(clock.connectedPlayers?.Contains(id) == false ? $"The game waits for {name} again." : $"{name} is back.");
 			}
 		}
 		computerPlayersHeard = computer;
@@ -1498,11 +1516,25 @@ public partial class Game : Node {
 	}
 
 	private void ShowHotseatHandoff(Player next, Action onBeginTurn) {
+		if (PlayedForThem(next)) {
+			ShowHotseatHandoff(next,
+				"They aren't connected, so you play this turn for them. The game stays online, and is theirs again once they reconnect.",
+				"Play Their Turn",
+				onBeginTurn,
+				turnStart: true);
+			return;
+		}
 		ShowHotseatHandoff(next,
 			"It is your turn. Make sure the other players aren't looking.",
 			"Begin Turn",
 			onBeginTurn,
 			turnStart: true);
+	}
+
+	// Whether the player is an absent one we chose to play for (see
+	// ShowLanWaiting).
+	private static bool PlayedForThem(Player player) {
+		return LanSession.TurnClock?.hotseatPlayers?.Contains(player.id) == true && MayChooseStandIn(player);
 	}
 
 	// Handoffs asked for while the curtain is already up, shown in turn once
@@ -1569,6 +1601,11 @@ public partial class Game : Node {
 		// Passwords are for players sharing a computer or a save, not a
 		// LAN game's.
 		bool passwords = !LanSession.IsActive;
+		// Instead of playing for an absent player, we can go back to waiting
+		// for them; the curtain goes once the host has seen to it (see
+		// HandBackAbsentPlayer).
+		ID nextID = next.id;
+		bool playedForThem = PlayedForThem(next);
 		hotseatHandoff = new HotseatHandoff(
 			$"{playerName} - {controller.civilization.name}",
 			message,
@@ -1580,7 +1617,9 @@ public partial class Game : Node {
 			},
 			player: passwords ? controller : null,
 			mayChoosePassword: passwords && turnStart,
-			onMainMenu: offerMainMenu ? OnRetire : null);
+			onMainMenu: offerMainMenu ? OnRetire : null,
+			otherText: "Wait for Them Instead",
+			onOther: playedForThem ? () => ChooseStandIn([nextID], StandIn.None) : null);
 		CanvasLayer curtainLayer = new() { Layer = 100 };
 		curtainLayer.AddChild(hotseatHandoff);
 		hotseatHandoff.TreeExited += curtainLayer.QueueFree;

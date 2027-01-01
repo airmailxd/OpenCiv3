@@ -216,6 +216,43 @@ public class StandInTest : IClassFixture<SaveGameFixture>, IDisposable {
 		}
 	}
 
+	// The owner can go back to waiting for the player, whoever was to play
+	// them, and then choose again: the game was online all along.
+	[Theory]
+	[InlineData(StandIn.Hotseat)]
+	[InlineData(StandIn.Computer)]
+	public async Task TheOwnerCanGoBackToWaitingForThem(StandIn chosen) {
+		(LanHost host, Player alice, Player bob) = await HostGame();
+		using (host) {
+			C7GameData.GameData gameData = EngineStorage.gameData;
+			using LanClient owner = WaitOnBob(host, alice, bob);
+			int playedHere = chosen == StandIn.Hotseat ? 2 : 1;
+			owner.ChooseStandIn(bob.id, chosen);
+			PumpUntil(host, [owner], () => bob.standIn == chosen && owner.PlayerIDs.Count == playedHere && !TurnHandling.TurnInProgress);
+			// The computer has played Bob's turn by then; the owner hasn't.
+			PumpUntil(host, [owner], () => gameData.turn == (chosen == StandIn.Computer ? 1 : 0) && !TurnHandling.TurnInProgress);
+
+			owner.ChooseStandIn(bob.id, StandIn.None);
+			PumpUntil(host, [owner], () => bob.standIn == StandIn.None && owner.PlayerIDs.Count == 1);
+			PumpUntil(host, [owner], () => owner.CurrentClock() is { hotseatPlayers.Count: 0, computerPlayers.Count: 0 });
+			Assert.Equal([alice.id], owner.PlayerIDs);
+			Assert.True(bob.isHuman);
+			Assert.DoesNotContain(bob.id, owner.CurrentClock().connectedPlayers);
+			Assert.Equal([bob.id], host.AbsentPlayers);
+			Assert.Contains(bob, TurnHandling.PlayersToMove(gameData));
+
+			// He plays his own turn once he's here.
+			int turn = gameData.turn;
+			if (chosen == StandIn.Computer) {
+				owner.SendCommand(new MsgEndTurn { playerID = alice.id, turn = turn });
+			}
+			using LanClient bobsGame = Join(host, OtherToken, "bob");
+			PumpUntil(host, [owner, bobsGame], () => bobsGame.PlayerIDs.Count == 1 && (alice.hasPlayedThisTurn || EngineStorage.activePlayerID == bob.id));
+			bobsGame.SendCommand(new MsgEndTurn { playerID = bob.id, turn = turn });
+			PumpUntil(host, [owner, bobsGame], () => gameData.turn == turn + 1 && !TurnHandling.TurnInProgress);
+		}
+	}
+
 	// The choice is kept with the game, and a worker hosting it again keeps
 	// to it.
 	[Fact]

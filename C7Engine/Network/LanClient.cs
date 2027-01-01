@@ -92,6 +92,14 @@ public class LanClient : IDisposable {
 	// that there's no game with the join code: the host has stopped hosting
 	// online, or moved to a code we weren't told.
 	internal static TimeSpan GiveUpOnUnknownCode = TimeSpan.FromMinutes(3);
+
+	// For a server game: asks the game server where the game is now, opening
+	// it if need be. The server closes a game nobody is connected to, and
+	// opens it again under a new join code with new seat tokens, so a player
+	// whose computer slept can't get back with what they had. Throws a
+	// GameServerException if the server can't be reached or refuses. Null
+	// for other games. Called on a worker thread.
+	public Func<CancellationToken, Task<(LanEndpoint endpoint, string token)>> FindGameAgain { get; set; }
 	public string HostAddress => Endpoint.Description;
 
 	// The host's address on the network, or null for one joined online.
@@ -498,6 +506,9 @@ public class LanClient : IDisposable {
 	private async Task TryConnecting(CancellationToken cancel) {
 		TimeSpan delay = FirstReconnectDelay;
 		System.Diagnostics.Stopwatch unknownCode = null;
+		// Whether to ask the game server where the game is before the next
+		// try, and whether the code we have is no good until it says.
+		bool askServer = false, codeIsGone = false;
 		while (!cancel.IsCancellationRequested) {
 			try {
 				await Task.Delay(delay, cancel);
@@ -506,6 +517,20 @@ public class LanClient : IDisposable {
 			}
 			delay = delay * 2 < MaxReconnectDelay ? delay * 2 : MaxReconnectDelay;
 			int attempt = Interlocked.Increment(ref reconnectAttempt);
+			if (askServer) {
+				LanEndpoint before = Endpoint;
+				bool found = await TryFindingGameAgain(cancel);
+				if (reconnectFailedForGood != null) {
+					return;
+				}
+				askServer = !found && codeIsGone;
+				if (found && Endpoint != before) {
+					delay = FirstReconnectDelay;
+				}
+				if (askServer) {
+					continue;
+				}
+			}
 			try {
 				LanTransport transport = await Endpoint.ConnectAsync(ConnectTimeout, cancel);
 				if (cancel.IsCancellationRequested) {
@@ -522,6 +547,15 @@ public class LanClient : IDisposable {
 			} catch (RelayException e) when (e.IsPermanent) {
 				reconnectFailedForGood = e.Message;
 				return;
+			} catch (RelayException e) when (FindGameAgain != null
+				&& e.CloseCode is RelayCloseCodes.UnknownRoom or RelayCloseCodes.HostAway) {
+				// The relay keeps the code of a game that has closed for
+				// some minutes, its host away, before it knows it no more.
+				// Then the code isn't tried again, as the relay only takes
+				// so many wrong ones.
+				lastReconnectError = "Asking the server to open the game again...";
+				codeIsGone = e.CloseCode == RelayCloseCodes.UnknownRoom;
+				askServer = true;
 			} catch (RelayException e) when (e.CloseCode == RelayCloseCodes.UnknownRoom) {
 				lastReconnectError = e.Message;
 				unknownCode ??= System.Diagnostics.Stopwatch.StartNew();
@@ -536,6 +570,32 @@ public class LanClient : IDisposable {
 				unknownCode = null;
 				log.Debug("Couldn't reach the host on try {Attempt}: {Error}", attempt, e.Message);
 			}
+		}
+	}
+
+	// Asks the game server where the game is now, to connect there next.
+	// Returns false if it couldn't say: reconnectFailedForGood is set if
+	// asking again can't help, as when the player's session has ended.
+	private async Task<bool> TryFindingGameAgain(CancellationToken cancel) {
+		try {
+			(LanEndpoint found, string token) = await FindGameAgain(cancel);
+			if (cancel.IsCancellationRequested) {
+				return false;
+			}
+			log.Information("The game server has the game at {Host} now", found.Description);
+			ReconnectToken = token;
+			Endpoint = found;
+			return true;
+		} catch (Exception e) {
+			if (cancel.IsCancellationRequested) {
+				return false;
+			}
+			log.Information("The game server didn't say where the game is: {Error}", e.Message);
+			lastReconnectError = e.Message;
+			if (e is GameServerException { IsFinal: true }) {
+				reconnectFailedForGood = e.Message;
+			}
+			return false;
 		}
 	}
 

@@ -428,7 +428,37 @@ public partial class Scoreboard : PanelContainer {
 			};
 		}
 
+		// The owner of a server game chooses who plays an absent human.
+		if (Game.MayChooseStandIn(row.player)) {
+			name.TooltipText = "Not connected. Right-click to choose who plays their turns until they're back.";
+			panel.GuiInput += e => {
+				if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right }) {
+					ShowStandInMenu(row.player);
+					AcceptEvent();
+				}
+			};
+		}
+
 		return panel;
+	}
+
+	// Who plays an absent player's turns until they're back, at the mouse.
+	private void ShowStandInMenu(Player player) {
+		PopupMenu menu = new();
+		foreach ((StandIn standIn, string text) in new[] {
+			(StandIn.None, "Wait for them"),
+			(StandIn.Computer, "The computer plays their turns"),
+			(StandIn.Hotseat, "I play their turns here"),
+		}) {
+			menu.AddRadioCheckItem(text, (int)standIn);
+			menu.SetItemChecked(menu.ItemCount - 1, player.standIn == standIn);
+		}
+		ID playerID = player.id;
+		menu.IdPressed += id => Game.ChooseStandIn([playerID], (StandIn)(int)id);
+		menu.PopupHide += menu.QueueFree;
+		AddChild(menu);
+		menu.Position = (Vector2I)GetViewport().GetMousePosition();
+		menu.Popup();
 	}
 
 	// What the host can do about a guest, at the mouse.

@@ -18,6 +18,10 @@ public partial class HotseatHandoff : Curtain {
 	private readonly Player player;
 	private readonly bool mayChoosePassword;
 	private readonly Action onMainMenu;
+	// Another choice than going on, if there is one. The curtain stays up
+	// until whoever put it up takes it down.
+	private readonly string otherText;
+	private readonly Action onOther;
 
 	private LineEdit password;
 	private LineEdit verify;
@@ -25,7 +29,8 @@ public partial class HotseatHandoff : Curtain {
 	private Button button;
 
 	public HotseatHandoff(string title, string message, string buttonText, Action onContinue,
-		Player player = null, bool mayChoosePassword = false, Action onMainMenu = null) {
+		Player player = null, bool mayChoosePassword = false, Action onMainMenu = null,
+		string otherText = null, Action onOther = null) {
 		this.title = title;
 		this.message = message;
 		this.buttonText = buttonText;
@@ -33,6 +38,8 @@ public partial class HotseatHandoff : Curtain {
 		this.player = player;
 		this.mayChoosePassword = mayChoosePassword;
 		this.onMainMenu = onMainMenu;
+		this.otherText = otherText;
+		this.onOther = onOther;
 	}
 
 	// Whether the player gives their password.
@@ -65,6 +72,9 @@ public partial class HotseatHandoff : Curtain {
 		}
 
 		button = AddButton(buttonText, Continue);
+		if (onOther != null) {
+			AddButton(otherText, onOther);
+		}
 		if (onMainMenu != null) {
 			// Whoever opened the save may not be this player.
 			AddButton("Main Menu", onMainMenu);

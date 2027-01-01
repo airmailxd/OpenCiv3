@@ -11,7 +11,10 @@ using C7Engine.Network;
 using C7GameData;
 using C7GameData.Save;
 using C7Relay;
+using C7GameServer;
 using EngineTests.Utils;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Xunit;
 
 namespace Relay.Tests;
@@ -367,5 +370,105 @@ public class OnlineGameTests : IClassFixture<SaveGameFixture>, IDisposable {
 		PumpUntil(resumed, [guest], () => EngineStorage.activePlayerID == seatID);
 		guest.SendCommand(new MsgEndTurn());
 		PumpUntil(resumed, [guest], () => gameData.turn == 1);
+	}
+
+	// A game server that has the worker's game wherever it is now, or
+	// refuses with the status.
+	private sealed class TestGameServer : IAsyncDisposable {
+		private WebApplication app;
+		public volatile GameConnection Game;
+		public volatile int Refusing;
+		public volatile int Asked;
+		public string Url => app.Urls.First();
+
+		public static async Task<TestGameServer> Start() {
+			WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(["--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=Warning"]);
+			TestGameServer server = new() { app = builder.Build() };
+			server.app.MapPost(GameServerProtocol.ConnectPath("GAME"), async context => {
+				server.Asked++;
+				int refusing = server.Refusing;
+				context.Response.StatusCode = refusing == 0 ? 200 : refusing;
+				context.Response.ContentType = "application/json";
+				await context.Response.WriteAsync(refusing == 0
+					? System.Text.Json.JsonSerializer.Serialize(server.Game, GameServerProtocol.Json)
+					: System.Text.Json.JsonSerializer.Serialize(new ServerError("Not now."), GameServerProtocol.Json));
+			});
+			await server.app.StartAsync();
+			return server;
+		}
+
+		public ValueTask DisposeAsync() => app.DisposeAsync();
+	}
+
+	// Hosts the game as a worker does: online under a code of its own, its
+	// seat given for a token of its own.
+	private async Task<(LanHost host, ID seat)> HostAsWorker(SaveGame save, TestRelay relay, TestGameServer server, string token) {
+		EngineStorage.ResetNetworking();
+		C7GameData.GameData gameData = await CreateGame(save);
+		ID seat = gameData.players.First(p => p.isHuman).id;
+		LanHost host = LanHost.Dedicated("Friday Game", save, [new LanHost.DedicatedSeat(seat, token, "ann")], ownerPlayerID: seat);
+		host.StartGame();
+		string code = GoOnline(host, relay);
+		server.Game = new GameConnection("GAME", "Friday Game", relay.Url, code, token, seat.ToString(), true, false);
+		return (host, seat);
+	}
+
+	// Nobody was connected for a while, as when the player's computer slept,
+	// so the server closed the game. It opens it again under another code,
+	// with another token for the seat: the game asks for both, and goes on.
+	// For some minutes the relay still has the old code, its host away.
+	[Theory]
+	[InlineData(0.2)]
+	[InlineData(600)]
+	public async Task AServerGameClosedMeanwhileIsFoundAgainUnderItsNewCode(double codeKeptSeconds) {
+		await using TestRelay relay = await TestRelay.Start(o => o.RoomTtlSeconds = codeKeptSeconds);
+		await using TestGameServer server = await TestGameServer.Start();
+		(LanHost first, ID seat) = await HostAsWorker(SaveGameFixture.TwoHumanSave(), relay, server, "first-token");
+		GameServerClient games = new(server.Url, new Session("ann", "session"));
+		using LanClient ann = (await games.JoinGameAsync("GAME")).Client;
+		ann.FirstReconnectDelay = TimeSpan.FromMilliseconds(20);
+		ann.MaxReconnectDelay = TimeSpan.FromMilliseconds(100);
+		Play(ann);
+		PumpUntil(first, [ann], () => ann.PlayerIDs.Count == 1);
+		string firstCode = server.Game.JoinCode;
+
+		// While the server can't say where it is, we keep trying.
+		server.Refusing = 503;
+		first.Dispose();
+		int asked = server.Asked;
+		PumpUntil(null, [ann], () => server.Asked >= asked + 2);
+		Assert.True(ann.Reconnecting);
+		Assert.Null(ann.RejectedReason);
+
+		(LanHost second, _) = await HostAsWorker(SaveGameFixture.TwoHumanSave(), relay, server, "second-token");
+		using (second) {
+			Assert.NotEqual(firstCode, server.Game.JoinCode);
+			server.Refusing = 0;
+			PumpUntil(second, [ann], () => !ann.Reconnecting && second.Seats.Any(s => s.playerID == seat && s.takenBy != null));
+			Assert.Equal([seat], ann.PlayerIDs);
+			Assert.Equal("second-token", ann.ReconnectToken);
+			Assert.Null(ann.RejectedReason);
+		}
+	}
+
+	// The server's refusal is final when asking again can't help, and the
+	// player is told why.
+	[Theory]
+	[InlineData(401)]
+	[InlineData(426)]
+	public async Task AServerThatRefusesTheGameSaysWhy(int status) {
+		await using TestRelay relay = await TestRelay.Start(o => o.RoomTtlSeconds = 0.2);
+		await using TestGameServer server = await TestGameServer.Start();
+		(LanHost host, _) = await HostAsWorker(SaveGameFixture.TwoHumanSave(), relay, server, "token");
+		GameServerClient games = new(server.Url, new Session("ann", "session"));
+		using LanClient ann = (await games.JoinGameAsync("GAME")).Client;
+		ann.FirstReconnectDelay = TimeSpan.FromMilliseconds(20);
+		Play(ann);
+		PumpUntil(host, [ann], () => ann.PlayerIDs.Count == 1);
+		server.Refusing = status;
+		host.Dispose();
+		PumpUntil(null, [ann], () => ann.RejectedReason != null);
+		Assert.Equal("Not now.", ann.RejectedReason);
+		Assert.False(ann.Reconnecting);
 	}
 }

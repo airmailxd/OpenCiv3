@@ -91,9 +91,13 @@ While the game waits on a human who isn't connected, whoever set the game up
 - **Continue with AI**: the computer plays that civilization until its
   player reconnects, then hands it back. A turn the game was waiting on is
   played by the computer at once.
-- **Switch to hotseat**: the owner plays that civilization's turns at their
+- **Play their turns myself**: the owner plays that civilization's turns at their
   own machine, with the curtain between the two as in a hotseat game, until
   its player reconnects and takes the seat back.
+
+The game stays online either way. The owner can change the choice, or go back
+to waiting for the player, by right-clicking them on the scoreboard, or with
+**Wait for Them Instead** on the curtain before a turn they'd play.
 
 The game server's host enforces it (`LanHost.ChooseStandIn`, frame
 `ChooseStandIn`): only the owner's choice counts, and only for a human who
@@ -103,6 +107,16 @@ save (`SavePlayer.standIn`), so a worker hosting the game again keeps to it;
 the save still has the player as human, so they keep their seat. A player
 the computer plays isn't waited for when deciding whether turns are played
 at once; one the owner plays counts as here while the owner is.
+
+## Getting back into a game
+
+A game whose connection is lost reconnects by itself. The server closes a game
+about a minute after its last player has gone, and opens it again under a new
+join code and with new seat tokens. So when the relay says the host is away
+or no longer knows the code (a computer that slept overnight), the game asks the server where the
+game is now, as Play does, and goes on there (`LanClient.FindGameAgain`). If
+the server refuses, as when the session has ended or the game needs a newer
+version, the player is told why and sent to Server Games.
 
 ## In the game
 

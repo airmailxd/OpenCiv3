@@ -18,6 +18,11 @@ public sealed class GameServerException(string message, HttpStatusCode? status =
 
 	// Whether the player needs to log in again.
 	public bool SessionEnded => Status == HttpStatusCode.Unauthorized;
+
+	// Whether asking again can't help: the server answered, and refused,
+	// rather than being away, busy or still saving the game.
+	public bool IsFinal => Status is HttpStatusCode status && (int)status is >= 400 and < 500
+		&& status is not (HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
 }
 
 // A server game joined: how (see GameConnection), and the client in the
@@ -236,9 +241,15 @@ public sealed class GameServerClient : IMessagesApi {
 	// civilization until it's their turn, when they may play on without
 	// joining again. Throws a GameServerException if the server refuses,
 	// and as LanClient.ConnectAsync does if the relay can't be reached.
+	// Losing the game later, the client asks the server for it again (see
+	// LanClient.FindGameAgain).
 	public async Task<ServerGameJoin> JoinGameAsync(string gameId, CancellationToken cancel = default) {
 		GameConnection connection = await ConnectAsync(gameId, cancel).ConfigureAwait(false);
 		LanClient client = await JoinAsync(connection, Session.Username, cancel).ConfigureAwait(false);
+		client.FindGameAgain = async asking => {
+			GameConnection now = await ConnectAsync(gameId, asking).ConfigureAwait(false);
+			return (new RelayEndpoint(now.RelayUrl, now.JoinCode), now.SeatToken);
+		};
 		return new ServerGameJoin(connection, client);
 	}
 
