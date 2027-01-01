@@ -540,16 +540,7 @@ namespace C7Engine.AI {
 					if (!EngineStorage.IsPlayerReachable(them.id)) {
 						continue;
 					}
-					// The human receiving the offer takes the UI to respond.
-					if (EngineStorage.uiFollowsActivePlayer) {
-						EngineStorage.uiControllerID = them.id;
-					}
-					EngineStorage.diplomacyPlayerID = them.id;
-					EngineStorage.diplomacyAIPlayerID = us.id;
-					new MsgShowTradeOffer(us, them, weWant, weGive).send();
-					await EngineStorage.WaitForDiplomacyCompleted(them.id);
-					EngineStorage.diplomacyPlayerID = null;
-					EngineStorage.diplomacyAIPlayerID = null;
+					await HumanTalks.Offer(gameData, us, them, weGive, weWant);
 				} else if (them.WouldAcceptDealFrom(gameData, us, weGive, weWant)) {
 					us.ExecuteDeal(gameData, them, weWant, weGive);
 				}

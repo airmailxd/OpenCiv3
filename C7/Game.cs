@@ -1622,6 +1622,19 @@ public partial class Game : Node {
 			return;
 		}
 
+		// On a network the AIs say what they have to say one at a time as our
+		// turn starts (see C7Engine.AI.HumanTalks), after whatever is on
+		// screen.
+		if (LanSession.IsActive && !LanSession.IsSpectator && !WatchingAiGame) {
+			if (msg is MsgStartTurn { player: not null } start) {
+				DropHeldTalks(start.player.id);
+			}
+			if (TalkFor(msg) is ID listener) {
+				HoldMessage(listener, msg);
+				return;
+			}
+		}
+
 		// Hold messages for a human player who isn't at the screen (for
 		// example barbarians raiding them during the AI turns) until they are.
 		// On a LAN that is only one of this machine's players. A deal another
@@ -1655,6 +1668,26 @@ public partial class Game : Node {
 		}
 
 		ShowEngineMessage(msg);
+	}
+
+	// Who an AI's offer or demand is for, or null if it's another message.
+	private static ID TalkFor(MessageToUI msg) => msg switch {
+		MsgShowTradeOffer m => m.humanPlayer?.id,
+		MsgShowTerritoryDemand m => m.humanPlayer?.id,
+		MsgShowTributeDemand m => m.humanPlayer?.id,
+		_ => null,
+	};
+
+	// What the AIs had to say to the player last turn is no longer on offer
+	// once their next begins.
+	private void DropHeldTalks(ID playerID) {
+		if (heldMessages.TryGetValue(playerID, out Queue<MessageToUI> held) && held.Any(m => TalkFor(m) != null)) {
+			heldMessages[playerID] = new(held.Where(m => TalkFor(m) == null));
+		}
+		if (diplomacy.AiAsking != null && controller?.id == playerID) {
+			diplomacy.AiAsking = null;
+			diplomacy.Hide();
+		}
 	}
 
 	// Keeps the message for the player until their turn is underway (see
@@ -1915,11 +1948,14 @@ public partial class Game : Node {
 				EmitSignal(SignalName.ShowSpecificAdvisor, C7Action.ShowDomesticAdvisor);
 				break;
 			case MsgShowTradeOffer mSTO:
-				Action showOffer = () => diplomacy.ShowDealScreenForPlayer(
-					mSTO.humanPlayer.id, mSTO.aiPlayer.id,
-					humanGives: mSTO.aiWant,
-					humanWants: mSTO.aiGive,
-					greeting: mSTO.greeting);
+				Action showOffer = () => {
+					diplomacy.ShowDealScreenForPlayer(
+						mSTO.humanPlayer.id, mSTO.aiPlayer.id,
+						humanGives: mSTO.aiWant,
+						humanWants: mSTO.aiGive,
+						greeting: mSTO.greeting);
+					diplomacy.AiAsking = mSTO.aiPlayer.id;
+				};
 				// In a hotseat game the offer may be for a player who isn't at
 				// the screen, so hand it to them first.
 				if (mSTO.humanPlayer.id != controller.id) {
@@ -1932,8 +1968,11 @@ public partial class Game : Node {
 				}
 				break;
 			case MsgShowTerritoryDemand mSTD:
-				Action showDemand = () => diplomacy.ShowTerritoryDemand(
-					mSTD.humanPlayer.id, mSTD.aiPlayer.id, mSTD.unitCount, mSTD.ultimatum, mSTD.cityName);
+				Action showDemand = () => {
+					diplomacy.ShowTerritoryDemand(
+						mSTD.humanPlayer.id, mSTD.aiPlayer.id, mSTD.unitCount, mSTD.ultimatum, mSTD.cityName);
+					diplomacy.AiAsking = mSTD.aiPlayer.id;
+				};
 				if (mSTD.humanPlayer.id != controller.id) {
 					ShowHotseatHandoff(mSTD.humanPlayer,
 						$"The {mSTD.aiPlayer.civilization.noun} demand to speak with you.",
@@ -1944,8 +1983,11 @@ public partial class Game : Node {
 				}
 				break;
 			case MsgShowTributeDemand mSTrD:
-				Action showTributeDemand = () => diplomacy.ShowTributeDemand(
-					mSTrD.humanPlayer.id, mSTrD.aiPlayer.id, mSTrD.tribute);
+				Action showTributeDemand = () => {
+					diplomacy.ShowTributeDemand(
+						mSTrD.humanPlayer.id, mSTrD.aiPlayer.id, mSTrD.tribute);
+					diplomacy.AiAsking = mSTrD.aiPlayer.id;
+				};
 				if (mSTrD.humanPlayer.id != controller.id) {
 					ShowHotseatHandoff(mSTrD.humanPlayer,
 						$"The {mSTrD.aiPlayer.civilization.noun} demand to speak with you.",
@@ -2480,6 +2522,7 @@ public partial class Game : Node {
 		return !popupOverlay.Visible
 			&& !popupOverlay.Claims.Any
 			&& !cityScreen.Visible
+			&& !diplomacy.Visible
 			&& !EngineStorage.HasPendingMessagesToEngine()
 			&& !EngineStorage.HasPendingMessagesToUI()
 			&& researchQuestionDueSeconds <= 0
@@ -2767,7 +2810,12 @@ public partial class Game : Node {
 		if (EngineStorage.HasPendingMessagesToEngine() || researchQuestionDueSeconds > 0) {
 			return;
 		}
-		if (heldMessages.TryGetValue(controller.id, out Queue<MessageToUI> held) && held.TryDequeue(out MessageToUI msg)) {
+		if (heldMessages.TryGetValue(controller.id, out Queue<MessageToUI> held) && held.TryPeek(out MessageToUI msg)) {
+			// A talk takes the whole screen, so it waits for what is on it.
+			if (diplomacy.Visible || (TalkFor(msg) != null && HasVisibleModal())) {
+				return;
+			}
+			held.Dequeue();
 			// The map was updated for the message when it arrived.
 			mapView?.InvalidateMap();
 			// The palace or a vote may be among the news kept in a save sent by

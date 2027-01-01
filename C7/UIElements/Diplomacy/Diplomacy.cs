@@ -27,9 +27,15 @@ public partial class Diplomacy : CenterContainer {
 		this.Hide();
 		Hidden += () => {
 			GetNodeOrNull<AudioManager>("/root/GlobalAudioManager")?.InGameMusic.StopDiplomacyMusic();
-			new MsgDiplomacyCompleted().send();
+			ID ai = AiAsking;
+			AiAsking = null;
+			new MsgDiplomacyCompleted { ai = ai }.send();
 		};
 	}
+
+	// The AI whose offer or demand the screen was opened for, until it's
+	// closed, or null if the player opened it (see C7Engine.AI.HumanTalks).
+	public ID AiAsking { get; set; }
 
 	// Civ3 plays the other civ's theme while its diplomacy screen is up, by
 	// the human player's era and whether the two are at war (FUN_0050f970).

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using C7GameData;
@@ -97,56 +98,56 @@ namespace C7Engine.AI {
 					continue;
 				}
 
-				bool agreed = await AskHuman(us, them, units, ultimatum);
-				if (!agreed) {
-					// "Remove your forces from our territory or declare WAR!":
-					// they chose war, and declare it, openly, having been
-					// warned (so it is no sneak attack).
-					log.Information("{Them} refused to leave {Us}'s territory and declares war", them, us);
-					them.DeclareWarOn(us, gameData.turn, afterWarning: true);
-					MsgWarDeclaration.Announce(them, us);
-				} else if (ultimatum) {
-					// "<Your troops will move automatically.>"
-					int withdrawn = Withdraw(us, them, units);
-					if (withdrawn > 0) {
-						++ourView.recentWithdrawals;
-					}
-					log.Information("{Them} withdrew {Count} units from {Us}'s territory", them, withdrawn, us);
-				} else {
-					// They promised to move their troops out themselves; if
-					// they haven't by our next turn, the ultimatum follows.
-					log.Information("{Them} promised to take its units out of {Us}'s territory", them, us);
-				}
+				await AskHuman(us, them, units, ultimatum, gameData, agreed => OnHumanAnswered(us, them, units, ultimatum, agreed, gameData));
 			}
 		}
 
-		// Puts the demand to a human, and waits for their answer: true if
+		// The demanded units that are still in our territory and can leave.
+		private static List<MapUnit> StillHere(Player us, Player them, List<MapUnit> units, GameData gameData) {
+			List<MapUnit> trespassing = UnitsToWithdraw(us, them, gameData);
+			return units.FindAll(trespassing.Contains);
+		}
+
+		private static void OnHumanAnswered(Player us, Player them, List<MapUnit> units, bool ultimatum, bool agreed, GameData gameData) {
+			PlayerRelationship ourView = us.playerRelationships[them.id];
+			if (!agreed) {
+				// "Remove your forces from our territory or declare WAR!":
+				// they chose war, and declare it, openly, having been
+				// warned (so it is no sneak attack).
+				log.Information("{Them} refused to leave {Us}'s territory and declares war", them, us);
+				them.DeclareWarOn(us, gameData.turn, afterWarning: true);
+				MsgWarDeclaration.Announce(them, us);
+			} else if (ultimatum) {
+				// "<Your troops will move automatically.>"
+				int withdrawn = Withdraw(us, them, StillHere(us, them, units, gameData));
+				if (withdrawn > 0) {
+					++ourView.recentWithdrawals;
+				}
+				log.Information("{Them} withdrew {Count} units from {Us}'s territory", them, withdrawn, us);
+			} else {
+				// They promised to move their troops out themselves; if
+				// they haven't by our next turn, the ultimatum follows.
+				log.Information("{Them} promised to take its units out of {Us}'s territory", them, us);
+			}
+		}
+
+		// Puts the demand to a human (see HumanTalks). Their answer is true if
 		// they agree to leave, false if they choose war. A human who can't
 		// be reached, or closes the screen without answering, is taken to
 		// agree, so a stray key press can't start a war.
-		private static async Task<bool> AskHuman(Player us, Player them, List<MapUnit> units, bool ultimatum) {
+		private static async Task AskHuman(Player us, Player them, List<MapUnit> units, bool ultimatum, GameData gameData, Action<bool> answered) {
 			// A LAN guest who has left can't answer.
 			if (!EngineStorage.IsPlayerReachable(them.id)) {
-				return true;
+				answered(true);
+				return;
 			}
-			// The human answering takes the UI. In a hotseat game they may
-			// not be the player at the screen.
-			if (EngineStorage.uiFollowsActivePlayer) {
-				EngineStorage.uiControllerID = them.id;
-			}
-			EngineStorage.diplomacyPlayerID = them.id;
-			EngineStorage.diplomacyAIPlayerID = us.id;
-			EngineStorage.territoryDemandAnswer = null;
-			new MsgShowTerritoryDemand(us, them, units.Count, ultimatum, NearestCityName(us, units)).send();
-			// A LAN host closes the screen for a guest who leaves or rejoins
-			// while it is up, so this always ends.
-			await EngineStorage.WaitForDiplomacyCompleted(them.id);
-			EngineStorage.diplomacyPlayerID = null;
-			EngineStorage.diplomacyAIPlayerID = null;
-
-			bool answer = EngineStorage.territoryDemandAnswer ?? true;
-			EngineStorage.territoryDemandAnswer = null;
-			return answer;
+			await HumanTalks.Ask(us, them,
+				() => {
+					List<MapUnit> here = StillHere(us, them, units, gameData);
+					return new MsgShowTerritoryDemand(us, them, here.Count, ultimatum, NearestCityName(us, here));
+				},
+				() => StillHere(us, them, units, gameData).Count > 0,
+				answer => answered(answer ?? true));
 		}
 
 		// The name of our city nearest the first of the units, for Civ3's

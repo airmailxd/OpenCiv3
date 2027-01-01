@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using C7Engine;
 using C7Engine.AI;
@@ -100,6 +101,25 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		Assert.Equal(100, giver.gold);
 		// A city traded away doesn't resist.
 		Assert.False(other.IsInResistance);
+	}
+
+	// A LAN guest is told which of its own cities the others know, so that it
+	// can offer them, and no more than that.
+	[Fact]
+	public void AGuestKnowsWhichOfItsCitiesTheOthersHaveDiscovered() {
+		C7GameData.GameData gameData = Load(SaveGameFixture.TwoHumanSave(), fixture);
+		Player[] humans = gameData.players.Where(p => p.isHuman).ToArray();
+		Player guest = humans[0], other = humans[1];
+		BuildCity(gameData, guest);
+		City seen = BuildCity(gameData, guest), unseen = BuildCity(gameData, guest);
+		other.tileKnowledge.knownTiles.Remove(unseen.location);
+		other.tileKnowledge.AddTileToKnown(seen.location);
+
+		SaveGame sent = C7Engine.Network.SnapshotFilter.Filter(C7Engine.Network.LanProtocol.SnapshotOf(gameData),
+			C7Engine.Network.SnapshotFilter.ViewOf(gameData, [guest.id]));
+		HashSet<int> known = SavePlayer.DecodeTileIndices(sent.Players.Single(p => p.id == other.id).knownTileIndices).ToHashSet();
+		Assert.Contains(gameData.map.tiles.IndexOf(seen.location), known);
+		Assert.DoesNotContain(gameData.map.tiles.IndexOf(unseen.location), known);
 	}
 
 	private static MapUnit Spawn(C7GameData.GameData gameData, Player owner, string prototype, Tile tile) {

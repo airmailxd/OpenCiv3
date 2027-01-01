@@ -127,7 +127,8 @@ public class SnapshotFilterTest : IClassFixture<SaveGameFixture>, IDisposable {
 		Assert.Empty(otherSave.outdatedTiles);
 		HashSet<int> otherKnows = SavePlayer.DecodeTileIndices(otherSave.knownTileIndices).ToHashSet();
 		Assert.Contains(gameData.map.tiles.IndexOf(otherCity.location), otherKnows);
-		Assert.All(otherKnows, i => Assert.Equal(other.id, gameData.map.tiles[i].OwningPlayer()?.id));
+		// Or the guest's cities that they know, which a deal may give them.
+		Assert.All(otherKnows, i => Assert.True(other == gameData.map.tiles[i].OwningPlayer() || gameData.map.tiles[i].cityAtTile?.owner == guest));
 		Assert.All(otherKnows, i => Assert.True(guest.tileKnowledge.isTileKnown(gameData.map.tiles[i])));
 		Assert.DoesNotContain(otherSave.playerRelationships.Keys, k => k != guest.id.ToString());
 		// The guest's own player is whole.

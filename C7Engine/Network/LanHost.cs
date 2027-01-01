@@ -2293,6 +2293,8 @@ public class LanHost : IDisposable {
 		if (!Started) {
 			return;
 		}
+		// What the AIs had to say to them is dropped (see HumanTalks).
+		C7Engine.AI.HumanTalks.Drop(seat.info.playerID);
 		if (EngineStorage.diplomacyPlayerID == seat.info.playerID) {
 			log.Information("Closing the diplomacy {Player} was asked to answer", seat.info.playerID);
 			EngineStorage.ReceiveFromRemote(new MsgDiplomacyCompleted { playerID = seat.info.playerID });

@@ -230,7 +230,15 @@ namespace C7Engine.AI {
 			us.playerRelationships[them.id].lastTributeDemandTurn = gameData.turn;
 			log.Information("{Us} demands {Tribute} in tribute from {Them}", us, tribute.ToString(), them);
 
-			bool pay = await AskForTribute(us, them, tribute);
+			await HumanTalks.Ask(us, them,
+				() => new MsgShowTributeDemand(us, them, tribute),
+				() => TradeOffer.ProblemWithDeal(gameData, them, us, tribute, new TradeOffer()) == null,
+				// Closing the screen without answering is taken as paying, so a
+				// stray key press can't start a war.
+				answer => OnAnswered(us, them, tribute, gameData, pay: answer ?? true));
+		}
+
+		private static void OnAnswered(Player us, Player them, TradeOffer tribute, GameData gameData, bool pay) {
 			// Paying changes nothing if the tribute can no longer be given,
 			// such as gold spent since: that counts as refusing.
 			PlayerRelationship ourView = us.playerRelationships[them.id];
@@ -271,27 +279,6 @@ namespace C7Engine.AI {
 			}
 			AttitudeLevel? attitude = Attitudes.Level(gameData, us, them);
 			return attitude == null || attitude < AttitudeLevel.Annoyed;
-		}
-
-		private static async Task<bool> AskForTribute(Player us, Player them, TradeOffer tribute) {
-			// The human answering takes the UI. In a hotseat game they may
-			// not be the player at the screen.
-			if (EngineStorage.uiFollowsActivePlayer) {
-				EngineStorage.uiControllerID = them.id;
-			}
-			EngineStorage.diplomacyPlayerID = them.id;
-			EngineStorage.diplomacyAIPlayerID = us.id;
-			EngineStorage.tributeDemandAnswer = null;
-			new MsgShowTributeDemand(us, them, tribute).send();
-			await EngineStorage.WaitForDiplomacyCompleted(them.id);
-			EngineStorage.diplomacyPlayerID = null;
-			EngineStorage.diplomacyAIPlayerID = null;
-
-			// Closing the screen without answering is taken as paying, so a
-			// stray key press can't start a war.
-			bool pay = EngineStorage.tributeDemandAnswer ?? true;
-			EngineStorage.tributeDemandAnswer = null;
-			return pay;
 		}
 	}
 }

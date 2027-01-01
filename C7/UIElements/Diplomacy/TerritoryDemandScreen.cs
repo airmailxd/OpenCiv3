@@ -92,7 +92,7 @@ public partial class TerritoryDemandScreen : TextureRect {
 		textBox.AddAnswer(text, () => {
 			// Answer for the human this was put to, who in a hotseat game
 			// may not be the player the UI is following.
-			new MsgRespondToTerritoryDemand(withdraw) { playerID = humanPlayerId }.send();
+			new MsgRespondToTerritoryDemand(withdraw) { playerID = humanPlayerId, ai = opponentPlayerId }.send();
 			GetParent<Diplomacy>().Hide();
 		});
 	}

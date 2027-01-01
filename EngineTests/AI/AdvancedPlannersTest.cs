@@ -34,6 +34,9 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 		Player[] civs = gameData.players.Where(p => !p.isHuman && !p.IsIndependent).ToArray();
 		(us, them, third) = (civs[0], civs[1], civs[2]);
 		us.aiType = AiType.Advanced;
+		// The cases' shields and turns are reckoned with the trials' share of
+		// the level's bonuses; the rules are the same with all of them.
+		AiBonuses.AdvancedShare = AiBonuses.LadderShare;
 		SwitchOn();
 		us.EnsureRelationshipExists(them);
 		us.EnsureRelationshipExists(third);
@@ -41,6 +44,7 @@ public sealed class AdvancedPlannersTest : IClassFixture<SaveGameFixture>, IDisp
 	}
 
 	public void Dispose() {
+		AiBonuses.AdvancedShare = null;
 		AdvancedTuning.Override("");
 		while (EngineStorage.TryDequeueNextMessageToUI(out _)) { }
 	}

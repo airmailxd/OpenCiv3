@@ -61,7 +61,7 @@ public partial class TributeDemandScreen : TextureRect {
 		textBox.AddAnswer(text, () => {
 			// Answer for the human this was put to, who in a hotseat game
 			// may not be the player the UI is following.
-			new MsgRespondToTributeDemand(pay) { playerID = humanPlayerId }.send();
+			new MsgRespondToTributeDemand(pay) { playerID = humanPlayerId, ai = opponentPlayerId }.send();
 			GetParent<Diplomacy>().Hide();
 		});
 	}

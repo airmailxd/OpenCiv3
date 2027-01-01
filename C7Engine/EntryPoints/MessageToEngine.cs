@@ -1155,6 +1155,7 @@ namespace C7Engine {
 				await PlayerAI.PlayTurn(controller, EngineStorage.gameData);
 			}
 			TurnHandling.aiPlayedPausedTurn = null;
+			HumanTalks.Drop(controller.id);
 
 			// With simultaneous turns, that waits until the round goes on, as
 			// the player may take the end back until then.
@@ -1509,9 +1510,7 @@ namespace C7Engine {
 			}
 
 			// An AI stands by the offer it made (see Civ3Offers).
-			bool ownOffer = IsDiplomacyAnswer() && proposer.id == EngineStorage.diplomacyPlayerID
-				&& EngineStorage.standingOffer is (TradeOffer, TradeOffer) offer
-				&& TradeOffer.SameDeal(offer, (senderWants, senderGives));
+			bool ownOffer = HumanTalks.StandsBy(opponent, proposer, aiGives: senderWants, aiWants: senderGives);
 			bool accepted = (ownOffer || opponent.WouldAcceptDealFrom(gD, proposer, senderGives, senderWants))
 				&& opponent.ExecuteDeal(gD, proposer, senderGives, senderWants);
 			MsgDealResult result = new(proposer, opponent, accepted);
@@ -1562,6 +1561,8 @@ namespace C7Engine {
 	// units, or refuse and go to war.
 	public class MsgRespondToTerritoryDemand : MessageToEngine {
 		public bool withdraw;
+		// The AI answered, needed on a network (see HumanTalks).
+		public ID ai;
 
 		public MsgRespondToTerritoryDemand(bool withdraw) {
 			this.withdraw = withdraw;
@@ -1570,13 +1571,14 @@ namespace C7Engine {
 		// Only the human the AI is waiting on may answer, whoever's turn it
 		// was last.
 		protected override bool IsAllowed() {
-			return Sender != null && AnswersWaitingAI();
+			return Sender != null && (AnswersWaitingAI()
+				|| (TurnHandling.IsPlayersTurn(EngineStorage.gameData, playerID) && HumanTalks.IsHearing(playerID, ai)));
 		}
 
 		protected override bool IsDiplomacyAnswer() => true;
 
 		protected override void ProcessAllowed() {
-			EngineStorage.territoryDemandAnswer = withdraw;
+			HumanTalks.Answer(playerID, ai, withdraw);
 		}
 	}
 
@@ -1584,6 +1586,8 @@ namespace C7Engine {
 	// to war.
 	public class MsgRespondToTributeDemand : MessageToEngine {
 		public bool pay;
+		// The AI answered, needed on a network (see HumanTalks).
+		public ID ai;
 
 		public MsgRespondToTributeDemand(bool pay) {
 			this.pay = pay;
@@ -1592,13 +1596,14 @@ namespace C7Engine {
 		// Only the human the AI is waiting on may answer, whoever's turn it
 		// was last.
 		protected override bool IsAllowed() {
-			return Sender != null && AnswersWaitingAI();
+			return Sender != null && (AnswersWaitingAI()
+				|| (TurnHandling.IsPlayersTurn(EngineStorage.gameData, playerID) && HumanTalks.IsHearing(playerID, ai)));
 		}
 
 		protected override bool IsDiplomacyAnswer() => true;
 
 		protected override void ProcessAllowed() {
-			EngineStorage.tributeDemandAnswer = pay;
+			HumanTalks.Answer(playerID, ai, pay);
 		}
 	}
 
@@ -1844,6 +1849,10 @@ namespace C7Engine {
 		// Not a game action (see IsGameAction).
 		public override bool IsGameAction => false;
 
+		// The AI whose talk opened the screen, or null if the human did
+		// themselves (see HumanTalks).
+		public ID ai;
+
 		// While an AI waits on a human to answer it, only that human can end
 		// the talks; the active player may still be the last human to play.
 		protected override bool IsAllowed() {
@@ -1855,6 +1864,8 @@ namespace C7Engine {
 
 		protected override bool IsDiplomacyAnswer() => true;
 
-		protected override void ProcessAllowed() { }
+		protected override void ProcessAllowed() {
+			HumanTalks.OnClosed(Sender, ai);
+		}
 	}
 }

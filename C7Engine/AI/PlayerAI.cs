@@ -1777,17 +1777,7 @@ namespace C7Engine {
 					log.Debug("{Us} doesn't offer {Them} a deal it would turn down itself", us, them);
 					return;
 				}
-				// The human receiving the offer takes the UI to respond.
-				// In a hotseat game they may not be the player at the screen.
-				if (EngineStorage.uiFollowsActivePlayer) {
-					EngineStorage.uiControllerID = them.id;
-				}
-				EngineStorage.diplomacyPlayerID = them.id;
-				EngineStorage.diplomacyAIPlayerID = us.id;
-				new MsgShowTradeOffer(us, them, weWant, weGive, DealProposalAI.Greeting(gD, weGive, weWant)).send();
-				await EngineStorage.WaitForDiplomacyCompleted(them.id);
-				EngineStorage.diplomacyPlayerID = null;
-				EngineStorage.diplomacyAIPlayerID = null;
+				await HumanTalks.Offer(gD, us, them, weGive, weWant, DealProposalAI.Greeting(gD, weGive, weWant));
 			} else if (them.WouldAcceptDealFrom(gD, us, weGive, weWant)) {
 				us.ExecuteDeal(gD, them, weWant, weGive);
 			}

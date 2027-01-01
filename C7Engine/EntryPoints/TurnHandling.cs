@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using C7Engine.AI;
 using C7GameData;
 using Serilog;
 
@@ -415,6 +416,7 @@ namespace C7Engine {
 			}
 			UnitedNations.AskHumanToVote(gameData, player);
 			CultureFlip.AskHuman(gameData, player);
+			HumanTalks.OnTurnStarted(player);
 		}
 
 		// The humans who may play now, in turn order. With simultaneous turns

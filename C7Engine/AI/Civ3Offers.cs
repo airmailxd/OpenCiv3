@@ -121,18 +121,8 @@ namespace C7Engine.AI {
 		private static async Task Offer(GameData gameData, Player us, Player them, Deal deal) {
 			us.playerRelationships[them.id].lastDealOfferTurn = gameData.turn;
 			log.Information("{Us} offers {Them} {Give} for {Want}", us, them, deal.WeGive.ToString(), deal.WeWant.ToString());
-			// The human receiving the offer takes the UI to respond.
-			if (EngineStorage.uiFollowsActivePlayer) {
-				EngineStorage.uiControllerID = them.id;
-			}
-			EngineStorage.diplomacyPlayerID = them.id;
-			EngineStorage.diplomacyAIPlayerID = us.id;
-			EngineStorage.standingOffer = (deal.WeGive.Copy(), deal.WeWant.Copy());
-			new MsgShowTradeOffer(us, them, deal.WeWant, deal.WeGive, DealProposalAI.Greeting(gameData, deal.WeGive, deal.WeWant)).send();
-			await EngineStorage.WaitForDiplomacyCompleted(them.id);
-			EngineStorage.diplomacyPlayerID = null;
-			EngineStorage.diplomacyAIPlayerID = null;
-			EngineStorage.standingOffer = null;
+			await HumanTalks.Offer(gameData, us, them, deal.WeGive, deal.WeWant,
+				DealProposalAI.Greeting(gameData, deal.WeGive, deal.WeWant), standsByIt: true);
 		}
 
 		// The deal, if the rules allow it.

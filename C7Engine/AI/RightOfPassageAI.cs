@@ -466,17 +466,7 @@ namespace C7Engine.AI {
 			if (!EngineStorage.IsPlayerReachable(them.id)) {
 				return;
 			}
-			// The human receiving the offer takes the UI to respond. In a
-			// hotseat game they may not be the player at the screen.
-			if (EngineStorage.uiFollowsActivePlayer) {
-				EngineStorage.uiControllerID = them.id;
-			}
-			EngineStorage.diplomacyPlayerID = them.id;
-			EngineStorage.diplomacyAIPlayerID = us.id;
-			new MsgShowTradeOffer(us, them, weWant, weGive).send();
-			await EngineStorage.WaitForDiplomacyCompleted(them.id);
-			EngineStorage.diplomacyPlayerID = null;
-			EngineStorage.diplomacyAIPlayerID = null;
+			await HumanTalks.Offer(EngineStorage.gameData, us, them, weGive, weWant);
 		}
 	}
 }
