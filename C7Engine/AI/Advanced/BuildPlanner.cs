@@ -41,6 +41,7 @@ namespace C7Engine.AI.Advanced {
 		public const string BarracksKnob = "BarracksWorth";
 		public const string FreeingKnob = "FreeingWorth";
 		public const string CultureWorthKnob = "CultureWorth";
+		public const string CultureLateKnob = "CultureLate";
 		public const string LandPlentyKnob = "LandPlenty";
 		public const string LandWorthKnob = "LandWorth";
 		public const string LandEarlyKnob = "LandEarly";
@@ -213,6 +214,7 @@ namespace C7Engine.AI.Advanced {
 				commerceWorth = CommerceWorth(player);
 				freeing = (float)AdvancedTuning.Get(player, FreeingKnob);
 				landWorth = LandWorth(player, empire.turn);
+				cultureWorth = CultureWorth(player, gameData);
 				FindGrowingBorders();
 				war = WarPlanner.NeedsOf(empire);
 				workersNeeded = WorkersWanted();
@@ -236,6 +238,17 @@ namespace C7Engine.AI.Advanced {
 			private static float LandWorth(Player player, int turn) {
 				float early = (float)AdvancedTuning.Get(player, LandEarlyKnob), late = Math.Clamp((turn - EarlyTurn) / (float)(LateTurn - EarlyTurn), 0, 1);
 				return (float)AdvancedTuning.Get(player, LandWorthKnob) * (early + (1 - early) * late);
+			}
+
+			private readonly float cultureWorth;
+
+			// Early on culture pushes the borders out. Late in the game a third as many
+			// Cathedrals and Colosseums did as well (from 108 positions on turn 200,
+			// twice each: 154 of 216 games won instead of 149), unless a rival is about
+			// to win by its culture.
+			private static float CultureWorth(Player player, GameData gameData) {
+				float usual = (float)AdvancedTuning.Get(player, gameData.turn < LateTurn ? CultureWorthKnob : CultureLateKnob);
+				return CultureRace.Rival(player, gameData) == null ? usual : Math.Max(usual, (float)AdvancedTuning.Get(player, CultureRace.Knob));
 			}
 
 			// The settler or worker the city is to make.
@@ -1123,8 +1136,7 @@ namespace C7Engine.AI.Advanced {
 			// took a tech from us by turn 200, give or take .4, and brought no town more:
 			// 480 games of tools/ai-ladder.)
 			private float CultureGain(CityFacts c, Building b) {
-				float worth = (float)AdvancedTuning.Get(player, CultureWorthKnob);
-				return b.culturePerTurn * worth + (landCounts ? LandGain(c, b) : 0);
+				return b.culturePerTurn * cultureWorth + (landCounts ? LandGain(c, b) : 0);
 			}
 
 			// The land the borders would grow over sooner than without the
