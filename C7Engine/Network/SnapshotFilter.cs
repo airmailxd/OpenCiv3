@@ -48,7 +48,9 @@ namespace C7Engine.Network;
 // - Other players' research is left out unless one of the players has an
 //   embassy with them, and their gold, techs and spaceship unless they've
 //   met, which the diplomacy screens and the space race need. What they
-//   know of the map is cut to their own territory that the players know.
+//   know of the map is cut to their own territory that the players know,
+//   and the players' own cities, which they can only be given in a deal if
+//   they've discovered them.
 // - What other players think of each other is left out unless the players
 //   have met both, as are their reports on each other's capitals, and the
 //   votes for the United Nations the other humans have cast.
@@ -61,6 +63,9 @@ public static class SnapshotFilter {
 		internal readonly string[] owners;
 		// The places of the tiles each player knows within their own borders.
 		internal readonly Dictionary<ID, int[]> ownTerritory = new();
+		// The places of the other players' cities each player knows, and
+		// whose they are.
+		internal readonly Dictionary<ID, List<(int place, ID owner)>> citiesKnown = new();
 		internal readonly Dictionary<string, PlayerFacts> players = new();
 		internal readonly int dominationTiles;
 		internal readonly List<WonderFacts> wonders = new();
@@ -78,8 +83,18 @@ public static class SnapshotFilter {
 			foreach (Player player in gameData.players) {
 				territories[player] = (player.id.ToString(), new List<int>());
 			}
+			foreach (Player player in gameData.players) {
+				citiesKnown[player.id] = new();
+			}
 			for (int i = 0; i < tiles.Count; ++i) {
 				Tile tile = tiles[i];
+				if (tile.cityAtTile?.owner is Player cityOwner) {
+					foreach (Player player in gameData.players) {
+						if (player != cityOwner && player.tileKnowledge.knownTiles.Contains(tile)) {
+							citiesKnown[player.id].Add((i, cityOwner.id));
+						}
+					}
+				}
 				mapWidth = Math.Max(mapWidth, tile.XCoordinate + 1);
 				mapHeight = Math.Max(mapHeight, tile.YCoordinate + 1);
 				Player owner = tile.OwningPlayer();
@@ -332,6 +347,7 @@ public static class SnapshotFilter {
 				hidden.residents = [];
 				hidden.foodStored = 0;
 				hidden.shieldsStored = 0;
+				hidden.lostWonderTurn = null;
 				hidden.turnsOfUnhappinessDueToPopRushing = 0;
 				hidden.turnsOfUnhappinessDueToDrafting = 0;
 				hidden.unitsDraftedThisTurn = 0;
@@ -357,7 +373,10 @@ public static class SnapshotFilter {
 		SavePlayer filtered = player.ShallowCopy();
 
 		int[] territory = view.facts.ownTerritory.GetValueOrDefault(player.id) ?? [];
-		filtered.knownTileIndices = SavePlayer.EncodeIndices(territory.Where(i => i < known.Length && known[i]));
+		IEnumerable<int> citiesOfOurs = (view.facts.citiesKnown.GetValueOrDefault(player.id) ?? [])
+			.Where(c => view.players.Contains(c.owner)).Select(c => c.place);
+		filtered.knownTileIndices = SavePlayer.EncodeIndices(territory.Concat(citiesOfOurs)
+			.Where(i => i < known.Length && known[i]).Distinct().Order());
 		filtered.tileKnowledge = [];
 		filtered.outdatedTiles = [];
 		// The production queues a player saved are their own.

@@ -13,9 +13,11 @@ namespace EngineTests.GameData;
 public class GameplayFlowTest : IClassFixture<SaveGameFixture>, System.IDisposable {
 	private readonly C7GameData.GameData gameData;
 	private readonly Player human;
+	private readonly SaveGameFixture fixture;
 	private readonly Player ai;
 
 	public GameplayFlowTest(SaveGameFixture fixture) {
+		this.fixture = fixture;
 		gameData = fixture.saveGame.ToGameData(fixture.behaviors);
 		EngineStorage.InitializeGameDataForTests(gameData);
 		EngineStorage.animationsEnabled = false;
@@ -125,6 +127,86 @@ public class GameplayFlowTest : IClassFixture<SaveGameFixture>, System.IDisposab
 		Assert.Contains(wonder.name, gameData.GreatWondersBuilt);
 		Assert.Same(next, rival.itemBeingProduced);
 		Assert.Empty(rival.productionQueue);
+	}
+
+	// The cities, ours building the wonder that theirs completes now.
+	private (City ours, Building wonder) LoseAWonder(Player owner, int shields) {
+		Building wonder = new(new SaveBuilding { name = "Test Wonder", shieldCost = 500, greatWonderProperties = new() }, gameData);
+		City builder = BuildCity(ai);
+		City ours = BuildCity(owner);
+		ours.SetItemBeingProduced(wonder);
+		ours.SetStoredShields(shields);
+		DrainMessages();
+		Finish(builder, wonder);
+		return (ours, wonder);
+	}
+
+	// Owner's ruling, 2027-01-01.
+	[Fact]
+	public void ALostWonderAsksItsOwnerWhatToBuildAndKeepsTheShields() {
+		(City city, Building wonder) = LoseAWonder(human, 499);
+		MsgCityProductionCompleted msg = DrainMessages().OfType<MsgCityProductionCompleted>().Single();
+		Assert.Same(human, msg.recipient);
+		Assert.Same(ai, msg.lostTo);
+		Assert.Equal(wonder.name, msg.completed);
+		Assert.Equal(city.itemBeingProduced.name, msg.next);
+		Assert.Equal(499, city.shieldsStored);
+
+		// Its own production this turn comes after: nothing is completed.
+		IProducible meanwhile = city.itemBeingProduced;
+		int units = human.units.Count;
+		city.HandleCityProduction(gameData);
+		Assert.Same(meanwhile, city.itemBeingProduced);
+		Assert.Equal(units, human.units.Count);
+		Assert.InRange(city.shieldsStored, 499, 600);
+		Assert.Empty(DrainMessages().OfType<MsgCityProductionCompleted>());
+
+		// It may go to another wonder, though it would be done next turn.
+		Building other = new(new SaveBuilding { name = "Other Wonder", shieldCost = 450, greatWonderProperties = new() }, gameData);
+		Assert.True(city.ChangeProduction(other));
+		Assert.Equal(450, city.shieldsStored);
+		Assert.Equal(-1, city.lostWonderTurn);
+		// Only the once.
+		Building third = new(new SaveBuilding { name = "Third Wonder", shieldCost = 450, greatWonderProperties = new() }, gameData);
+		Assert.False(city.ChangeProduction(third));
+	}
+
+	[Fact]
+	public void TheFirstChoiceAfterALostWonderCostsTheShieldsBeyondIt() {
+		(City city, _) = LoseAWonder(human, 300);
+		// The same thing it was given for now is a choice too.
+		IProducible meanwhile = city.itemBeingProduced;
+		Assert.True(city.ChangeProduction(meanwhile));
+		Assert.Equal(System.Math.Min(300, human.ShieldCost(meanwhile)), city.shieldsStored);
+		Assert.Equal(-1, city.lostWonderTurn);
+	}
+
+	[Fact]
+	public void ALostWonderNobodyChoosesAfterGoesOnTheNextTurn() {
+		(City city, _) = LoseAWonder(human, 300);
+		++gameData.turn;
+		DrainMessages();
+		city.HandleCityProduction(gameData);
+		Assert.Equal(-1, city.lostWonderTurn);
+		Assert.InRange(city.shieldsStored, 0, human.ShieldCost(city.itemBeingProduced));
+	}
+
+	[Fact]
+	public void AnAiThatLosesAWonderSwitchesAtOnce() {
+		(City city, _) = LoseAWonder(gameData.players.First(p => !p.isHuman && !p.isBarbarians && p != ai), 300);
+		Assert.Empty(DrainMessages().OfType<MsgCityProductionCompleted>());
+		Assert.Equal(-1, city.lostWonderTurn);
+		Assert.InRange(city.shieldsStored, 0, city.owner.ShieldCost(city.itemBeingProduced));
+	}
+
+	[Fact]
+	public void ALostWonderIsKeptInTheSave() {
+		(City city, _) = LoseAWonder(human, 300);
+		C7GameData.GameData loaded = SaveGame.FromGameData(gameData).ToGameData(fixture.behaviors);
+		City again = loaded.cities.Single(c => c.id == city.id);
+		Assert.Equal(city.lostWonderTurn, again.lostWonderTurn);
+		Assert.Equal(300, again.shieldsStored);
+		Assert.Contains(loaded.cities, c => c.lostWonderTurn == -1);
 	}
 
 	[Fact]

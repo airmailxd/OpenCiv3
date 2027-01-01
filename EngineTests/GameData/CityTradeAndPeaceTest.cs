@@ -34,6 +34,15 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		return CityInteractions.BuildCity(tile, owner, $"{owner.civilization.noun} {owner.cities.Count}");
 	}
 
+	// As if everyone had sailed around the world.
+	private static void EveryoneKnowsEveryCity(C7GameData.GameData gameData) {
+		foreach (Player player in gameData.players) {
+			foreach (City city in gameData.cities) {
+				player.tileKnowledge.AddTilesToKnown(city.location);
+			}
+		}
+	}
+
 	private static void RemoveAllUnits(C7GameData.GameData gameData, Player player) {
 		foreach (MapUnit unit in player.units.ToList()) {
 			gameData.RemoveUnit(unit);
@@ -70,6 +79,14 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		// Nor someone else's.
 		Assert.NotNull(TradeOffer.ProblemWithDeal(gameData, receiver, giver, new TradeOffer { cities = [other] }, new TradeOffer()));
 
+		// Nor one the receiver hasn't discovered, which isn't shown either.
+		receiver.tileKnowledge.knownTiles.Remove(other.location);
+		Assert.Empty(TradeOffer.TradableCities(giver, receiver));
+		Assert.Contains("discovered", TradeOffer.ProblemWithDeal(gameData, giver, receiver, new TradeOffer { cities = [other] }, new TradeOffer()));
+		Assert.Contains("discovered", TradeOffer.ProblemWithDeal(gameData, receiver, giver, new TradeOffer(), new TradeOffer { cities = [other] }));
+		EveryoneKnowsEveryCity(gameData);
+		Assert.Equal([other], TradeOffer.TradableCities(giver, receiver));
+
 		giver.gold = 0;
 		receiver.gold = 100;
 		TradeOffer gives = new() { cities = [other] };
@@ -102,6 +119,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		City traded = BuildCity(gameData, giver);
 		BuildCity(gameData, giver);
 		BuildCity(gameData, receiver);
+		EveryoneKnowsEveryCity(gameData);
 
 		MapUnit warrior = Spawn(gameData, giver, "Warrior", traded.location);
 		MapUnit worker = Spawn(gameData, giver, "Worker", traded.location);
@@ -148,6 +166,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		BuildCity(gameData, ai);
 		BuildCity(gameData, ai);
 		BuildCity(gameData, human);
+		EveryoneKnowsEveryCity(gameData);
 		return (gameData, ai, human);
 	}
 
@@ -267,6 +286,7 @@ public class CityTradeAndPeaceTest : IClassFixture<SaveGameFixture> {
 		(C7GameData.GameData gameData, Player ai, Player human) = AIAndHuman();
 		ai.aiType = AiType.Advanced;
 		BuildCity(gameData, human);
+		EveryoneKnowsEveryCity(gameData);
 		ai.DeclareWarOn(human, gameData.turn);
 		LetThemTalk(ai, human);
 		RemoveAllUnits(gameData, human);

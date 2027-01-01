@@ -2424,6 +2424,10 @@ public partial class Game : Node {
 			if (city == null || city.owner?.id != controller.id) {
 				continue;
 			}
+			// A city that lost two wonders at once asks only once.
+			if (msg.lostTo != null && city.lostWonderTurn < 0) {
+				continue;
+			}
 			// The player may prefer not to be asked after a unit: the city
 			// goes on with what it chose next.
 			if (!Preferences.AskForBuildOrdersAfterUnitConstruction && msg.next != null
@@ -2436,7 +2440,7 @@ public partial class Game : Node {
 			// A wonder is first celebrated with Civ3's splash; the city asks
 			// what to build next once it's gone.
 			Building wonder = EngineStorage.gameData.Buildings.Find(b => b.name == msg.completed);
-			shownWonderSplash = WonderSplashScreen.For(wonder, city, controller, LanSession.IsActive);
+			shownWonderSplash = msg.lostTo != null ? null : WonderSplashScreen.For(wonder, city, controller, LanSession.IsActive);
 			if (shownWonderSplash != null) {
 				// The splash plays its own sound.
 				popupOverlay.ShowPopup(shownWonderSplash,
@@ -2448,7 +2452,7 @@ public partial class Game : Node {
 					ClaimWhileOpen("city screen", () => cityScreen.Visible, admitsNewPopups: true);
 					ShowCityScreenForCity(EngineStorage.gameData, city);
 				},
-				onDone: ShowNextProductionPopup);
+				onDone: ShowNextProductionPopup, lostTo: msg.lostTo);
 			shownProductionPopup = popup;
 			shownProductionMessage = msg;
 			// However the popup goes away, the next one may follow.

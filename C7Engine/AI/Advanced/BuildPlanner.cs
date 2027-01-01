@@ -1068,7 +1068,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				int more = b.allowsCitySize2 ? rules.GrowthLimitWithoutHospital - limit : 8;
 				float food = Math.Max(1, c.FoodPotential);
-				float perCitizen = (b.allowsCitySize2 ? rules.FoodNeededToGrowForLevel2Cities : rules.FoodNeededToGrowForLevel3Cities) / food;
+				float perCitizen = c.city.FoodNeededToGrow(limit + 1) / food;
 				// The average over the horizon of citizens born one by one.
 				float average = Math.Min(more, horizon / perCitizen) / 2;
 				if (horizon > perCitizen * more) {

@@ -108,6 +108,8 @@ namespace C7GameData.Save {
 		// completed something, so it can't switch to a wonder. Older saves
 		// lack it, and those cities may.
 		public bool receivedForestShields;
+		// City.lostWonderTurn; missing while its owner has nothing to choose.
+		public int? lostWonderTurn;
 		// The turn disease last struck the city (City.lastDiseaseTurn);
 		// missing in older saves.
 		public int? lastDiseaseTurn;
@@ -174,6 +176,7 @@ namespace C7GameData.Save {
 			}
 			hurriedThisTurn = city.hurriedThisTurn;
 			receivedForestShields = city.receivedForestShields;
+			lostWonderTurn = city.lostWonderTurn < 0 ? null : city.lostWonderTurn;
 			lastDiseaseTurn = city.lastDiseaseTurn;
 			ill = city.ill;
 			rallyPoint = city.rallyPoint == null ? null : new TileLocation(city.rallyPoint);
@@ -319,6 +322,7 @@ namespace C7GameData.Save {
 				cultureFlipOfferTurn = cultureFlipOfferTurn ?? -1,
 				hurriedThisTurn = hurriedThisTurn,
 				receivedForestShields = receivedForestShields,
+				lostWonderTurn = lostWonderTurn ?? -1,
 				lastDiseaseTurn = lastDiseaseTurn ?? -1,
 				ill = ill || diseaseStrikesNextTurn,
 				governor = new CityGovernor {

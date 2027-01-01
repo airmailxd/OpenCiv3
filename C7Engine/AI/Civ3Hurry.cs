@@ -226,6 +226,17 @@ namespace C7Engine.AI {
 			return null;
 		}
 
+		// What an item is hurried for when the one who hurries it doesn't say
+		// (the Advanced AI): what it is mostly good for.
+		public static Reason ReasonFor(IProducible item) => item switch {
+			UnitPrototype unit when unit.flags.Contains(Strategy.AIDefense) => Reason.Defender,
+			UnitPrototype unit when unit.flags.Contains(Strategy.AINavalTransport) => Reason.Transport,
+			Building { allowsCitySize2: true } or Building { allowsCitySize3: true } => Reason.Growth,
+			Building { allowsWaterTrade: true } or Building { allowsAirTrade: true } => Reason.Trade,
+			Building { culturePerTurn: > 0 } => Reason.Culture,
+			_ => Reason.Ordinary,
+		};
+
 		private static void Hurry(City city, Reason reason) {
 			City.HurryProductionDetails details = city.GetHurryProductionDetails(reason);
 			if (details.errorMessage != null) {

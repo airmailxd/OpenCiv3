@@ -628,7 +628,7 @@ public partial class MultiplayerSetupScreen : Control {
 			OptionButton ai = aiPickers[i];
 			ai.Disabled = slot.kind != SlotKind.Computer;
 			ai.TooltipText = ai.Disabled ? "Only a Computer slot has an AI."
-				: "Which AI plays this civilization: Standard, the usual one, or Advanced, which plays better with smaller bonuses.";
+				: "Which AI plays this civilization: Standard, the usual one, or Advanced, which plays better with the same bonuses.";
 		}
 		UpdateCivilizations();
 		renameButton?.SetDeferred(BaseButton.PropertyName.Disabled, !CanRename(selectedRow));

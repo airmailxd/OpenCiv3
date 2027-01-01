@@ -160,12 +160,19 @@ public sealed class AdvancedAITest : IClassFixture<SaveGameFixture>, IDisposable
 	}
 
 	[Fact]
-	public void TheAdvancedAiGetsNoHouseRuleAndSeesNoMoreThanAHuman() {
+	public void TheAdvancedAiGetsTheHouseRulesAndSeesNoMoreThanAHuman() {
 		gameData.rules.AiCostPercent = 50;
 		Assert.Equal(.5f, AiHouseRules.CostFactor(player));
 
 		player.aiType = AiType.Advanced;
-		Assert.Equal(1f, AiHouseRules.CostFactor(player));
+		Assert.Equal(.5f, AiHouseRules.CostFactor(player));
+		// But in a trial that holds it to less.
+		try {
+			AiBonuses.AdvancedShare = AiBonuses.LadderShare;
+			Assert.Equal(1f, AiHouseRules.CostFactor(player));
+		} finally {
+			AiBonuses.AdvancedShare = null;
+		}
 		Assert.True(AIFogOfWar.EnabledFor(player));
 	}
 

@@ -276,18 +276,12 @@ namespace C7Engine.AI {
 			return outlook >= WarOutlook.Winning ? PeaceTributePerCity * Math.Max(1, them.cities.Count) : 0;
 		}
 
-		// The cities a player could give away in a deal (see
-		// TradeOffer.ProblemWithDeal): any but its capital, if it has more
-		// than one.
-		public static List<City> GivableCities(Player player) {
-			return TradeOffer.TradableCities(player);
-		}
-
-		// The city a player would part with most easily: its smallest, and
+		// The city a player would part with most easily of those it could
+		// give the other (see TradeOffer.TradableCities): its smallest, and
 		// of those, the furthest from its capital.
-		private static City Backwater(Player player) {
+		private static City Backwater(Player player, Player receiver) {
 			City capital = player.cities.Find(c => c.IsCapital());
-			return GivableCities(player)
+			return TradeOffer.TradableCities(player, receiver)
 				.OrderBy(c => c.residents.Count)
 				.ThenByDescending(c => capital == null ? 0 : c.location.DistanceTo(capital.location))
 				.FirstOrDefault();
@@ -412,13 +406,13 @@ namespace C7Engine.AI {
 								budget -= cost;
 							}
 						}
-						if (MaxCitiesToCede(outlook) > 0 && Backwater(us) is City city) {
+						if (MaxCitiesToCede(outlook) > 0 && Backwater(us, them) is City city) {
 							weGive.cities.Add(city);
 						}
 						break;
 					}
 				case WarOutlook.Dominating: {
-						if (Backwater(them) is not City city) {
+						if (Backwater(them, us) is not City city) {
 							return null;
 						}
 						weWant.cities.Add(city);

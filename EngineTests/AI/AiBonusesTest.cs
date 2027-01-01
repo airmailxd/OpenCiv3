@@ -10,8 +10,8 @@ using Xunit;
 
 namespace EngineTests.AI;
 
-// What the Advanced AI gets from the difficulty level, and what only the
-// Standard AI does (see AiBonuses).
+// What the AIs get from the difficulty level: the Advanced AI in a game what
+// the Standard AI does, and in trials less (see AiBonuses).
 public sealed class AiBonusesTest : IClassFixture<SaveGameFixture>, IDisposable {
 	private readonly SaveGameFixture fixture;
 	private readonly C7GameData.GameData gameData;
@@ -30,11 +30,48 @@ public sealed class AiBonusesTest : IClassFixture<SaveGameFixture>, IDisposable 
 	}
 
 	public void Dispose() {
-		AiBonuses.AdvancedShare = AiBonuses.DefaultShare;
+		AiBonuses.AdvancedShare = null;
 		while (EngineStorage.TryDequeueNextMessageToUI(out _)) { }
 	}
 
 	private Difficulty Level(string name) => gameData.difficulties.Single(d => d.Name == name);
+
+	[Theory]
+	[InlineData("Chieftain")]
+	[InlineData("Regent")]
+	[InlineData("Monarch")]
+	[InlineData("Emperor")]
+	[InlineData("Deity")]
+	public void InAGameTheAdvancedAiGetsWhatTheStandardAiDoes(string game) {
+		gameData.gameDifficulty = Level(game);
+		player.government = rival.government;
+		City ours = player.cities.FirstOrDefault() ?? NewCity(player), theirs = rival.cities.FirstOrDefault() ?? NewCity(rival);
+		Assert.Same(gameData.gameDifficulty, AiBonuses.AdvancedLevel(gameData));
+		Assert.Same(gameData.AiBonusDifficulty(rival), gameData.AiBonusDifficulty(player));
+		Assert.Same(gameData.DifficultyFor(rival), gameData.DifficultyFor(player));
+		Assert.Equal(AiBonuses.ShieldCostFactor(gameData, rival), AiBonuses.ShieldCostFactor(gameData, player));
+		Assert.Equal(AiBonuses.FoodToGrow(gameData, rival, 20), AiBonuses.FoodToGrow(gameData, player, 20));
+		Assert.Equal(AiBonuses.FreeUnits(gameData, rival, 5), AiBonuses.FreeUnits(gameData, player, 5));
+		Assert.Equal(4, AiBonuses.StartUnits(player, 4));
+		Assert.Equal(AiBonuses.ResearchCostFactor(gameData, rival), AiBonuses.ResearchCostFactor(gameData, player));
+		Assert.Equal(gameData.gameDifficulty.AIToAITradeRate, AiBonuses.TradeRate(gameData, player, rival));
+		// A Standard AI says why it hurries; the Advanced AI's price goes by
+		// what it hurries.
+		Building temple = gameData.Buildings.First(b => b.name == "Temple");
+		foreach (City city in new[] { ours, theirs }) {
+			city.owner.gold = 10000;
+			city.SetItemBeingProduced(temple);
+			city.SetStoredShields(1);
+		}
+		Assert.Equal(theirs.GetHurryProductionDetails(Civ3Hurry.Reason.Culture).goldCost, ours.GetHurryProductionDetails().goldCost);
+		Assert.Equal(theirs.GetHurryProductionDetails(Civ3Hurry.Reason.Culture).popCost, ours.GetHurryProductionDetails().popCost);
+	}
+
+	private City NewCity(Player owner) {
+		Tile land = gameData.map.tiles.First(t => t.IsLand() && t.unitsOnTile.Count == 0 && t.cityAtTile == null && t.overlayTerrainType.defenseBonus.amount < .5);
+		CityInteractions.BuildCity(land, owner, "Town of " + owner.id);
+		return land.cityAtTile;
+	}
 
 	[Theory]
 	[InlineData("Chieftain", "Regent")]
@@ -44,7 +81,8 @@ public sealed class AiBonusesTest : IClassFixture<SaveGameFixture>, IDisposable 
 	[InlineData("Emperor", "Monarch")]
 	[InlineData("Demigod", "Emperor")]
 	[InlineData("Deity", "Demigod")]
-	public void TheAdvancedAiPlaysOneLevelLowerAndNeverWithAPenalty(string game, string advanced) {
+	public void InTrialsTheAdvancedAiPlaysOneLevelLowerAndNeverWithAPenalty(string game, string advanced) {
+		AiBonuses.AdvancedShare = AiBonuses.LadderShare;
 		gameData.gameDifficulty = Level(game);
 		Assert.Equal(advanced, AiBonuses.AdvancedLevel(gameData).Name);
 		Assert.Equal(advanced, gameData.AiBonusDifficulty(player).Name);
@@ -69,7 +107,8 @@ public sealed class AiBonusesTest : IClassFixture<SaveGameFixture>, IDisposable 
 	}
 
 	[Fact]
-	public void ItGrowsAndResearchesAsAHumanOnItsLevel() {
+	public void InTrialsItGrowsAndResearchesAsAHumanOnItsLevel() {
+		AiBonuses.AdvancedShare = AiBonuses.LadderShare;
 		gameData.gameDifficulty = Level("Deity");
 		Assert.Equal(20, AiBonuses.FoodToGrow(gameData, player, 20));
 		Assert.True(AiBonuses.FoodToGrow(gameData, rival, 20) < 20);
@@ -123,16 +162,16 @@ public sealed class AiBonusesTest : IClassFixture<SaveGameFixture>, IDisposable 
 		Dictionary<string, string> person = HowTheLevelWeighs(warrior, barbarian);
 
 		Assert.Equal(person, asPerson);
-		// Growth and research it pays like a person in every game, and a
-		// soldier quells as many on Deity as on Regent.
-		Assert.Equal(["food", "research", "quelled by a soldier"], asAi.Where(rule => person[rule.Key] == rule.Value).Select(rule => rule.Key));
+		// A soldier quells as many on Deity as on Regent.
+		Assert.Equal(["quelled by a soldier"], asAi.Where(rule => person[rule.Key] == rule.Value).Select(rule => rule.Key));
 		// And the other AIs keep theirs.
 		Assert.Same(gameData.AiRulesDifficulty(), gameData.DifficultyFor(rival));
 		Assert.False(AiBonuses.LivesAsAPerson(rival));
 	}
 
 	[Fact]
-	public void AisBendInTechTradesOnlyForEachOtherIfBothAreStandard() {
+	public void InTrialsAisBendInTechTradesOnlyIfBothAreStandard() {
+		AiBonuses.AdvancedShare = AiBonuses.LadderShare;
 		gameData.gameDifficulty = Level("Emperor");
 		Assert.Equal(100, AiBonuses.TradeRate(gameData, player, rival));
 		Assert.Equal(100, AiBonuses.TradeRate(gameData, rival, player));

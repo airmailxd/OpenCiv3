@@ -605,7 +605,7 @@ namespace C7Engine.AI.Advanced {
 				}
 				yield return offer;
 			}
-			if (price > 0 && Civ3War.On(them) && TradeOffer.TradableCities(us).Select(c => (city: c, worth: PeaceAI.Civ3CityWorth(gameData, them, c)))
+			if (price > 0 && Civ3War.On(them) && TradeOffer.TradableCities(us, them).Select(c => (city: c, worth: PeaceAI.Civ3CityWorth(gameData, them, c)))
 					.Where(x => x.worth >= price).OrderBy(x => x.worth).ThenBy(x => x.city.id.ToString()).FirstOrDefault().city is City city) {
 				yield return new TradeOffer { cities = { city } };
 			}
@@ -618,7 +618,7 @@ namespace C7Engine.AI.Advanced {
 		internal static IEnumerable<TradeOffer> WaysToCharge(GameData gameData, Player us, Player them, int worth) {
 			List<(City city, Tech tech, int price, float gain)> goods = new();
 			if (Civ3War.On(them)) {
-				foreach (City c in TradeOffer.TradableCities(them)) {
+				foreach (City c in TradeOffer.TradableCities(them, us)) {
 					goods.Add((c, null, Math.Max(1, PeaceAI.Civ3CityWorth(gameData, them, c)), Conquest.WorthInGold(us, c)));
 				}
 			}

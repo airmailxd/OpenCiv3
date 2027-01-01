@@ -110,14 +110,20 @@ namespace C7GameData {
 			return copy;
 		}
 
-		// The cities a player may give away in a deal: any but its capital,
-		// and only while it has another city to keep.
-		public static List<City> TradableCities(Player player) {
-			if (player == null || player.cities.Count < 2) {
+		// The cities a player may give another in a deal: any but its
+		// capital that the other has discovered, and only while it has
+		// another city to keep.
+		public static List<City> TradableCities(Player giver, Player receiver) {
+			if (giver == null || receiver == null || giver.cities.Count < 2) {
 				return new List<City>();
 			}
-			return player.cities.Where(c => !c.IsCapital()).ToList();
+			return giver.cities.Where(c => !c.IsCapital() && HasDiscovered(receiver, c)).ToList();
 		}
+
+		// Whether the player has discovered the city: the tile it's on. A
+		// city they haven't is neither shown nor traded in diplomacy, per
+		// the project owner (2027-01-01).
+		public static bool HasDiscovered(Player player, City city) => player.tileKnowledge.isTileKnown(city.location);
 
 		// The workers a player may give away in a deal: its own workers in
 		// its capital (see workers). UNVERIFIED: that every unit that does a
@@ -409,7 +415,8 @@ namespace C7GameData {
 		//   peace treaties: "You can now only 'buy' cities by demanding them
 		//   in tribute as part of a peace treaty",
 		//   https://forums.civfanatics.com/threads/trading-cities.177929/.)
-		//   A civ can't give away its capital or its last city.
+		//   A civ can't give away its capital or its last city, nor one the
+		//   other hasn't discovered (see HasDiscovered).
 		// - Gold per turn: no more than MaxGoldPerTurn. It may come with a
 		//   peace treaty: reputation can be mended by "renegotiating peace
 		//   treaties with gpt deals included"
@@ -592,6 +599,10 @@ namespace C7GameData {
 					}
 					if (c.IsCapital()) {
 						return $"{giver} can't give away their capital";
+					}
+					// Without its name, which would give it away.
+					if (!HasDiscovered(receiver, c)) {
+						return $"{receiver} hasn't discovered a city in the deal";
 					}
 				}
 				if (cities.Count >= giver.cities.Count) {

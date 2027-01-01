@@ -620,7 +620,7 @@ public partial class PlayerSetup : Control {
 	// The line under a computer slot choosing the AI that plays it, its
 	// items in AiType's order.
 	private Control MakeAiTypePicker() {
-		const string tooltip = "Which AI plays this civilization: Standard, the usual one, or Advanced, which plays better with smaller bonuses.";
+		const string tooltip = "Which AI plays this civilization: Standard, the usual one, or Advanced, which plays better with the same bonuses.";
 		HBoxContainer row = new() { TooltipText = tooltip };
 		Label label = new() {
 			Text = "AI:",

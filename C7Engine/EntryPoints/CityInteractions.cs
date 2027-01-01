@@ -390,6 +390,7 @@ namespace C7Engine {
 			city.SetStoredShields(0);
 			// With its shields gone, so are any from a cleared forest.
 			city.receivedForestShields = false;
+			city.lostWonderTurn = -1;
 			// And its food: growth starts again from an empty food box
 			// (owner's ruling, 2026-11-08).
 			city.foodStored = 0;

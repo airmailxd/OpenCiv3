@@ -197,6 +197,12 @@ namespace C7GameData {
 		// (see Tile.MaybeAwardForestClearingShields).
 		public bool receivedForestShields = false;
 
+		// The turn another civ completed the great wonder this city of a
+		// human's was building, until they've chosen what it builds instead,
+		// or -1. Its shields are kept whole meanwhile (see
+		// SwitchFromLostWonder).
+		public int lostWonderTurn = -1;
+
 		// The turn disease last cost the city a citizen, or -1 (see
 		// Disease).
 		public int lastDiseaseTurn = -1;
@@ -290,7 +296,9 @@ namespace C7GameData {
 			// can't become a wonder: "If it gets to one turn left you can
 			// switch to other units/improvements, but NOT wonders"
 			// (Travathian, https://apolyton.net/forum/miscellaneous/archives/civ3-strategy-archive/42626-distilled-civ3-tips-and-notes).
-			if (IsWonder(producible) && itemBeingProduced != null && shieldsStored > 0 && TurnsUntilProductionFinished() <= 1) {
+			// A city that has just lost its wonder to another civ may: it
+			// builds nothing of its owner's choosing yet.
+			if (IsWonder(producible) && lostWonderTurn < 0 && itemBeingProduced != null && shieldsStored > 0 && TurnsUntilProductionFinished() <= 1) {
 				return "A build finishing next turn can't be switched to a wonder";
 			}
 			return null;
@@ -335,6 +343,7 @@ namespace C7GameData {
 			}
 			ChooseProduction(producible);
 			shieldsStored = Math.Min(shieldsStored, owner.ShieldCost(producible));
+			lostWonderTurn = -1;
 			return true;
 		}
 
@@ -628,8 +637,8 @@ namespace C7GameData {
 			// shields, research) ... player cost factor is always 10", so on
 			// Emperor (8) an AI city's food box is 8/10 the size
 			// (https://forums.civfanatics.com/threads/ai-difficulty-level-bonuses.37490/).
-			// See Player.ShieldCost and GameData.TechCostFor. An Advanced AI's
-			// cities grow as a human's do (see AiBonuses).
+			// See Player.ShieldCost and GameData.TechCostFor (and
+			// AiBonuses).
 			food = AiBonuses.FoodToGrow(EngineStorage.gameData, owner, food);
 			// A house rule may make the AI's growth cheaper still (see
 			// AiHouseRules).
@@ -732,6 +741,10 @@ namespace C7GameData {
 			return PopRushCost(ShieldsLeftToHurry(), owner.rules.CitizenValueInShields) * EmptyBoxFactor();
 		}
 
+		// The gold its owner pays to hurry what the city builds, whether or not
+		// they have it now.
+		internal int HurryPriceInGold() => AiHurryPrice(HurryGoldCost(), null);
+
 		// The citizens it costs to hurry the given number of shields: each
 		// citizen sacrificed produces the BIQ's shields per citizen
 		// ("Determines how many shields are produced by "sacrificing" a point
@@ -750,7 +763,10 @@ namespace C7GameData {
 		// Chieftain, and 3. So at Monarch it pays 1/2 for most improvements
 		// and 1/3 for a defender, and never more than a human (Civ3
 		// 0x4bc0a0; its table is at 0x4bc164).
-		private static int AiHurryPrice(int cost, C7Engine.AI.Civ3Hurry.Reason? reason) {
+		private int AiHurryPrice(int cost, C7Engine.AI.Civ3Hurry.Reason? reason) {
+			if (reason == null && AiBonuses.HurriesCheaply(owner)) {
+				reason = C7Engine.AI.Civ3Hurry.ReasonFor(itemBeingProduced);
+			}
 			if (reason == null || cost <= 0) {
 				return cost;
 			}
@@ -983,6 +999,13 @@ namespace C7GameData {
 			hurriedThisTurn = false;
 			unitsDraftedThisTurn = 0;
 			soldBuildingThisTurn = false;
+			if (lostWonderTurn == gameData.turn) {
+				// It lost its wonder a moment ago, to a civ whose cities came
+				// first: its shields wait for what its owner will choose.
+				shieldsStored += CurrentProductionYield().useful;
+				return;
+			}
+			lostWonderTurn = -1;
 			IProducible producedItem = ComputeTurnProduction(out Civilization foreigners);
 			if (producedItem == null) {
 				return;
@@ -1018,13 +1041,8 @@ namespace C7GameData {
 
 				// If we completed a great wonder, mark it as completed so no
 				// other civ can build it. If any other cities are building the
-				// wonder then change production to the next item in their
-				// queue, or else the most expensive option, to avoid wasting
-				// the shields.
-				//
-				// TODO: This should interrupt the player's turn to let them
-				// make the choice. And does the game allow wonder shuffling in
-				// this situation?
+				// wonder then their owners choose something else for them
+				// (see SwitchFromLostWonder).
 				if (building.greatWonderProperties != null) {
 					gameData.GreatWondersBuilt.Add(building.name);
 					// At the city, for its owner (Civ3 FUN_004b3f20).
@@ -1040,7 +1058,7 @@ namespace C7GameData {
 
 						foreach (City c in p.cities) {
 							if (c.itemBeingProduced?.name == building.name) {
-								c.SwitchFromLostWonder(gameData);
+								c.SwitchFromLostWonder(gameData, building, owner);
 							}
 						}
 					}
@@ -1118,15 +1136,21 @@ namespace C7GameData {
 
 		// Moves a city off a great wonder a rival has just completed, to the
 		// next item in its queue or else the most expensive one it can build.
-		// The stored shields carry over, but any beyond the new item's cost
-		// are lost at once, at the moment of the switch, rather than on the
-		// next production pass: otherwise they would sit in the box, and a
-		// switch back to something dearer before the turn ended would keep
-		// them all (owner's decision, 2026-10-21).
-		internal void SwitchFromLostWonder(GameData gameData) {
+		//
+		// A human is asked what to build instead (owner's ruling,
+		// 2027-01-01), and may pick anything, another wonder too. Until they
+		// have, or the next production pass if they never do, the city has
+		// that item for now, and all its shields: the first choice costs any
+		// beyond its price, so switching back and forth can't keep them.
+		//
+		// An AI's shields beyond the new item's cost are lost at once.
+		internal void SwitchFromLostWonder(GameData gameData, Building wonder, Player builder) {
 			IProducible next = TakeNextQueuedProduction(gameData) ?? GetMostExpensiveItemToProduce();
 			SetItemBeingProduced(next);
-			if (next != null) {
+			if (owner.isHuman) {
+				lostWonderTurn = gameData.turn;
+				new MsgCityProductionCompleted(owner, this, wonder.name, next?.name) { lostTo = builder }.send();
+			} else if (next != null) {
 				shieldsStored = Math.Min(shieldsStored, owner.ShieldCost(next));
 			}
 		}

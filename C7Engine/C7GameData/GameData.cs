@@ -131,15 +131,15 @@ namespace C7GameData {
 		// section 1.2).
 		// The difficulty whose AI bonuses (cost factor, free unit support,
 		// extra start units, the anarchy cap) an AI player gets: the game's,
-		// except for an Advanced AI, which plays a level lower (see
-		// AiBonuses, which says how much of that level's it gets).
+		// except for an Advanced AI in a trial that sets another for it (see
+		// AiBonuses).
 		public Difficulty AiBonusDifficulty(Player player) {
 			return player != null && player.IsAdvancedAi ? AiBonuses.AdvancedLevel(this) : gameDifficulty;
 		}
 
 		// The level the game's Advanced AIs play at, for AI trials that match
-		// levels against each other; null, as in a real game, for the one
-		// below the game's.
+		// levels against each other; null, as in a real game, for the game's
+		// (see AiBonuses.AdvancedLevel).
 		public Difficulty advancedAiDifficulty;
 
 		public Difficulty DifficultyFor(Player player) {

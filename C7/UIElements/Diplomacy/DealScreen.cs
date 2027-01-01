@@ -107,8 +107,8 @@ public partial class DealScreen : TextureRect {
 			// A tech can only go to a player who could research it themselves.
 			List<Tech> techsOpponentCanTrade = opponentPlayer.GetTechsTradableTo(humanPlayer, gD.techs);
 			List<Tech> techsHumanCanTrade = humanPlayer.GetTechsTradableTo(opponentPlayer, gD.techs);
-			List<City> citiesOpponentCanTrade = TradeOffer.TradableCities(opponentPlayer);
-			List<City> citiesHumanCanTrade = TradeOffer.TradableCities(humanPlayer);
+			List<City> citiesOpponentCanTrade = TradeOffer.TradableCities(opponentPlayer, humanPlayer);
+			List<City> citiesHumanCanTrade = TradeOffer.TradableCities(humanPlayer, opponentPlayer);
 			// The workers in each capital (see TradeOffer.workers), and any
 			// already on the table.
 			List<MapUnit> workersOpponentCanTrade = TradeOffer.TradableWorkers(opponentPlayer)

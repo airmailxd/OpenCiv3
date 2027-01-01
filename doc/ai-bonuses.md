@@ -38,9 +38,11 @@ These don't show in the level's numbers.
 
 ## What the Advanced AI gets
 
-It is meant to win by playing well, so it plays **one level below the game's**, and never has a handicap: at Regent and below it plays by a human's rules.
+**In a game: everything the Standard AI gets, at the game's own level** (owner, 2027-01-01), the handicap of Chieftain and Warlord included. The two differ only in how they play. One thing isn't an advantage it was given but how it plays: it plans with what it has explored and can see, and the Standard AI with the whole map.
 
-| | Standard AI | Advanced AI |
+**In trials it gets less**, to show what its play alone is worth. It plays one level below the game's, never with a handicap:
+
+| | Standard AI | Advanced AI in trials |
 |---|---|---|
 | Level | the game's | one lower, at least Regent |
 | Food to grow | the level's share | a human's |
@@ -54,7 +56,7 @@ It is meant to win by playing well, so it plays **one level below the game's**, 
 | Content citizens, corruption, barbarians, huts | Regent's, Regent's, 200%, Monarch's odds | the same |
 | Alliances and resource swaps with Standard AIs | easy terms among AIs | the same: they answer it as they answer each other |
 
-The shares are in `AiBonuses.Share`. AI trials can change them (`tools/ai-ladder`, `--share production=100,support=100,start=100,research=human`).
+The shares are in `AiBonuses.Share`, null in a game. The trials start from `AiBonuses.LadderShare` and can change it (`tools/ai-ladder`, `--share production=100,support=100,start=100,research=human`, or `--share standard` for what a game gives). All the results below are with the trials' shares.
 
 To set it beside a person's own games it can also do without all of it: `--share person` gives it no bonus of any kind, and a person's content citizens, corruption, martial law, barbarian fights, huts and anarchy (`AiBonuses.LivesAsAPerson`). One thing is left: the Standard AIs still deal with it as with each other, without the markup a person pays.
 

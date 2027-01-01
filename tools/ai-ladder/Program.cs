@@ -393,7 +393,11 @@ public static class Program {
 		}
 
 		private static AiBonuses.Share ParseShare(string spec) {
-			AiBonuses.Share share = AiBonuses.DefaultShare;
+			// "standard": all that the Standard AI gets, as in a game.
+			if (spec == "standard") {
+				return null;
+			}
+			AiBonuses.Share share = AiBonuses.LadderShare;
 			foreach (string part in (spec ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
 				string[] kv = part.Split('=', 2);
 				share = kv[0] switch {
@@ -1412,7 +1416,7 @@ public static class Program {
 				["advancedLevel"] = Option("advanced", "Monarch"),
 				["standardLevel"] = Option("standard", "Monarch"),
 				["tuning"] = Option("tuning", ""),
-				["share"] = AiBonuses.AdvancedShare.ToString(),
+				["share"] = AiBonuses.AdvancedShare?.ToString() ?? "standard",
 			};
 			if (like != null) {
 				result["like"] = Path.GetFileName(Option("like"));

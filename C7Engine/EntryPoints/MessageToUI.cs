@@ -452,10 +452,13 @@ namespace C7Engine {
 
 		public override string SpectatorHeadline() => Announcement();
 
-		public string Announcement() {
+		public static string NameOf(Player builder) {
 			Civilization civ = builder?.civilization;
-			string civName = civ?.noun ?? civ?.name ?? builder?.ToString();
-			return $"The {civName} have completed {wonder} in {city}!";
+			return civ?.noun ?? civ?.name ?? builder?.ToString();
+		}
+
+		public string Announcement() {
+			return $"The {NameOf(builder)} have completed {wonder} in {city}!";
 		}
 	}
 
@@ -481,11 +484,14 @@ namespace C7Engine {
 
 	// Tells a human player that a city has finished building something, and
 	// what it builds next. The items are named, as they are in
-	// MsgChooseProduction.
+	// MsgChooseProduction. Or that the great wonder it was building was
+	// completed by another civ, and they're to choose something else.
 	public class MsgCityProductionCompleted : MessageToUI {
 		public City city;
 		public string completed;
 		public string next;
+		// The civ that completed the wonder first, or null if the city did.
+		public Player lostTo;
 		public MsgCityProductionCompleted(Player recipient, City city, string completed, string next) {
 			this.recipient = recipient;
 			this.city = city;

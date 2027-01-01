@@ -13,8 +13,10 @@ in 75% of the games on a rung before it moves on to the next:
 | 5 | Emperor | Demigod |
 | 6 | Demigod | Deity |
 
-What the Advanced AI gets from its level is in
-`C7Engine/C7GameData/AiBonuses.cs`.
+In a game the Advanced AI gets what the Standard AI gets from the game's level.
+Here it gets less, to show what its play alone is worth: its rung's level, and
+half of that level's cheaper shields and free units (`AiBonuses.LadderShare` in
+`C7Engine/C7GameData/AiBonuses.cs`). `--share standard` gives it everything.
 
 A game is a success if the Advanced AI wins it, or if it conquers its whole home
 continent on a Continents map, whoever wins later: at some point no rival has a

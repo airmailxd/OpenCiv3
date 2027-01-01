@@ -53,8 +53,8 @@ War and diplomacy changes also need the all-civs (`C7_TRIAL_ALL=1`) trial agains
 
 ### Built
 - **Fair play.** Advanced AIs:
-  - get part of the bonuses of the level below the game's (`AiBonuses`): nothing on growth or research, half of its cheaper shields and free units, all of its start units, and never a handicap (owner, 2026-12-27; before, Regent's whatever the level). What the Standard AI gets, and what of it the Advanced AI does, is in `ai-bonuses.md`;
-  - get no AI house rules;
+  - get what the Standard AI gets from the game's level (owner, 2027-01-01). Only in trials, to show what their play is worth, do they get less: a level lower, half of its cheaper shields and free units, and nothing on growth or research (`AiBonuses`, `ai-bonuses.md`);
+  - follow the AI house rules as the Standard AI does, except in those trials (they are neutral in all our rules);
   - always play with the fog of war (`AIFogOfWar.EnabledFor`).
 - **Its own planners (since 2026-12-28, `C7Engine/AI/Advanced/`).** The Advanced AI plans for itself what the older AI code did for it. Games with accelerated production, Kings & Nomads and Rising Tide keep the older code. The head of each file says what it does and why, `AdvancedPlannersTest` tests them, and every part can be switched off in `AdvancedTuning`.
   - **Cities:** `BuildPlanner` plans them all together, once a turn. A build has to pay for itself within 35 turns, so there are hardly any Colosseums or Cathedrals, and a Temple in two towns of five, for its borders or against unrest. `CitizenPlanner`, `WorkerPlanner` and `Joiners` place the citizens, plan the tiles, and let spare workers join towns. Workers come from the towns that lose the least by it, mostly outer ones, and finish the jobs they have begun on their way. In Despotism a tile is planned for what it yields now, until a better government is 15 turns off. As long as there is land to settle, food counts for more than shields. Two soldiers are made before the first settler, to look for the others: whoever knows more civs learns more. No settler waits for an escort unless a person's soldiers or towns are near.

@@ -62,7 +62,7 @@ namespace C7Engine.AI.Advanced {
 			if (alarm && BudgetPlanner.Spends(player)) {
 				foreach (City city in player.cities) {
 					if (!city.hurriedThisTurn && city.shieldsStored > 0 && !city.isInCivilDisorder && !city.IsInResistance && city.TurnsUntilProductionFinished() > 1 && MakesUrgentGuard(city)) {
-						fund += city.HurryGoldCost();
+						fund += city.HurryPriceInGold();
 					}
 				}
 			}

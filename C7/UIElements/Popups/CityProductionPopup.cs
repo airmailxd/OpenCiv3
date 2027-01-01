@@ -6,10 +6,13 @@ using System.Collections.Generic;
 
 // Tells the player a city has finished building something, as in Civ 3: they
 // can carry on with what the city builds next, pick something else from the
-// dropdown, or zoom to the city.
+// dropdown, or zoom to the city. Or that another civ has completed the great
+// wonder it was building, and asks what to build with the shields.
 public partial class CityProductionPopup : Popup {
 	private readonly City city;
 	private readonly string completed;
+	// Who completed the wonder the city was building, or null.
+	private readonly Player lostTo;
 	private readonly Action onZoom;
 	private readonly Action onDone;
 
@@ -19,11 +22,12 @@ public partial class CityProductionPopup : Popup {
 	// whatever was last picked.
 	private IProducible chosen;
 
-	public CityProductionPopup(City city, string completed, Action onZoom, Action onDone) {
+	public CityProductionPopup(City city, string completed, Action onZoom, Action onDone, Player lostTo = null) {
 		alignment = BoxContainer.AlignmentMode.Center;
 		margins = new Margins(top: 100);
 		this.city = city;
 		this.completed = completed;
+		this.lostTo = lostTo;
 		this.onZoom = onZoom;
 		this.onDone = onDone;
 	}
@@ -37,7 +41,8 @@ public partial class CityProductionPopup : Popup {
 		AddBackground(width, height);
 		AddHeader(city.name, 10);
 
-		AddMessage($"{city.name} has completed {completed}.\nWhat shall we build next?", width, 55);
+		AddMessage(lostTo == null ? $"{city.name} has completed {completed}.\nWhat shall we build next?"
+			: $"The {MsgWonderCompleted.NameOf(lostTo)} have completed {completed}, which {city.name}\nwas building. What shall we build instead?", width, 55);
 
 		OptionButton optionButton = MakeOptionButton();
 		optionButton.SetPosition(new Vector2(25, 105));
@@ -51,14 +56,28 @@ public partial class CityProductionPopup : Popup {
 			Close();
 			onZoom();
 		});
-		AddButton("OK. Sounds good.", 180, () => {
-			Close();
-			onDone();
-		});
-		AddConfirmButton(new Vector2(width - 40, height - 40), () => {
-			Close();
-			onDone();
-		});
+		AddButton("OK. Sounds good.", 180, Done);
+		AddConfirmButton(new Vector2(width - 40, height - 40), Done);
+	}
+
+	private void Done() {
+		SettleLostWonder();
+		Close();
+		onDone();
+	}
+
+	public override bool OnEscape() {
+		SettleLostWonder();
+		return base.OnEscape();
+	}
+
+	// After a lost wonder only the final choice is sent: the first one costs
+	// the shields beyond its price (see City.SwitchFromLostWonder), so the
+	// player can look through the list. Zooming leaves it to the city screen.
+	private void SettleLostWonder() {
+		if (lostTo != null && chosen != null) {
+			new MsgChooseProduction(city.id, chosen.name).send();
+		}
 	}
 
 	private void Close() {
@@ -75,6 +94,9 @@ public partial class CityProductionPopup : Popup {
 			return;
 		}
 		chosen = options[selected];
+		if (lostTo != null) {
+			return;
+		}
 		new MsgChooseProduction(city.id, chosen.name).send();
 	}
 
